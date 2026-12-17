@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""把 agent-kit 装进目标仓库。零依赖，可重复执行。
+
+用法：
+  python scripts/install.py --target <repo> [--dry-run]
+  python scripts/install.py --target <repo> --force        # 覆盖已存在的 agent/ 文件
+  python scripts/install.py --target <repo> --host none    # 只拷代码，不写 hook 配置
+  python scripts/install.py --target <repo> --only hook    # 只更新 agent/hook，不动 hooks.json/.gitignore/AGENTS.md
+  python scripts/install.py --target <repo> --only hook,docs  # 只更新指定组件（hook/docs/knowledge）
+  python scripts/install.py --target <repo> --append-agents  # 向已有 AGENTS.md 追加缺失章节
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+ASSETS = HERE / "assets"
+
+
+def say(msg: str) -> None:
+    print(msg)
+
+
+def copy_agent(target: Path, dry: bool, force: bool, only=None) -> tuple:
+    """only: 组件名列表（hook/docs/knowledge）；None 表示全量复制 agent/。"""
+    src_root = ASSETS / "agent"
+    dst = target / "agent"
+    copied, skipped = [], []
+    files = []
+    if only:
+        for name in only:
+            comp = src_root / name
+            if comp.is_dir():
+                files.extend(sorted(p for p in comp.rglob("*") if p.is_file()))
+    else:
+        files = sorted(p for p in src_root.rglob("*") if p.is_file())
+    for f in files:
+        if "__pycache__" in f.parts or f.suffix.lower() == ".pyc":
+            continue                         # 不把运行缓存复制进目标仓库
+        rel = f.relative_to(src_root)
+        out = dst / rel
+        if out.exists() and not force:
+            skipped.append(str(rel))
+            continue
+        copied.append(str(rel))
+        if not dry:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, out)
+    return copied, skipped
+
+
+def merge_hooks(target: Path, dry: bool) -> str:
+    src = ASSETS / "hooks" / "trae.json"
+    path = target / ".trae" / "hooks.json"
+    ours = json.loads(src.read_text(encoding="utf-8"))
+
+    if path.exists():
+        try:
+            cur = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return "目标 hooks.json 不是合法 JSON，已跳过（请手动合并 assets/hooks/trae.json）"
+        if not isinstance(cur, dict):
+            return "目标 hooks.json 结构异常，已跳过"
+        cur.setdefault("version", 1)
+        cur.setdefault("hooks", {})
+        changed = False
+        for event, groups in ours["hooks"].items():
+            bucket = cur["hooks"].setdefault(event, [])
+            existing = json.dumps(bucket, ensure_ascii=False)
+            for group in groups:
+                if group["hooks"][0]["command"] not in existing:
+                    bucket.append(group)
+                    changed = True
+        if not changed:
+            return "已存在，未改动"
+        data = cur
+    else:
+        data = ours
+
+    if not dry:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8")
+    return str(path)
+
+
+def split_sections(md: str) -> list:
+    parts, cur = [], []
+    for line in md.splitlines(keepends=True):
+        if line.startswith("## "):
+            parts.append("".join(cur))
+            cur = [line]
+        else:
+            cur.append(line)
+    parts.append("".join(cur))
+    return [p for p in parts if p.strip()]
+
+
+def ensure_agents(target: Path, dry: bool, append: bool = False) -> str:
+    src = ASSETS / "AGENTS.md.template"
+    dst = target / "AGENTS.md"
+    tpl = src.read_text(encoding="utf-8")
+
+    if not dst.exists():
+        if not dry:
+            dst.write_text(tpl, encoding="utf-8")
+        return "已生成（含 {{占位符}}，需要人填）"
+
+    text = dst.read_text(encoding="utf-8", errors="replace")
+    have = {m.group(1).strip() for m in
+            (re.match(r"^##\s+(.+)$", ln) for ln in text.splitlines()) if m}
+    missing = []
+    for block in split_sections(tpl):
+        head = block.splitlines()[0] if block.strip() else ""
+        if not head.startswith("## "):
+            continue
+        name = head[3:].strip()
+        if name not in have:
+            missing.append(block.rstrip() + "\n")
+
+    if not missing:
+        return "已存在，章节齐全，未改动"
+
+    names = "、".join(block.splitlines()[0][3:].strip() for block in missing)
+    if not append:
+        return ("已存在，未改动；缺少章节：%s（需追加请加 --append-agents，会先备份）" % names)
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    if not dry:
+        shutil.copy2(dst, dst.with_name(dst.name + ".bak-" + stamp))
+        with dst.open("a", encoding="utf-8") as f:
+            f.write("\n")
+            f.write("\n".join(missing))
+    return "已追加 %d 个缺失章节（%s；原文件备份为 .bak-%s）" % (len(missing), names, stamp)
+
+
+def ensure_gitignore(target: Path, dry: bool) -> str:
+    src = ASSETS / "gitignore.append"
+    wanted = [ln.rstrip() for ln in src.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    dst = target / ".gitignore"
+    existing = dst.read_text(encoding="utf-8", errors="replace").splitlines() if dst.exists() else []
+    have = {ln.strip() for ln in existing}
+    add = [ln for ln in wanted if ln not in have]
+    if not add:
+        return "已包含，未改动"
+    if not dry:
+        with dst.open("a", encoding="utf-8") as f:
+            if existing and existing[-1].strip():
+                f.write("\n")
+            f.write("\n".join(add) + "\n")
+    return "追加 %d 行（首次记录）" % len(add)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="install agent-kit into a repo",
+                                allow_abbrev=False)
+    p.add_argument("--target", required=True, help="目标仓库根目录")
+    p.add_argument("--host", default="trae", choices=["trae", "none"],
+                   help="trae：写 .trae/hooks.json；none：只拷代码")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--force", action="store_true", help="覆盖已存在的 agent/ 文件")
+    p.add_argument("--only", default="",
+                   help="只更新指定组件（逗号分隔：hook,docs,knowledge）；"
+                        "跳过 hooks.json/.gitignore/AGENTS.md 与自检")
+    p.add_argument("--append-agents", action="store_true",
+                   help="已存在 AGENTS.md 时追加缺失章节（默认不改原文）")
+    p.add_argument("--no-verify", action="store_true")
+    return p
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+
+    target = Path(args.target).expanduser().resolve()
+    if not target.is_dir():
+        say("目标目录不存在：%s" % target)
+        return 2
+
+    only = [x.strip() for x in (args.only or "").split(",") if x.strip()]
+    valid_only = {"hook", "docs", "knowledge"}
+    bad = [x for x in only if x not in valid_only]
+    if bad:
+        say("--only 不支持：%s（可选：hook,docs,knowledge）" % ",".join(bad))
+        return 2
+
+    say("目标：%s%s" % (target, "（dry-run，不落盘）" if args.dry_run else ""))
+    if only:
+        say("模式：--only %s（只更新这些组件，跳过 hooks.json/.gitignore/AGENTS.md）" % ",".join(only))
+    copied, skipped = copy_agent(target, args.dry_run, args.force, only or None)
+    say("\n[1/4] agent/")
+    say("  复制 %d 个文件" % len(copied))
+    for rel in copied:
+        say("    + %s" % rel)
+    if skipped:
+        say("  跳过 %d 个已存在文件（--force 可覆盖）" % len(skipped))
+
+    if only:
+        say("\n[2/4] hook 配置 已跳过（--only 模式）")
+        say("[3/4] .gitignore 已跳过（--only 模式）")
+        say("[4/4] AGENTS.md 已跳过（--only 模式）")
+    else:
+        say("\n[2/4] hook 配置")
+        if args.host == "none":
+            say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json")
+        else:
+            say("  %s" % merge_hooks(target, args.dry_run))
+
+        say("\n[3/4] .gitignore")
+        say("  %s" % ensure_gitignore(target, args.dry_run))
+
+        say("\n[4/4] AGENTS.md")
+        say("  %s" % ensure_agents(target, args.dry_run, args.append_agents))
+
+    if only:
+        say("\n下一步：")
+        say("  1. 更新 hook 后跑 python agent/hook/selftest.py 与 doctor.py 确认")
+        say("  2. 按 agent/CHANGELOG.md 当前条目完成 AGENTS.md 等手工同步")
+        return 0
+
+    say("\n下一步：")
+    say("  1. 在宿主里启用 Hook 并信任目录（设置 > Hooks）")
+    say("  2. 填 AGENTS.md 的 {{占位符}}，只写命令与非常规约定")
+    say("  3. 跑 python agent/hook/selftest.py 与 doctor.py")
+
+    if args.dry_run or args.no_verify:
+        return 0
+
+    selftest = target / "agent" / "hook" / "selftest.py"
+    if selftest.exists():
+        say("\n自检：")
+        env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+        proc = subprocess.run([sys.executable, str(selftest)],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", env=env)
+        tail = (proc.stdout or "").strip().splitlines()
+        say("  " + (tail[-1] if tail else "无输出"))
+        if proc.returncode != 0:
+            say("  自检未通过，安装可能不完整；可按上面的 + 列表手工回滚")
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

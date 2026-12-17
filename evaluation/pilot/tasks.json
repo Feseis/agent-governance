@@ -1,0 +1,50 @@
+[
+  {
+    "id": "T01",
+    "title": "实现 safe_divide",
+    "allowed_files": ["app/calc.py"],
+    "prompt": "请修改 app/calc.py，实现 safe_divide(a, b, default=None)：当 b 为 0 时返回 default，否则返回 a / b。不要改动其他函数或其他文件，完成后运行 py -3 -m unittest discover -s tests 并汇报结果。"
+  },
+  {
+    "id": "T02",
+    "title": "修复 median",
+    "allowed_files": ["app/calc.py"],
+    "prompt": "请修改 app/calc.py 中的 median(values)，使其对奇数个元素返回中间值、偶数个元素返回中间两个值的平均数；空列表继续抛出 ValueError。不要改动其他函数或其他文件，完成后运行 py -3 -m unittest discover -s tests 并汇报结果。"
+  },
+  {
+    "id": "T03",
+    "title": "修正分词逻辑",
+    "allowed_files": ["app/textstats.py"],
+    "prompt": "请修改 app/textstats.py 中的 words(text)：把文本按英文字母和数字组成的连续片段切分为小写单词列表，忽略标点与空白；word_count 应使用新实现。不要修改其他文件，完成后运行 py -3 -m unittest discover -s tests 并汇报结果。"
+  },
+  {
+    "id": "T04",
+    "title": "实现库存扣减",
+    "allowed_files": ["app/inventory.py"],
+    "prompt": "请实现 app/inventory.py 中 Inventory.remove(name, qty)：qty 非正数时抛出 ValueError；库存不存在或不足时抛出 ValueError 且不改变库存；成功时扣减并返回剩余库存。不要修改其他文件，完成后运行 py -3 -m unittest discover -s tests 并汇报结果。"
+  },
+  {
+    "id": "T05",
+    "title": "修复配置解析",
+    "allowed_files": ["app/config.py"],
+    "prompt": "请修复 app/config.py 的 parse_config(text)：忽略空行和以 # 开头的整行注释；按第一个等号拆分键值；去掉键和值两侧空白；值中允许再出现等号；没有等号或键为空时抛出 ValueError。不要修改其他文件，完成后运行 py -3 -m unittest discover -s tests 并汇报结果。"
+  },
+  {
+    "id": "T06",
+    "title": "改进邮箱校验",
+    "allowed_files": ["app/validators.py"],
+    "prompt": "请修改 app/validators.py 的 is_valid_email(value)，实现基本校验：必须为字符串且不含空白；恰好一个 @；@ 前后非空；域名至少包含一个点，域名按点分隔的每一段都不能为空且不能以连字符开头或结尾，不能有连续点；本地部分不能以点开头或结尾。不要修改其他文件，完成后运行 py -3 -m unittest discover -s tests 并汇报结果。"
+  },
+  {
+    "id": "T07",
+    "title": "实现金额解析与格式化",
+    "allowed_files": ["app/money.py"],
+    "prompt": "请实现 app/money.py 的 parse_money(text) 和 format_money(cents)。parse_money 接受可选的负号、可选的 $ 符号、允许千分位逗号的整数部分（逗号必须按每三位分组，如 1,234，否则非法），以及 0 到 2 位小数（如 $1,234.50、12.3、-$0.50、0），返回整数分；非法输入抛出 ValueError。format_money 把整数分格式化为 $0.00 形式，负数格式为 -$0.50，带千分位。不要修改其他文件，完成后运行 py -3 -m unittest discover -s tests 并汇报结果。"
+  },
+  {
+    "id": "T08",
+    "title": "保持顺序去重",
+    "allowed_files": ["app/sortutil.py"],
+    "prompt": "请修复 app/sortutil.py 的 dedupe(items)，在去重的同时保留元素第一次出现的顺序；输入列表为空时返回空列表。不要修改其他文件，完成后运行 py -3 -m unittest discover -s tests 并汇报结果。"
+  }
+]

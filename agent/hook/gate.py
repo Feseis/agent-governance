@@ -1,0 +1,285 @@
+"""总闸：mode + 工具 + 命令 → 放行或拒绝。
+
+宿主 PreToolUse 事件从 stdin 进来，判定结果用退出码表达。
+fail-closed：状态缺失 / 过期 / 事件不可解析 / 工具未知，一律按最严格处理。
+
+Shell 命令由 cmd_policy 解析成段后按能力（read/write/delete/state/exec/unknown）判定；
+受保护路径只看真实写入/删除目标与非只读命令里的路径参数，不再整串子串匹配。
+治理脚本按子命令声明效果：状态写（mode.py set/reset、proc_guard record/clear 等）所有模式拒绝；
+写目标含动态展开/通配无法静态解析时 fail-closed（R-UNRESOLVED-TARGET）。
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+import time
+
+try:
+    import _common as C
+    import cmd_policy as P
+    import fs_guard
+    import net_guard
+    import proc_guard
+except BaseException as _exc:                # 依赖缺失也必须阻塞，不能非零放行
+    print("[agent-hook] R-GATE-IMPORT: %s" % _exc, file=sys.stderr)
+    sys.exit(2)
+
+PLAN_DENY_CMDS = [
+    r"\bgradlew?(\.bat)?\s+\S*\b(build|run|test|clean|assemble|check|publish)\b",
+    r"\b(mvn|mvnw)\s+(compile|test|package|install|clean)\b",
+    r"\bgit\s+(commit|push|checkout|reset|merge|rebase|tag|stash|clean|apply|switch)\b",
+    r"\b(pip|pip3)\s+install\b",
+    r"\bpython[0-9.]*\s+-m\s+pip\s+install\b",
+    r"\b(npm|pnpm|yarn)\s+(i|install|add|run)\b",
+    r"\b(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm)\b",
+    r"\bgit\s+(clone|fetch|pull)\b",
+    r"\bdocker\s+(pull|run|build|compose)\b",
+    r"\b(apt|apt-get|brew|choco|winget)\s+(install|upgrade)\b",
+    r"\bdeploy\b",
+]
+
+STOP_HINT = "被拒即停：不要拆命令、换工具或换语言重试；给方案或请用户以 do 授权"
+
+
+def _with_stop(result: tuple) -> tuple:
+    code, rule, reason, hint = result
+    if code == C.DENY:
+        hint = (hint + "；" + STOP_HINT) if hint else STOP_HINT
+    return (code, rule, reason, hint)
+
+
+def resolve_mode(state: dict, config: dict, session_id: str = "") -> tuple:
+    """返回 (mode, rule)。
+
+    build 的寿命由事件决定：下一条用户消息会重写状态，不需要时间。
+    这里只做两道与时钟无关的检查：会话是否同一个、可选的绝对上限。
+    """
+    if not state:
+        return "plan", "R-GATE-NOSTATE"
+    if state.get("mode") != "build":
+        return "plan", "R-GATE-PLAN"
+
+    bound = state.get("session_id") or ""
+    if bound == "*":                             # 人工终端显式授权（非宿主事件）
+        pass
+    elif not bound:
+        return "plan", "R-GATE-NOSESSION"        # 未绑定会话不授权，避免跨会话沿用
+    elif bound != (session_id or ""):
+        return "plan", "R-GATE-SESSION"          # 换会话不继承旧授权
+
+    try:
+        ttl = float(config.get("mode_ttl_min") or 0)
+    except Exception:
+        ttl = 0
+    if ttl > 0:                                  # 默认 0：不按时间过期
+        try:
+            age = time.time() - float(state.get("ts") or 0)
+        except Exception:
+            return "plan", "R-GATE-BADSTATE"
+        if age > ttl * 60:
+            return "plan", "R-GATE-STALE"
+    return "build", ""
+
+
+def is_readonly_cmd(cmd: str) -> bool:
+    """整条命令是否全部落在只读能力内（解析失败按非只读处理）。"""
+    return bool(P.analyze(cmd or "")["all_read"])
+
+
+def _protected_from_analysis(analysis: dict, guards: list, inline: bool) -> str:
+    """按分段判断是否触及受保护路径。
+
+    - read 段放行（读源码、诊断命令不算）；
+    - write/delete 段只看声明或解析出的真实写/删/移目标（白名单治理脚本只报声明写面）；
+    - exec/eval 段看全部 token；build 下额外对行内代码做路径字样兜底；
+    - unknown 段看全部 token 与写目标。
+    """
+    for seg in analysis.get("segments") or []:
+        cap = seg.get("cap")
+        if cap == "read":
+            continue
+        base = seg.get("cwd")
+        if cap in ("write", "delete"):
+            targets = P.mutation_targets(seg)
+            for item in targets:
+                hit = C.path_hit_protected(item, guards, base=base)
+                if hit:
+                    return hit
+            continue
+        scan = list(seg.get("all_tokens") or seg.get("tokens") or [])
+        scan += list(seg.get("writes") or [])
+        for item in scan:
+            hit = C.path_hit_protected(item, guards, base=base)
+            if hit:
+                return hit
+        if inline and cap in ("exec", "eval"):
+            low = seg.get("raw", "").replace("\\", "/").lower()
+            low = re.sub(r"['\"]\s*\+\s*['\"]", "", low)   # 拼接字面量还原
+            for g in guards:
+                gs = str(g).replace("\\", "/").lower().strip("/")
+                if not gs:
+                    continue
+                if re.search(re.escape(gs) + r"(?=$|[/'\s\"])", low):
+                    return str(g)
+    return ""
+
+
+def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
+    """plan 下非只读命令的拒绝原因与定向提示。"""
+    if not analysis.get("ok"):
+        return (C.DENY, "R-PLAN-SHELL",
+                "无法可靠解析命令（引号未闭合或格式异常）：%s" % cmd[:80],
+                "简化命令并保证引号闭合")
+    segments = analysis["segments"]
+    if any((s.get("verb") or "") in P.CONTROL_FLOW_WORDS for s in segments):
+        return (C.DENY, "R-PLAN-SHELL",
+                "plan 模式下只允许只读命令：%s" % cmd[:80],
+                "plan 不支持控制流（for/while/if 等），请拆成单条只读命令")
+    bad = next((s for s in segments if s["cap"] != "read"), None)
+    cap = bad["cap"] if bad else "unknown"
+    ai_doc_hint = ("ai_doc.py 在 plan 下须用 --read-only 形式，"
+                   "如 ai_doc.py --read-only search 关键词；普通模式会建库/写库，需 build 授权")
+    if cap in ("exec", "eval"):
+        hint = ("任意脚本、-c/-m 或命令替换无法静态判定只读，属设计拒绝；"
+                "只读查看用 Read/Grep/白名单命令，需执行请让用户以 do 授权进入 build")
+        if "ai_doc.py" in cmd and "--read-only" not in cmd:
+            hint = ai_doc_hint
+        return (C.DENY, "R-PLAN-SHELL",
+                "plan 模式下只允许只读命令：%s" % cmd[:80], hint)
+    if cap == "unknown":
+        hint = "未识别命令不在只读白名单；改用只读工具/白名单命令，或让用户以 do 授权"
+        return (C.DENY, "R-PLAN-SHELL",
+                "plan 模式下只允许只读命令：%s" % cmd[:80], hint)
+    hint = "写/删操作请让用户以 do 授权进入 build，或改为只读操作"
+    if "ai_doc.py" in cmd and "--read-only" not in cmd:
+        hint = ai_doc_hint
+    return (C.DENY, "R-PLAN-SHELL",
+            "plan 模式下只允许只读命令（含写/删操作）：%s" % cmd[:80], hint)
+
+
+def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
+    """纯函数，便于回归测试。返回 (code, rule, reason, hint)。"""
+    config = config or C.load_config()
+    if mode is None:
+        sid = event.get("session_id") or ""
+        mode, _ = resolve_mode(C.effective_mode(sid), config, sid)
+
+    tool = C.tool_name(event)
+    cmd = C.extract_command(event)
+    kind = C.classify_tool(tool, event)
+
+    if not tool:                             # 事件坏了：不能默认放行
+        return _with_stop((C.DENY, "R-GATE-NOEVENT",
+                           "事件里没有工具名，按最严格处理",
+                           "检查宿主是否把事件 JSON 传到 stdin"))
+
+    if kind == "read":                       # 只读永远放行
+        return (C.ALLOW, "", "", "")
+
+    guards = C.protected_guards(config)
+    analysis = None
+    if cmd:
+        analysis = P.analyze(cmd)
+        for seg in analysis.get("segments") or []:
+            if seg.get("cap") == "state":
+                return _with_stop((C.DENY, "R-STATE-WRITE",
+                                   "治理脚本写状态/改模式或执行条目 verify 不对 agent 开放：%s" % cmd[:120],
+                                   "状态与条目 verify 由宿主事件、人工终端或 CI 管理；不要由 agent 调用 mode.py set/reset、proc_guard record/clear 或 ai_doc check --verify"))
+        if analysis.get("ok"):
+            for seg in analysis.get("segments") or []:
+                if seg.get("cap") == "write" and seg.get("unresolved_writes"):
+                    return _with_stop((C.DENY, "R-UNRESOLVED-TARGET",
+                                       "写目标含无法静态解析的变量、通配或命令替换：%s" % cmd[:120],
+                                       "改用固定字面量路径，或让用户手动执行"))
+        hit = _protected_from_analysis(analysis, guards, inline=(mode != "plan"))
+        if hit:
+            rule = "R-PLAN-PROTECTED" if mode == "plan" else "R-PROTECTED"
+            detail = "禁止改动受保护路径：%s" % hit
+            detail += "；命令：%s" % cmd[:120]
+            return _with_stop((C.DENY, rule, detail,
+                               "受保护路径对 agent 只读，仅放行查看与诊断命令"))
+    elif kind == "shell":
+        analysis = {"ok": False, "segments": [], "all_read": False}
+
+    if kind != "shell" and not cmd:
+        guarded = C.hits_protected(event, config)
+        if guarded:
+            rule = "R-PLAN-PROTECTED" if mode == "plan" else "R-PROTECTED"
+            return _with_stop((C.DENY, rule,
+                               "禁止改动受保护路径：%s" % guarded,
+                               "受保护路径对 agent 只读，仅放行查看与诊断命令"))
+
+    if mode == "plan":
+        if kind == "write":
+            return _with_stop((C.DENY, "R-PLAN-WRITE",
+                               "plan 模式下禁止写操作（tool=%s）" % tool,
+                               "用户消息末词为 do 才会进入 build"))
+        if cmd and C.matches_any(cmd, PLAN_DENY_CMDS):
+            return _with_stop((C.DENY, "R-PLAN-CMD",
+                               "plan 模式下禁止该命令：%s" % cmd[:80],
+                               "把请求改成以 do 结尾，或改为只读操作"))
+        if kind == "shell" or cmd:
+            if not cmd:
+                return _with_stop((C.DENY, "R-PLAN-NOCMD",
+                                   "无法读取命令文本，按最严格处理",
+                                   "确认宿主把 command 字段放进事件"))
+            if not analysis.get("all_read"):
+                return _with_stop(_plan_shell_deny(analysis, cmd))
+        else:
+            return _with_stop((C.DENY, "R-PLAN-UNKNOWN",
+                               "plan 模式下禁止未知工具（tool=%s）" % tool,
+                               "只读工具名需加进 _common.READ_TOOLS"))
+
+    for guard in (fs_guard, net_guard):      # 红线与模式无关
+        result = guard.check(event)
+        if result:
+            return _with_stop(result)
+
+    proc_guard.check(event)                  # 只登记，不拦截
+    return (C.ALLOW, "", "", "")
+
+
+def main() -> int:
+    C.state_dir()                          # 状态目录不可写时直接 fail-closed（退出码 2）
+    p = argparse.ArgumentParser(description="pre-tool-use gate")
+    p.add_argument("--explain", action="store_true",
+                   help="放行时也输出判定依据，便于排障")
+    p.add_argument("--mode", default=None, help="强制指定模式（调试用）")
+    p.add_argument("--emit", default="exit", choices=["exit", "claude"],
+                   help="exit（默认，退出码 2 阻塞）；claude（stdout JSON + 0 退出）")
+    args = p.parse_args()
+
+    event = C.read_event()
+    event["_tool"] = C.tool_name(event)
+    config = C.load_config()
+    sid = event.get("session_id") or ""
+    mode = args.mode or resolve_mode(C.effective_mode(sid), config, sid)[0]
+    code, hit, reason, hint = decide(event, mode=mode, config=config)
+    C.emit(code, hit, reason, hint, event=event, explain=args.explain,
+           mode=mode, fmt=args.emit)
+    return C.ALLOW
+
+
+def safe_main() -> int:
+    """任何未捕获异常都转成阻塞码，保证 fail-closed。"""
+    try:
+        return main()
+    except SystemExit:
+        raise
+    except BaseException as exc:
+        try:
+            C.audit({
+                "tool": "", "mode": "", "decision": "error",
+                "rule": "R-GATE-CRASH", "reason": str(exc)[:200],
+                "host": os.environ.get("AGENT_KIT_HOST") == "1",
+            })
+        except BaseException:
+            pass
+        print("[agent-hook] R-GATE-CRASH: %s" % exc, file=sys.stderr)
+        return C.ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(safe_main())

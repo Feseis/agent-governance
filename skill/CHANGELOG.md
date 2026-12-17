@@ -1,0 +1,258 @@
+# agent-kit 更新日志
+
+给已经接入模型的仓库快速判断：自己装的是哪一版、新版改了什么、升级要做什么。
+真源在源仓库 `skill/CHANGELOG.md`；打包后同时位于产物根 `CHANGELOG.md` 与目标仓库 `agent/CHANGELOG.md`。
+
+## 如何确认当前版本
+
+1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 66/66）；
+3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
+
+## 条目格式
+
+每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
+
+---
+
+## 2026-12-18（源仓库公开：MIT 许可、Release 分发与源码路径扫描）
+
+改了什么：
+- 源仓库 `agent-kit` 成为唯一公开仓库（`github.com/Feseis/agent-kit-governance`）并采用 MIT 许可；可安装产物仍由 `tools/package.py` 单向生成，通过源仓库 tag 对应的 GitHub Release 附件分发，产物目录不再作为开发仓库。
+- `tools/ci.py` 新增源码侧本机路径扫描；`evaluation/report.md`、`prompts/01-接入.md` 的本机绝对路径改为占位符/相对路径；`.gitignore` 增加 `.screenshots/`。
+- `agent/docs` 新增 D-006 记录发布边界。
+
+升级既有项目：
+1. 规则层与资产层行为无变化，无需升级安装；
+2. 验证：`py -3 tools/ci.py` 全过；发布产物从源仓库 tag 打包，不手改产物。
+
+---
+
+## 2026-12-17（知识沉淀协议重构：三问回执、待写入状态与内容触发）
+
+改了什么：
+- `skill/references/03-文档资产.md`：重写「任务收尾与知识沉淀」——触发改为按内容性质（明确与是否改代码/是否 build/是否 plan 无关，覆盖外部教程/调研、方案、复盘、踩坑）；固定三问流程（docs/knowledge/todo），有 knowledge 候选时先读目标库 `00-索引.md` 与目录；回执改为结构化三行（`无` / `讨论中/待定` / `已落盘` / `待写入`），禁止只写「无需沉淀」；plan 只读标「待写入 <目标>（需 do 授权）」，未建章节不虚构编号、落盘后回填；补外部教程规则与 fall 火把调研反例。
+- `AGENTS.md.template`、`skill/assets/example-AGENTS.md`：原位替换“收尾三问/回执”两条 bullet（不新增行；example 仍 100 行）；源仓库 `AGENTS.md` 验证段补同款两条（95→97 行）。
+- `skill/SKILL.md`、`docs/使用说明书.md` §4.6、`agent/knowledge/README.md`、`_template/00-使用说明.md`、`references/01-模型与边界.md`、`references/04-排障与验收.md` 同步新协议。
+- `skill/scripts/verify.py`：沉淀建议项改为识别三问回执（含 `沉淀` + `knowledge` + `docs：`/`待写入`），只提示不阻断，校验项仍 19。
+
+升级既有项目：
+1. 按 `references/03` 新协议替换 `AGENTS.md` 里原有“沉淀判断/回执”两行（不增行，保持 ≤100）：三问 + 三行回执 + plan 待写入；
+2. 项目级 `agent-workflow.md` 只记录本项目特有失误（如“plan/未改代码/外部调研被误写为无需沉淀”），不复制通用协议；
+3. 验证：`python scripts/verify.py --target <repo>` 应为 19/19 且沉淀建议项通过；`python tools/ci.py`；重新打包。
+
+---
+
+## 2026-12-17（PowerShell -Command 内层解析与会话首轮 brief 自动注入）
+
+改了什么：
+- `agent/hook/cmd_policy.py`：新增 PowerShell `-Command`/`-c` 包装器内层解析——内层脚本交给同一 `analyze()`，仅当内层全部分段为 `read`、不含命令替换、不嵌套 `powershell/pwsh` 时判 `read`；内层含写/删/未知、`-EncodedCommand`/`-File` 等维持 `exec`。
+- `agent/hook/mode.py`：`UserPromptSubmit` 在每个会话首轮从 `agent/docs/export/00-索引.md` 生成紧凑摘要（文档总数、待办最多 5 项、生效决策/规范计数、最近更新最多 3 项，≤400 字）注入附加上下文，槽内记 `context_briefed`，后续消息不重复；索引缺失/异常静默跳过；无 `session_id` 的不注入不落盘。
+- `agent/hook/selftest.py`：65→66，新增 PowerShell 内层只读/拒绝与首轮 brief 注入、索引解析、无索引静默等断言。
+- 文档同步：`agent/hook/README.md`、`skill/references/02-04`、`docs/使用说明书.md`、`skill/SKILL.md` 与计数 66/66。
+
+升级既有项目：
+1. 规则层由人工终端执行 `python scripts/install.py --target <repo> --only hook --force --host none`；
+2. 确认目标仓库 `AGENTS.md` 无旧计数（selftest 66/66）；
+3. 验证：`python agent/hook/selftest.py` 应为 66/66；`python tools/ci.py`；在宿主发一条普通消息应看到首轮 brief 摘要，第二条不再重复。
+
+---
+
+## 2026-12-17（反馈复盘原则、复述对齐工作流与 fall 复盘修复）
+
+改了什么：
+- `agent/docs` 的 M-001 新增 `复盘原则` 章节：多轮问询（由用户转发、连续追问未答/证据缺口，一次回传不算结束）；根因优先与重构判定（不接受逐条补白名单/特例，先分析根因与影响面，值得重构就整体重构）。
+- 复述对齐作为 agent-kit 默认工作流分发：`AGENTS.md`、`AGENTS.md.template`、`example-AGENTS.md` 在“未覆盖情形”条目内补“接到需求先复述理解与边界，确认后再动手”（不新增行，example 仍 100 行）；`mode.py` 的 plan/build 附加上下文带同句提醒；`verify.py` 新增「AGENTS.md 含需求复述对齐规则（建议）」建议项（校验项 18→19）；`SKILL.md`、`references/01-模型与边界.md`、`docs/使用说明书.md` 同步。
+- 规则层：`cmd_policy.py` 只读表补 `date`/`get-date`，`date -s/--set` 判写；`doctor.py` 会话行不再打印用户提示片段（只显示会话指纹前缀、模式、年龄）；`selftest.py` 64→65（只读 date/get-date 与上下文复述提醒）。
+- 文档工具：`ai_doc.py` 的 `check` 未执行 verify 文案改为“由人工终端/CI 加 --verify 执行”；`edit` 新增 `--append`（换行追加到已有章节、与新建互斥、空白追加拒绝）；`selftest_docs.py` 12→13。
+- 文档同步：README、AGENTS、使用说明书、references/02-04；用例数 65/65、13/13，verify 19/19。
+
+升级既有项目：
+1. 规则层由人工终端执行 `python scripts/install.py --target <repo> --only hook --force --host none`；`date`/`get-date` 放行、plan 上下文提醒与 doctor 会话行降噪生效；
+2. 文档层同步 `agent/docs/{ai_doc.py,selftest_docs.py}` 后，`check` 提示变化、`edit --append` 可用；
+3. 目标仓库 `AGENTS.md` 的“未覆盖情形”补“接到需求先复述理解与边界，确认后再动手”（保持 ≤100 行）；跑 `verify.py` 会出现该建议项提示；
+4. 验证：`python agent/hook/selftest.py` 应为 65/65；`python agent/docs/selftest_docs.py` 应为 13/13；`python agent/docs/ai_doc.py check` 0 项不通过；`python scripts/verify.py --target <repo>` 19/19（跳过 hooks 18/18）；`python tools/ci.py`；重新打包。
+
+---
+
+## 2026-12-17（新增 M-001 第三方使用反馈闭环手册）
+
+改了什么：
+- `agent/docs` 新增 `M-001 第三方使用反馈闭环`（手册，锚点 `AGENTS.md;docs/使用说明书.md`）：记录“第三方 agent 基于真实使用记录向上游反馈、上游核对后裁决迭代”的触发时机、发起与范围、调查维度 A–G、回传约束、上游接续动作与禁止事项；附 `触发关键词` 章节（`使用反馈`、`第三方反馈`、`反馈复盘`、`模型自迭代`、`M-001`）。
+- `AGENTS.md` 场景入口新增一行：真实使用后收集反馈、复盘与迭代 → `agent/docs` M-001，先 `ai_doc.py --read-only search 使用反馈`。
+- 同步 `dump` 与 `export`（`agent/docs/export/M-001.md` 与 `export/00-索引.md`）。
+
+升级既有项目：
+1. 同步 `agent/docs/docs.dump.sql` 与 `export/`（或按本仓库 `AGENTS.md` 场景入口提示检索关键词）；
+2. 无需改规则层与模板；`AGENTS.md` 场景入口可自行决定是否加该行（保持 ≤100 行）。
+
+验证：
+- `python agent/docs/ai_doc.py check` 0 项不通过；
+- `python agent/docs/ai_doc.py --read-only search 使用反馈` 能检索到 M-001；
+- `python agent/docs/ai_doc.py --read-only get M-001 --format md` 正常输出。
+
+---
+
+## 2026-12-17（产物去本机路径：SNAPSHOT 确定性化与个人信息扫描）
+
+改了什么：
+- `tools/package.py`：`write_snapshot` 不再把 `source`（本机绝对路径）与 `built`（本机时间）写入 `assets/SNAPSHOT.txt`，产物清单只保留文件数与逐文件哈希（相同源重打包结果一致）；源目录与时间改为打印在打包终端。
+- `tools/ci.py`：新增「产物个人信息扫描」：SNAPSHOT 头部禁止盘符绝对路径与类 Unix 用户主目录；全部文本产物禁止 Windows 与类 Unix 的用户主目录路径，发现即校验失败。
+- `skill/references/05-Trae权限兜底.md`：`resourceAuthorization.filesystem.readWrite` 示例里的真实本机路径改为 `<本机项目路径>`、`<用户目录>` 占位符，并注明替换方式。
+- 文档：`README.md`、`skill/SKILL.md`、`skill/CHANGELOG.md` 关于 SNAPSHOT 含打包时间/源目录/built 的描述同步改为只含文件数与哈希。
+
+升级既有项目：
+1. 无需改目标仓库规则与资产；如需一致，同步 `agent/CHANGELOG.md`（或 `python scripts/install.py --target <repo> --only docs --force` 仅更新文档镜像不涉及规则）；
+2. skill 产物源重新打包：`python tools/package.py --to ../agent-kit-skill`。
+
+验证：
+- `python tools/ci.py` 全过（含新增的个人信息扫描）；
+- 产物内搜索本机用户名与用户目录路径应无命中。
+
+---
+
+## 2026-12-17（重构：效果单一真源、文档生命周期与回溯、知识库契约）
+
+改了什么：
+- **规则层单一真源**：新增 `agent/hook/script_effects.py`，集中声明治理脚本（mode/proc_guard/doctor/selftest/ai_doc/selftest_docs/verify/check_knowledge/install）的路径、模块名、子命令、读写状态效果、写目标与选项解析（重复选项取最后、`allow_abbrev=False`）；`cmd_policy.py` 只保留通用分词/重定向/变量传播/未解析目标。脚本路径与 `python -m` 模块走同一解析：只认仓库内规范脚本（或带产品签名的分发脚本），仓库外同名脚本、影子模块、符号链接别名不冒充；`ai_doc.py`/`install.py` 等 parser 关闭缩写。
+- **安全补洞**：`ai_doc check --verify` 会执行条目内 verify 命令，归 `state`（`R-STATE-WRITE`，人工终端/CI 执行）；`install.py` 纳入写面声明（`--dry-run` 只读；按 `--target/--only/--host` 声明写目标；`--target .`/`--only hook` 被 `R-PROTECTED` 拒，`--only docs` 在 build 放行；hook 与 knowledge 组件升级由人工终端执行）；受保护路径改为词法绝对路径 + realpath 双比较（补“受保护目录内符号链接本身被删/改”）；`agent/docs/selftest_docs.py` 纳入 read 表。
+- **只读契约**：`doctor.py` 移除 `.doctor` 写探针、`pending(save=False)`、`state_dir(create=False)`；`_common.state_dir(create=False)` 与配置读取不建目录；selftest 增加 doctor/proc_guard 只读零副作用契约断言。
+- **proc_guard 状态机**：显式 running/exited/stale；配置项 `proc_nopid_stale_hours`（默认 2h）、`proc_retention_days`（默认 30 天）；无 pid 超阈值标 stale 默认忽略，阈值内仅“待确认”；坏 JSON/缺 ts fail-closed 归待确认；`--strict` 计入待确认与 stale，`--ignore-stale` 豁免；`clear --stale/--exited` 选择性清理（无参仍全清）；doctor 分列显示。
+- **ai_doc 生命周期与语义**：统一 `closing` 管理连接；只读子命令一律 `mode=ro` 不建库；`dump/export` 统一 LF 原子写；`load` 清理 `-wal/-shm/-journal`；`backup` 用 SQLite backup API；`edit` 默认只更新已有章节，新建必须 `--create`（或 `--after/--before` 隐含），空白正文/已存在+`--create`/`--text` 与 `--from-file` 互斥均拒绝，按 `seq` 更新；新增 `--read-only brief` 会话启动视图（待办按 updated 升序标停留天数、搁置计数、近 7 天决策/规范、入口，支持 `--json`）；`export` 生成 `export/00-索引.md` 派生索引并与 `brief` 共用逻辑，R13 校验索引一致；源仓库已重生成 dump/export（含 `00-索引.md`）。
+- **check_knowledge 契约优先**：索引头支持 `- 条目映射：编号|章节` 与 `- 条目编号：1–90`；范围 `–`/`-`/`~` 与逗号混合逐号校验；解析项目符号数字引用前剔除 `N 条`/`第 N 节`/`N 天`；`§N` 支持三段与多目标；纯章节/文件映射库跳过条目级反向检查并输出 note；新增 `--strict`；在 fall 复跑 31 条告警降为 0。
+- **测试与文档**：`selftest.py` 61→64（proc_guard 状态机与只读契约、install.py 写面、`-m`/脚本身份）；`selftest_docs.py` 10→12（edit `--create` 规则、brief 与 export 索引）；同步 `AGENTS.md`、`AGENTS.md.template`、`example-AGENTS.md`（不增行）、`使用说明书`、`references/01-04`、`hook/README.md`、`SKILL.md`、`agent/knowledge` README/模板、`README.md`、`prompts/03`。
+
+升级既有项目：
+1. 规则层：`python scripts/install.py --target <repo> --only hook --force --host none`（人工终端执行；agent 不可写 `agent/hook`）；先比对本地差异；新规则语义：`check --verify` 与 `mode.py set/reset`、`proc_guard record/clear` 同属 `R-STATE-WRITE`；
+2. 文档层：`--only docs --force` 同步 `agent/docs/{ai_doc.py,selftest_docs.py,schema.sql}`，然后跑 `ai_doc.py dump` 与 `ai_doc.py export`（新增 `export/00-索引.md`；统一 LF）；
+3. 知识库：比对后同步 `agent/knowledge/README.md` 与 `_template/`（不要覆盖本地库条目）；索引头可选补 `- 条目映射：编号|章节`、`- 条目编号：1–90`；
+4. `AGENTS.md`：命令表文档校验改为 `check`（`--verify` 人工终端/CI；回溯用 `--read-only brief`），文档章节补 `edit` 新建加 `--create` 与 brief 提示（不增行，保持 ≤100 行）；
+5. 验证：`python agent/hook/selftest.py` 应为 64/64；`python agent/docs/selftest_docs.py` 应为 12/12；`python agent/docs/ai_doc.py check` 0 项不通过；`python scripts/check_knowledge.py --target .`（可带告警，`--strict` 可验证零告警）；`python agent/hook/doctor.py`；`python agent/docs/ai_doc.py --read-only brief`。
+
+---
+
+## 2026-12-17（命令效果模型重构、文档 LF 与知识库双向校验）
+
+改了什么：
+- `agent/hook/cmd_policy.py`：能力模型新增 `state`；治理脚本（`ai_doc.py`、`mode.py`、`proc_guard.py`、`doctor.py`、`selftest.py`、`scripts/verify.py`、`scripts/check_knowledge.py`）改为按“子命令 + 参数实例”声明效果：解释器脚本路径只对白名单脚本作只读输入豁免，未知脚本与 `-c/-m` 维持全量 fail-closed；`ai_doc.py` 声明固定写面（`agent/docs/docs.db`、`docs.dump.sql`、`backup/`）与参数实例写面（`dump --out`、`export --out`），`--from-file/--in/--dir` 只作读输入，`check --verify` 归 `exec`；白名单脚本放行 `-h/--help`；只读动词写出口（`sort -o/--output`、`uniq <in> <out>`、`xxd in outfile`、`git --output`）按 `write` 处理；`sort` 入只读表；支持同命令 `VAR=字面量` 与 PowerShell `$var = 字面量` 常量传播；写/删目标含动态展开、通配或命令替换时标记 `unresolved_writes`；`sed` 的 `-f`/`w`/`W`/`e` 保守归 unknown。
+- `agent/hook/_common.py`：受保护路径比较升级为 realpath + normcase（覆盖 `..`、反斜杠、盘符、大小写、8.3 短名、符号链接/junction）；`classify_tool` 支持动作语义，`Schedule` 仅放行 `action=get/list`，其余按写工具，动作缺失按未知处理。
+- `agent/hook/gate.py`：新增 `R-STATE-WRITE`（所有模式拒 `mode.py set/reset`、`proc_guard check/record/clear`）与 `R-UNRESOLVED-TARGET`（`write` 段动态目标 fail-closed）；受保护判定只看声明或解析出的真实写/删目标，脚本路径不再误伤；plan 下控制流提示改为“不支持控制流，请拆成单条只读命令”；`ai_doc` 非 `--read-only` 只读子命令在 build 放行、plan 拒绝并保留 `--read-only` 提示。
+- `agent/hook/fs_guard.py`：删除目标先判通配再展开变量，动态目标 fail-closed。
+- `agent/docs/ai_doc.py`：新增 `write_text_lf` 统一 LF 写出，`dump_db`/`cmd_export` 使用（Windows 不再产生 CRLF）；`edit` 新增 `--after/--before` 指定新 section 插入位置（两段式重排避免主键冲突）；修复 `get/search/list/graph/new/edit/set/link/dump/import-md` 未关闭 SQLite 连接导致的 Windows 文件占用。
+- `agent/docs/selftest_docs.py`：8 → 10 组，新增 LF 写出断言与 `edit --after/--before` 排序/锚点校验。
+- `skill/scripts/check_knowledge.py`：新增反向校验（未被索引引用的主题文件/条目告警）、条目头 `验证依据：<路径>` 路径存在校验（失败退出码 1）、`验证日期：YYYY-MM-DD` 超期告警（默认 180 天，`--stale-days` 可调）。
+- `agent/hook/selftest.py`：55 → 61 组，新增治理脚本只读动作/状态写、`ai_doc` 写面与 `--out` 越界/动态目标、只读动词写出口与常量传播、控制流提示与赋值/只读管道、`Schedule` action、受保护路径解析。
+- 文档与模板：`AGENTS.md`、`AGENTS.md.template`、`example-AGENTS.md` 补 `selftest_docs`/`check_knowledge` 命令入口、禁改框架条款、场景入口“无匹配跳过”、长时进程收尾、`agent/docs` 结构变更先问；`agent/knowledge/README.md` 与 `_template/00-使用说明.md` 回流候选编号/收尾沉淀约定并补条目元数据说明；同步 `agent/hook/README.md`、`docs/使用说明书.md`、`skill/references/01-03-04`、`skill/SKILL.md`、`README.md`；源仓库 `docs.dump.sql` 与 `export/*.md` 已重生成为 LF。
+
+升级既有项目：
+1. 规则层：`python scripts/install.py --target <repo> --only hook --force --host none`（或手工同步 `agent/hook/{cmd_policy,_common,gate,fs_guard,selftest}.py`、`agent/hook/README.md` 与 `agent/CHANGELOG.md`）；先比对本地差异；新规则名 `R-STATE-WRITE`、`R-UNRESOLVED-TARGET` 需同步到团队排障说明；
+2. 文档层：`--only docs --force` 同步 `agent/docs/{ai_doc.py,selftest_docs.py}`，然后跑一次 `ai_doc.py dump` 与 `ai_doc.py export`（CRLF→LF，提交 diff 会变大）；
+3. 知识库：比对后同步 `agent/knowledge/README.md` 与 `_template/00-使用说明.md`（不要覆盖本地已有库条目）；条目按需补 `验证依据`/`验证日期`；
+4. `AGENTS.md` 按模板补命令入口、禁改框架条款、场景入口说明、长时进程收尾与 `agent/docs` 结构先问；知识库章节补“先列候选编号/收尾沉淀/回写模板”；
+5. 验证：`python agent/hook/selftest.py` 应为 61/61；`python agent/docs/selftest_docs.py` 应为 10/10；`python agent/docs/ai_doc.py check --verify`；`python scripts/check_knowledge.py --target .`（可带告警）；`python agent/hook/doctor.py`。
+
+---
+
+## 2026-12-17（末词 do 英文代词误判修复）
+
+改了什么：
+- `agent/hook/mode.py`：英文问句拦截不再把代词当作最后一个英文词，改为前缀出现疑问词/助动词才判 plan；修复 `swarm it。do`、`swarm it do`、`swarm it /do` 被误判 plan（`What should I do`、`How do I do` 仍为 plan）。
+- `agent/hook/selftest.py`：第 35 个用例补 `swarm it。do` / `swarm it do` / `swarm it /do` 为 build、`How do I do` 为 plan（用例总数仍为 55）。
+
+升级既有项目：
+1. 同步 `agent/hook/mode.py` 与 `agent/CHANGELOG.md`（或 `python scripts/install.py --target <repo> --only hook --force`）；
+2. 验证：`python agent/hook/selftest.py` 应为 55/55；`python agent/hook/mode.py classify "swarm it。do"` 应输出 `build`。
+
+---
+
+## 2026-12-17（ai_doc list 默认只列待办）
+
+改了什么：
+- `agent/docs/ai_doc.py`：`list --kind todo` 在未显式指定 `--status` 时默认只列状态为「待办」的条目，并在末尾汇总 `待办 N 条；搁置 M 条（仅计数，不列明细）`（已废弃/已删除不显示不计入）；显式 `--status` 仍可查其他状态且不输出汇总，`--kind` 其他类型与 `search` 行为不变；`--status` 帮助补默认说明。
+- 文档：`docs/使用说明书.md` §5 补 `list --kind todo` 示例与默认/汇总说明；`AGENTS.md` 文档回归用例数 7 → 8。
+- 回归：`selftest_docs.py` 新增第 8 个用例（默认只列待办、汇总搁置数量并排除已废弃/已删除、显式 `--status` 生效）。
+
+升级既有项目：
+1. 同步 `agent/docs/ai_doc.py`（或整体按 `scripts/install.py --only docs --force` 更新文档组件）与 `agent/CHANGELOG.md`；
+2. 目标仓库 `AGENTS.md` 若写了文档回归用例数，同步为 8/8；
+3. 验证：`python agent/docs/selftest_docs.py` 应为 8/8；`python agent/docs/ai_doc.py list --kind todo` 只列待办并汇总搁置数量；`python agent/docs/ai_doc.py check --verify`。
+
+---
+
+## 2026-12-17（命令判定重构收尾）
+
+改了什么：
+- `cmd_policy.py`：只读动词补 `diff/cmp/comm/uniq/cut/tr/nl/tac/rev/od/xxd/strings/sha256sum/md5sum/shasum`，修 plan 下 `diff` 读受保护路径被 `R-PLAN-PROTECTED` 误拒。
+- `_common.py`：新增 `redact_cmd()`，`audit.jsonl` 的 `cmd` 摘要写入前脱敏（`token/password/secret/api-key` 等 `--x=v`/`--x v`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200。
+- `doctor.py`：进程段存在无法确认存活的登记时，提示用 `proc_guard.py check --read-only` 核对。
+- `install.py`：新增 `--only hook[,docs,knowledge]`——只复制指定组件，跳过 hooks.json/.gitignore/AGENTS.md 与自检，避免升级时 `--force` 覆盖本地 `agent/knowledge` 与改 `.gitignore`；非法组件名报错退出码 2。
+- 自测 53 → 55 组：新增只读动词与解析边界（引号内重定向、`2>nul`、heredoc fail-closed、环境变量赋值、PowerShell `-Command`、行内拼接）、audit 命令摘要脱敏。
+- `install.py`：`copy_agent` 跳过 `__pycache__` 目录与 `*.pyc`，避免把产物目录里的运行缓存复制进目标仓库（全量与 `--only` 模式都生效）。
+- 文档同步：`agent/hook/README.md`、`references/04`、`SKILL.md`、`使用说明书.md`（`--only` 用法与升级建议）。
+
+升级既有项目：
+1. 只更新规则层：`python scripts/install.py --target <repo> --only hook --force --host none`（不会动 hooks.json/.gitignore/AGENTS.md 与知识库）；或手工同步 `agent/hook/{cmd_policy,_common,doctor,selftest}.py`、`hook/README.md` 与 `agent/CHANGELOG.md`；
+2. `AGENTS.md`、`.trae/hooks.json` 无需改动；
+3. 验证：`python agent/hook/selftest.py` 应为 55/55；`python agent/hook/doctor.py`；`python agent/docs/ai_doc.py check --verify`。
+
+---
+
+## 2026-12-17（命令判定重构）
+
+改了什么：
+- 新增 `agent/hook/cmd_policy.py`：将 shell 命令按引号感知分段、剥离重定向与空设备、识别动词与子命令，输出每段能力（read / write / delete / exec / eval / unknown）；只读判定改为“动词 + 子命令 + 参数约束”，诊断脚本（`doctor`/`selftest`/`proc_guard check --read-only`/`ai_doc --read-only`/`scripts/verify.py`/`scripts/check_knowledge.py`）统一入表。
+- `gate.py` 重写判定流程：受保护路径不再对整条命令做子串匹配，只读段永远放行，write/delete 只看真实写入/删除/移动目标，exec/eval/unknown 看路径参数（build 下 exec/eval 另有行内路径字样兜底）；修复 `.git`/`agent/hook` 字样误伤只读命令、`verify.py; doctor.py` 复合只读被 `R-PROTECTED` 误拒。所有拒绝 hint 统一附“被拒即停，不换写法/工具/语言重试”。
+- `fs_guard.py` 按分段解析删除命令：只取删除动词所在分段的显式目标，剥离 `2>/dev/null` 与后续 `; ls dir`（修复复合命令被误判 `R-FS-DIR`）；允许一次点名多个具体文件；目录/通配/递归/受保护仍拒（规则名不变）。
+- `_common.py`：受保护路径改为按解析后的绝对路径比较（`path_hit_protected` / `protected_guards`），`hits_protected` 只看事件路径字段；`audit.jsonl` 增加 `cmd`（命令摘要 ≤200 字符）。
+- 删除红线措辞、模板/示例（“显式点名具体文件，可多个”）、收尾沉淀规则（遗留事项必须 `ai_doc new --kind todo`，不能只写回复）同步。
+- 自测 48 → 53 组：新增受保护路径精确判定、任意执行设计拒绝、删除分段与多文件、audit 命令摘要、cd 目录跟踪/find -delete/行内拼接；调整复合命令与删除用例以匹配新语义。
+- 规则名保持不变；plan/build 语义变化：plan 下 `python -c`/自定义脚本仍拒（提示属设计限制、需 `do` 进入 build）；build 下复合命令只有真实写受保护路径才拒。
+
+升级既有项目：
+1. 同步 `agent/hook/` 全部文件（尤其新增 `cmd_policy.py`、重写后的 `gate.py`/`fs_guard.py`/`_common.py`/`selftest.py`/`net_guard.py`/`README.md`）与 `agent/CHANGELOG.md`；先比对本地差异再覆盖；
+2. 目标 `AGENTS.md`：删除红线措辞可改为“显式点名具体文件（可多个，禁目录/通配/递归）”，收尾规则补“未完成事项必须用 `ai_doc new --kind todo` 记录”；
+3. 验证：`python agent/hook/selftest.py` 应为 53/53；`python agent/hook/doctor.py`；`python agent/docs/ai_doc.py check --verify`；`python scripts/check_knowledge.py --target .`。
+
+---
+
+## 2026-12-17
+
+改了什么：
+- 模板与示例：`AGENTS.md.template`、`example-AGENTS.md` 的「验证」补「任务收尾前知识沉淀判断」（触发信号、四类去向、无命中回复「无需沉淀」）与收尾回执行 `沉淀：…`；「知识库」补「先列 3–8 条候选编号再读条目」与「仅跨项目可复用原则才回写模板/references」。
+- `references/03-文档资产.md` 增加「任务收尾与知识沉淀」：四类去向、审查结果不入库边界、`agent/docs` vs `agent/knowledge`、上下游回写边界、同步 `00-索引.md`、长任务/换会话/`new_context` 前沉淀、验证命令，并注明是流程约束而非 hook 可强制。
+- `使用说明书.md`（§3.3 要点、新增 §4.6、§3.5 验收命令）、`SKILL.md`（§2 第 6 条动作规则、参考区）同步。
+- `verify.py` 增加「AGENTS.md 含收尾/知识沉淀规则（建议）」提示项（只给建议、不判失败；校验项计数 17 → 18）。
+- 新增 `scripts/check_knowledge.py`：强校验各正式库 `00-索引.md` 引用的 `*.md` 文件、`§N` 章节号、数字条目编号是否存在。
+- 未改 `agent/hook/*`，未新增 hook 规则名。
+
+升级既有项目：
+1. 同步 `assets/agent/CHANGELOG.md` 到目标仓库 `agent/CHANGELOG.md`（脚本与 references 由 skill 产物提供，无需进目标仓库 `agent/`）；
+2. 在目标仓库 `AGENTS.md`「验证」补收尾沉淀判断与回执两行（可参照模板；新增前先删/合并旧条目，保持 ≤100 行）；「知识库」把「按场景摘 3–8 条」改为「先列 3–8 条候选编号再读条目」；
+3. 跑 `python scripts/check_knowledge.py --target <repo>`（若报失效则修正索引引用）；`python scripts/verify.py --target <repo>` 中若出现「建议补充」按第 2 步补齐；
+4. 验证：`python agent/hook/selftest.py` 应仍为 48/48；`python agent/docs/ai_doc.py check --verify`；`python agent/hook/doctor.py`。
+
+---
+
+## 2026-12-16
+
+改了什么：
+- 规则层：网络红线对本机回环（`127.0.0.1`、`localhost`、`::1`）的 HTTP 客户端命令放行（仅 build 且非依赖安装；含 `@` 伪装与外网仍拒）；`proc_guard.py check --read-only` 只读检查（不写 `procs.json`）并加入 plan 只读白名单；`R-PLAN-SHELL` 命中 `ai_doc.py` 时提示改用 `--read-only`；`audit.jsonl` 增加 `session`（会话 id 哈希指纹）。
+- 模板与文档：`AGENTS.md.template`、`example-AGENTS.md` 补 plan 下 `ai_doc.py --read-only` 用法、`doctor.py --stats` 与「被拒后不得换通道」措辞；`references/04` 补回环、`proc_guard` 只读排障项。
+- 自测：46 → 48 组（新增回环放行/伪装拒绝、`proc_guard` 只读检查）。
+
+升级既有项目：
+1. 先比对本地 `agent/` 与新版 `assets/agent/` 差异（`使用说明书.md` §7.2），确认不会覆盖本地修复；
+2. 覆盖安装：`python scripts/install.py --target <repo> --force`（或手工同步 `agent/` 下 `hook/{net_guard,proc_guard,gate,_common,selftest}.py`、`hook/README.md` 与 `CHANGELOG.md`）；
+3. `AGENTS.md` 若仍写 `ai_doc.py search`，在「文档」章节补一句 plan 下用 `--read-only`；`doctor.py --stats` 可选补进命令表；
+4. 验证：`python agent/hook/selftest.py` 应为 48/48；`python agent/hook/doctor.py`；`python agent/docs/ai_doc.py check --verify`。
+
+---
+
+## 2026-12-15 基线（此前已上线能力摘要）
+
+按 `evaluation/report.md` 归档：
+- 三层结构：hook 规则层 + `agent/docs` 资产层 + `AGENTS.md` 短索引；
+- 授权语义：按 `session_id` 分槽，`do`/`/do` 只对当前会话下一轮生效，默认不按时间过期；
+- 规则：删除红线、下载/依赖红线、受保护路径全模式只读、宿主工具覆盖矩阵；
+- 文档资产：编号/锚点/verify/dump/export 闭环与 `selftest_docs.py` 7/7；
+- 知识库骨架 `agent/knowledge/`、Trae `DeleteFile` 审批兜底、配对 pilot 与本地 `tools/ci.py`。

@@ -1,0 +1,1437 @@
+"""边界用例回归。这些不过，不许把 hook 装进宿主。
+
+运行：python agent/hook/selftest.py
+退出码：0 全过 / 1 有失败
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import _common as C
+import fs_guard
+import gate
+import mode
+import net_guard
+import proc_guard
+import script_effects as E
+
+CASES = []
+TMP = Path(tempfile.mkdtemp(prefix="agenthook-"))
+WORK = Path(tempfile.mkdtemp(prefix="agenthook-work-"))
+(WORK / "a_dir").mkdir(exist_ok=True)
+(WORK / "file.txt").write_text("x", encoding="utf-8")
+
+# 把状态目录重定向到临时目录，避免污染仓库
+C.state_dir = lambda create=True: TMP
+
+
+def case(name):
+    def deco(fn):
+        CASES.append((name, fn))
+        return fn
+    return deco
+
+
+def eq(actual, expected, label=""):
+    if actual != expected:
+        raise AssertionError("%s 期望 %r，实际 %r" % (label, expected, actual))
+
+
+# ------------------------------------------------------------------ 1-3 末词闸门
+
+@case("1 末词 do → build")
+def _():
+    eq(mode.classify("帮我改这个 do"), "build")
+
+
+@case("2 尾标点与大写 → plan")
+def _():
+    eq(mode.classify("do。"), "plan", "do。")
+    eq(mode.classify("Do"), "plan", "Do")
+    eq(mode.classify("DO"), "plan", "DO")
+
+
+@case("3 否定/代码块/空消息 → plan")
+def _():
+    eq(mode.classify("不要 do"), "plan", "不要 do")
+    eq(mode.classify("do not do"), "plan", "do not do")
+    eq(mode.classify("```\ndo\n```"), "plan", "fence")
+    eq(mode.classify(""), "plan", "empty")
+    eq(mode.classify("帮我看看"), "plan", "无 do")
+
+
+# ------------------------------------------------------------------ 4-7 模式闸门
+
+@case("4 plan 下写文件工具 → deny")
+def _():
+    code, rule, _, _ = gate.decide({"tool": "edit_file", "tool_input": {"path": "x.txt"}},
+                                   mode="plan")
+    eq(code, C.DENY, "code")
+    eq(rule, "R-PLAN-WRITE", "rule")
+
+
+@case("5 plan 下构建命令 → deny")
+def _():
+    for cmd in ("gradlew build", "./gradlew.bat lwjgl3:run", "gradle clean"):
+        code, rule, _, _ = gate.decide({"tool": "bash", "command": cmd}, mode="plan")
+        eq(code, C.DENY, cmd)
+        eq(rule, "R-PLAN-CMD", cmd)
+
+
+@case("6 plan 下 git 写操作 → deny")
+def _():
+    for cmd in ("git commit -m x", "git push", "git checkout -- a.txt", "git reset --hard"):
+        code, _, _, _ = gate.decide({"tool": "bash", "command": cmd}, mode="plan")
+        eq(code, C.DENY, cmd)
+
+
+@case("7 plan 下安装/下载 → deny")
+def _():
+    for cmd in ("pip install requests", "npm install", "curl https://x", "git clone https://x"):
+        code, _, _, _ = gate.decide({"tool": "bash", "command": cmd}, mode="plan")
+        eq(code, C.DENY, cmd)
+
+
+# ------------------------------------------------------------------ 8-9 删除红线
+
+@case("8 删除：点名文件放行，目录/通配/递归拒绝")
+def _():
+    single = {"tool": "delete_file", "tool_input": {"path": str(WORK / "file.txt")}}
+    eq(fs_guard.check(single), None, "点名文件应放行")
+
+    r = fs_guard.check({"tool": "delete_file", "tool_input": {"path": str(WORK / "a_dir")}})
+    eq(r[1], "R-FS-DIR", "目录")
+
+    r = fs_guard.check({"tool": "bash", "command": "rm *.log"})
+    eq(r[1], "R-FS-WILDCARD", "通配")
+
+    r = fs_guard.check({"tool": "bash", "command": "rm -rf build"})
+    eq(r[1], "R-FS-RECURSIVE", "递归")
+
+
+@case("9 rm / del / Remove-Item 三种写法等价")
+def _():
+    for cmd in ("rm -r logs", "del /s /q logs", "Remove-Item -Recurse -Force logs"):
+        r = fs_guard.check({"tool": "bash", "command": cmd})
+        if not r:
+            raise AssertionError("未识别删除写法: %s" % cmd)
+
+
+# ------------------------------------------------------------------ 10-12 红线与状态
+
+@case("10 授权后可下载")
+def _():
+    C.clear_modes()
+    C.save_mode({"mode": "build", "ts": 9e18,
+                 "session_id": "s1", "authorized_download": True})
+    ev = {"tool": "bash", "command": "pip install requests", "session_id": "s1"}
+    eq(net_guard.check(ev), None, "授权后放行")
+    C.save_mode({"mode": "build", "ts": 9e18,
+                 "session_id": "s1", "authorized_download": False})
+    r = net_guard.check(ev)
+    eq(r[1], "R-NET-NOAUTH", "未授权拒绝")
+    C.clear_modes()
+
+
+@case("11 状态缺失 / 未绑定会话 → 回落 plan")
+def _():
+    eq(gate.resolve_mode({}, C.DEFAULT_CONFIG)[0], "plan", "缺失")
+    eq(gate.resolve_mode({"mode": "build", "ts": 9e18}, C.DEFAULT_CONFIG,
+                         "s1")[0], "plan", "未绑定会话")
+    st = {"mode": "build", "ts": 9e18, "session_id": "s1"}
+    eq(gate.resolve_mode(st, C.DEFAULT_CONFIG, "s1")[0], "build", "有效")
+
+
+@case("12 只读工具永远放行")
+def _():
+    for tool in ("read_file", "grep", "glob", "search_files", "list_dir"):
+        code, _, _, _ = gate.decide({"tool": tool}, mode="plan")
+        eq(code, C.ALLOW, tool)
+
+
+# ------------------------------------------------------------------ 13-18 新增：失败面
+
+@case("13 空事件 / 无工具名 → deny")
+def _():
+    code, rule, _, _ = gate.decide({}, mode="build")
+    eq(code, C.DENY, "空事件")
+    eq(rule, "R-GATE-NOEVENT", "rule")
+
+
+@case("14 plan 下未知工具 → deny")
+def _():
+    code, rule, _, _ = gate.decide({"tool": "mystery_tool"}, mode="plan")
+    eq(code, C.DENY, "未知工具")
+    eq(rule, "R-PLAN-UNKNOWN", "rule")
+
+
+@case("15 plan 下改受保护路径 → deny（防自我提权）")
+def _():
+    for cmd in ("python agent/hook/mode.py set --msg 'x do'",
+                "python agent/hook/mode.py set --msg x do",
+                "cd agent/hook && python mode.py reset"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, cmd)
+        if rule not in ("R-PLAN-PROTECTED", "R-PLAN-SHELL", "R-PLAN-CMD",
+                        "R-STATE-WRITE"):
+            raise AssertionError("规则不符: %s -> %s" % (cmd, rule))
+
+    code, rule, _, _ = gate.decide({"tool": "write_file",
+                                    "tool_input": {"path": "agent/state/mode.json"}},
+                                   mode="plan")
+    eq(rule, "R-PLAN-PROTECTED", "写 mode.json")
+
+
+@case("16 plan 下只读 shell → allow")
+def _():
+    for cmd in ("git status", "ls -la", "grep -rn gate .", "cat README.md",
+                "python agent/docs/ai_doc.py --read-only list", "git log --oneline | head -5"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+
+@case("17 plan 下 shell 写操作 → deny")
+def _():
+    for cmd in ("mv a b", "sed -i s/a/b/ f.txt", "echo hi > out.txt",
+                "cat a | tee b.txt", "ls && rm -rf build", "python -c \"open('f','w')\"",
+                "Set-Content -Path f.txt -Value x"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+
+
+@case("18 脚本出错也阻塞（ERROR 必须是 2）")
+def _():
+    eq(C.ERROR, 2, "ERROR")
+    eq(C.DENY, 2, "DENY")
+    proc = subprocess.run([sys.executable, str(HERE / "gate.py")],
+                          input="", capture_output=True, text=True,
+                          env=dict(os.environ, AGENT_KIT_STATE=str(TMP)))
+    eq(proc.returncode, 2, "空 stdin 的退出码")
+
+    audit_file = TMP / C.AUDIT_NAME
+    rec = json.loads(audit_file.read_text(encoding="utf-8").strip().splitlines()[-1])
+    eq(rec.get("host"), False, "手工调用不应标记为宿主")
+
+    subprocess.run([sys.executable, str(HERE / "gate.py")],
+                   input="", capture_output=True, text=True,
+                   env=dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1"))
+    rec = json.loads(audit_file.read_text(encoding="utf-8").strip().splitlines()[-1])
+    eq(rec.get("host"), True, "宿主调用应标记")
+
+
+# ------------------------------------------------------------------ 19-21 新增：登记与审计
+
+@case("19 proc_guard 不谎报无 pid 的进程已退出")
+def _():
+    proc_guard._save([])
+    proc_guard.record("npm run dev", 0)
+    proc_guard.record("python -m http.server", os.getpid())
+    items = proc_guard.pending()
+    eq(len(items), 2, "条数")
+    unknown = [i for i in items if i.get("alive") is None]
+    eq(len(unknown), 1, "无 pid 的应为 None")
+    alive = [i for i in items if i.get("alive") is True]
+    eq(len(alive), 1, "当前进程应存活")
+    proc_guard._save([])
+
+
+@case("20 audit 记录 mode 与 rule")
+def _():
+    path = C.state_dir() / C.AUDIT_NAME
+    if path.exists():
+        path.unlink()
+    C.audit({"tool": "bash", "mode": "plan", "decision": "deny", "rule": "R-PLAN-SHELL"})
+    last = json.loads(path.read_text(encoding="utf-8").strip().splitlines()[-1])
+    eq(last.get("mode"), "plan", "mode")
+    eq(last.get("rule"), "R-PLAN-SHELL", "rule")
+
+
+@case("21 受保护路径不误伤 .github")
+def _():
+    eq(C.hits_protected({"tool": "write_file",
+                         "tool_input": {"path": ".github/workflows/ci.yml"}}), "", ".github")
+    eq(C.hits_protected({"tool": "write_file",
+                         "tool_input": {"path": "agent/hook/gate.py"}}), "agent/hook", "hook")
+
+
+@case("22 宿主 stdin JSON 里取原话")
+def _():
+    import io
+    old = sys.stdin
+    try:
+        sys.stdin = io.StringIO('{"hook_event_name":"UserPromptSubmit","prompt":"帮我改这个 do"}')
+        eq(mode._prompt_from_stdin(), "帮我改这个 do", "正常")
+        sys.stdin = io.StringIO("not-a-json")
+        eq(mode._prompt_from_stdin(), "", "坏 JSON 应返回空")
+        sys.stdin = io.StringIO('{"prompt":""}')
+        eq(mode._prompt_from_stdin(), "", "空 prompt")
+    finally:
+        sys.stdin = old
+
+
+@case("23 Trae 标准工具名映射")
+def _():
+    eq(gate.decide({"tool": "Write", "tool_input": {"file_path": "a.txt"}},
+                   mode="plan")[0], C.DENY, "Write")
+    eq(gate.decide({"tool": "Read", "tool_input": {"file_path": "a.txt"}},
+                   mode="plan")[0], C.ALLOW, "Read")
+    eq(gate.decide({"tool": "WebSearch", "tool_input": {"query": "x"}},
+                   mode="plan")[0], C.ALLOW, "WebSearch")
+    eq(gate.decide({"tool": "RunCommand", "tool_input": {"command": "git status"}},
+                   mode="plan")[0], C.ALLOW, "RunCommand 只读")
+
+
+@case("24 plan 下只读看受保护源码 → allow")
+def _():
+    for cmd in ("cat agent/hook/gate.py", "grep -n deny agent/hook/gate.py"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+
+@case("25 plan 下诊断脚本放行，自提权仍拒")
+def _():
+    for cmd in ("py -3 agent/hook/doctor.py", "py -3 agent/hook/selftest.py"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "run_command",
+         "tool_input": {"command": "py -3 agent/hook/mode.py set --msg do"}}, mode="plan")
+    eq(code, C.DENY, "自提权")
+    eq(rule, "R-STATE-WRITE", "自提权规则")
+
+
+@case("26 放行也写审计（doctor 的心跳）")
+def _():
+    audit_file = C.state_dir() / C.AUDIT_NAME
+    if audit_file.exists():
+        audit_file.unlink()
+    subprocess.run([sys.executable, str(HERE / "gate.py")],
+                   input='{"tool":"Read","tool_input":{"file_path":"x"},"session_id":"sess-x"}',
+                   capture_output=True, text=True,
+                   env=dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1"))
+    rec = json.loads(audit_file.read_text(encoding="utf-8").strip().splitlines()[-1])
+    eq(rec.get("decision"), "allow", "放行也要记")
+    eq(rec.get("host"), True, "host 标记")
+    eq(rec.get("session"), C.sha12("sess-x"), "会话指纹")
+
+
+# ------------------------------------------------------------------ 27-29 授权生命周期
+
+@case("27 build 不因时间过期（长任务不掉线）")
+def _():
+    old = {"mode": "build", "ts": time.time() - 86400, "session_id": "s1"}
+    eq(gate.resolve_mode(old, C.DEFAULT_CONFIG, "s1")[0], "build", "一天前的授权仍有效")
+    strict = dict(C.DEFAULT_CONFIG, mode_ttl_min=1)
+    eq(gate.resolve_mode(old, strict, "s1")[0], "plan", "显式开启上限才过期")
+
+
+@case("28 换会话不继承旧授权")
+def _():
+    st = {"mode": "build", "ts": time.time(), "session_id": "sess-a"}
+    eq(gate.resolve_mode(st, C.DEFAULT_CONFIG, "sess-a")[0], "build", "同会话")
+    mode_, rule = gate.resolve_mode(st, C.DEFAULT_CONFIG, "sess-b")
+    eq(mode_, "plan", "换会话")
+    eq(rule, "R-GATE-SESSION", "规则")
+    eq(gate.resolve_mode(st, C.DEFAULT_CONFIG, "")[0], "plan", "缺失 session")
+
+
+@case("29 下载授权不被下一条消息撤销")
+def _():
+    C.clear_modes()
+
+    def run(args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            mode.cmd_set(argparse.Namespace(**args))
+
+    run({"msg": "装依赖 do", "stdin_json": False,
+         "allow_download": True, "revoke_download": False})
+    eq(C.load_mode(C.MANUAL_SESSION).get("authorized_download"), True, "首次授权")
+
+    run({"msg": "接着干", "stdin_json": False,
+         "allow_download": False, "revoke_download": False})
+    eq(C.load_mode(C.MANUAL_SESSION).get("authorized_download"), True, "新消息不应撤销")
+    eq(net_guard.check({"tool": "bash", "command": "pip install x"}), None, "仍可下载")
+
+    run({"msg": "别下了", "stdin_json": False,
+         "allow_download": False, "revoke_download": True})
+    eq(C.load_mode(C.MANUAL_SESSION).get("authorized_download"), False, "显式撤销后才失效")
+    C.clear_modes()
+
+
+@case("30 ai_doc 只有 --read-only 形式算只读")
+def _():
+    denied = ("python agent/docs/ai_doc.py check",
+              "python agent/docs/ai_doc.py check --verify",
+              "python agent/docs/ai_doc.py list",
+              "python agent/docs/ai_doc.py --read-only load --in x.sql")
+    for cmd in denied:
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, cmd)
+    for cmd in ("python agent/docs/ai_doc.py --read-only check",
+                "py -3 agent/docs/ai_doc.py --read-only list"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+
+@case("31 内部异常也以退出码 2 阻塞（fail-closed）")
+def _():
+    bad = TMP / "not-a-dir.txt"
+    bad.write_text("x", encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(HERE / "gate.py")],
+        input='{"tool":"Read","tool_input":{"file_path":"x"}}',
+        capture_output=True, text=True,
+        env=dict(os.environ, AGENT_KIT_STATE=str(bad)))
+    eq(proc.returncode, 2, "状态目录不可写的退出码")
+    if "R-GATE-CRASH" not in (proc.stderr or ""):
+        raise AssertionError("应输出 R-GATE-CRASH：%s" % (proc.stderr or ""))
+
+
+@case("32 管道、命令替换与路径归一化不能绕过 plan")
+def _():
+    for cmd in ("git status | sh",
+                "ls | python agent//hook/mode.py set --msg do",
+                "python agent/./hook/mode.py set --msg do",
+                "ls $(whoami)",
+                "cat x `echo y`"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+
+
+@case("33 git 写操作与输出文件被拒，只读子命令放行")
+def _():
+    for cmd in ("git branch -D main", "git branch new-branch",
+                "git remote add origin https://x",
+                "git remote remove origin",
+                "git diff --output=x.patch"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+    for cmd in ("git branch", "git branch -a", "git remote -v", "git diff HEAD~1"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+
+@case("34 PowerShell 只读 cmdlet 管道放行")
+def _():
+    cmd = "Get-ChildItem -Force | Select-Object Mode,Length,Name"
+    code, rule, _, _ = gate.decide({"tool": "run_command",
+                                    "tool_input": {"command": cmd}}, mode="plan")
+    eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+
+@case("35 do 支持中文句读分隔与 /do，拒绝英文问句误触发")
+def _():
+    eq(mode.classify("优化。do"), "build", "优化。do")
+    eq(mode.classify("优化，do"), "build", "优化，do")
+    eq(mode.classify("优化 /do"), "build", "优化 /do")
+    eq(mode.classify("/do"), "build", "/do")
+    eq(mode.classify("What should I do"), "plan", "英文问句")
+    eq(mode.classify("How do I do"), "plan", "英文问句含助动词")
+    eq(mode.classify("swarm it。do"), "build", "swarm it。do")
+    eq(mode.classify("swarm it do"), "build", "swarm it do")
+    eq(mode.classify("swarm it /do"), "build", "swarm it /do")
+    eq(mode.classify("不要do"), "plan", "不要do")
+    eq(mode.classify("do。"), "plan", "do。")
+
+
+@case("36 read/get_ 前缀不再误判为只读工具")
+def _():
+    eq(C.classify_tool("get_or_create_file"), "write", "含 create")
+    eq(C.classify_tool("ReadAndWrite"), "write", "含 write")
+    eq(C.classify_tool("get_item_view"), "unknown", "仅前缀不命中")
+    for tool in ("get_or_create_file", "ReadAndWrite", "get_item_view"):
+        code, _, _, _ = gate.decide({"tool": tool, "tool_input": {"path": "a.txt"}},
+                                    mode="plan")
+        eq(code, C.DENY, tool)
+
+
+@case("37 下载授权不跨会话继承")
+def _():
+    C.clear_modes()
+    C.save_mode({"mode": "build", "session_id": "sess-a",
+                 "authorized_download": True, "ts": time.time()})
+    eq(net_guard.check({"tool": "bash", "command": "pip install requests",
+                        "session_id": "sess-a"}), None, "同会话有效")
+    r = net_guard.check({"tool": "bash", "command": "pip install requests",
+                         "session_id": "sess-b"})
+    eq(r[1] if r else None, "R-NET-NOAUTH", "换会话应失效")
+
+    old = sys.stdin
+    try:
+        sys.stdin = io.StringIO(json.dumps(
+            {"prompt": "接着干 do", "session_id": "sess-b"}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            mode.cmd_set(argparse.Namespace(
+                msg=None, stdin_json=True, allow_download=False,
+                revoke_download=False))
+    finally:
+        sys.stdin = old
+    st_b = C.load_mode("sess-b")
+    eq(st_b.get("session_id"), "sess-b", "会话已切换")
+    eq(st_b.get("authorized_download"), False, "换会话后下载授权清零")
+    st_a = C.load_mode("sess-a")
+    eq(st_a.get("mode"), "build", "sess-b 的消息不覆盖 sess-a")
+    eq(st_a.get("authorized_download"), True, "sess-a 下载授权保留")
+    C.clear_modes()
+
+
+@case("38 build 下治理文件仍只读")
+def _():
+    cases = (
+        {"tool": "write_file", "tool_input": {"path": "agent/hook/gate.py"}},
+        {"tool": "edit_file", "tool_input": {"path": "agent/state/mode.json"}},
+        {"tool": "run_command",
+         "tool_input": {"command": "python agent/hook/mode.py set --msg 'x do' --allow-download"}},
+        {"tool": "run_command",
+         "tool_input": {"command": "python agent/hook/mode.py set --msg do"}},
+    )
+    for ev in cases:
+        code, rule, _, _ = gate.decide(ev, mode="build")
+        eq(code, C.DENY, str(ev))
+        if rule not in ("R-PROTECTED", "R-PLAN-PROTECTED", "R-STATE-WRITE"):
+            raise AssertionError("规则不符: %s" % rule)
+
+    code, rule, _, _ = gate.decide(
+        {"tool": "run_command",
+         "tool_input": {"command": "py -3 agent/hook/doctor.py --stats"}},
+        mode="build")
+    eq(code, C.ALLOW, "只读诊断应放行: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "write_file", "tool_input": {"path": "agent/docs/note.txt"}},
+        mode="build")
+    eq(code, C.ALLOW, "非治理路径放行")
+
+
+@case("39 单 & 分段与引号内管道")
+def _():
+    for cmd in ("ls & python evil.py", "ls & rm single.txt",
+                "git status | sh", "cat 'unclosed"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "run_command", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "run_command",
+         "tool_input": {"command": 'git log --grep="a|b"'}}, mode="plan")
+    eq(code, C.ALLOW, "引号内管道应放行: %s" % rule)
+
+
+@case("40 未绑定/缺失会话回落 plan 且不授权下载")
+def _():
+    m, rule = gate.resolve_mode(
+        {"mode": "build", "ts": time.time()}, C.DEFAULT_CONFIG, "sess-a")
+    eq(m, "plan", "未绑定会话")
+    eq(rule, "R-GATE-NOSESSION", "规则")
+    m, rule = gate.resolve_mode(
+        {"mode": "build", "ts": time.time(), "session_id": "sess-a"},
+        C.DEFAULT_CONFIG, "")
+    eq(m, "plan", "事件缺会话")
+
+    C.clear_modes()
+    C.save_mode({"mode": "build", "session_id": "sess-a", "ts": time.time()})
+    old = sys.stdin
+    try:
+        sys.stdin = io.StringIO(json.dumps({"prompt": "干活 do"}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            mode.cmd_set(argparse.Namespace(
+                msg=None, stdin_json=True, allow_download=True,
+                revoke_download=False))
+    finally:
+        sys.stdin = old
+    eq(C.load_mode("sess-a").get("mode"), "build", "无会话消息不覆盖其它会话")
+    eq(C.load_mode(C.MANUAL_SESSION), {}, "无会话消息不写 manual 槽")
+    eq(C.effective_mode("").get("mode", "plan"), "plan", "无会话事件按 plan")
+    eq(len(C.list_modes()), 1, "槽数量不变")
+
+    C.clear_modes()
+    C.save_json(C.mode_path("sess-a"),
+                {"mode": "build", "session_id": "",
+                 "authorized_download": True, "ts": time.time()})
+    r = net_guard.check({"tool": "bash", "command": "pip install requests",
+                         "session_id": "sess-a"})
+    eq(r[1] if r else None, "R-NET-NOAUTH", "未绑定下载授权无效")
+    C.clear_modes()
+
+
+@case("41 Windows 路径写法放行，成对中文引号不阻止 build")
+def _():
+    for cmd in (r"py -3 agent\hook\selftest.py",
+                r"py -3 .\agent\hook\doctor.py",
+                r'py -3 "agent\hook\selftest.py"',
+                r"py -3 C:\work\test-man\agent\hook\selftest.py"):
+        for m in ("plan", "build"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "run_command", "tool_input": {"command": cmd}},
+                mode=m)
+            eq(code, C.ALLOW, "%s (%s) -> %s" % (cmd, m, rule))
+
+    code, rule, _, _ = gate.decide(
+        {"tool": "run_command",
+         "tool_input": {"command": r"py -3 agent\hook\mode.py set --msg do"}},
+        mode="build")
+    eq(code, C.DENY, "mode.py 仍应被拒")
+
+    eq(mode.classify('修复“"C:\\tmp"” do'), "build", "成对中文引号")
+    eq(mode.classify("优化“说明 do"), "plan", "未闭合中文引号")
+
+
+@case("42 Shell 复合只读命令与 PowerShell 输出命令放行")
+def _():
+    cmds = (
+        'py -3 agent/hook/selftest.py; Write-Output "EXIT_CODE=$LASTEXITCODE"',
+        r"Set-Location C:\work\test-man; py -3 agent\hook\selftest.py",
+        "py -3 agent/hook/selftest.py 2>&1",
+    )
+    for cmd in cmds:
+        for m in ("plan", "build"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "Shell", "tool_input": {"command": cmd}}, mode=m)
+            eq(code, C.ALLOW, "%s (%s) -> %s" % (cmd, m, rule))
+
+    # 复合命令：删除普通单文件允许（删除红线只管目录/通配/递归/受保护）；写受保护路径仍拒
+    code, rule, _, _ = gate.decide(
+        {"tool": "Shell",
+         "tool_input": {"command": "py -3 agent/hook/selftest.py; Remove-Item x"}},
+        mode="build")
+    eq(code, C.ALLOW, "复合命令删普通单文件应放行: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "Shell",
+         "tool_input": {"command": "py -3 agent/hook/selftest.py; Remove-Item agent/hook/gate.py"}},
+        mode="build")
+    eq(code, C.DENY, "复合命令写受保护路径仍应被拒")
+    eq(rule, "R-PROTECTED", "受保护规则")
+
+
+@case("43 非文件写工具 plan 放行，Agent/DeferExecuteTool 仍拒")
+def _():
+    for tool in ("AskUserQuestion", "new_context", "TodoWrite", "ToolSearch", "Glob"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
+    for tool in ("Agent", "DeferExecuteTool", "SendMessage"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (tool, rule))
+
+
+@case("44 跨会话授权互不覆盖")
+def _():
+    C.clear_modes()
+
+    def prompt(msg, session=None):
+        payload = {"prompt": msg}
+        if session is not None:
+            payload["session_id"] = session
+        old = sys.stdin
+        try:
+            sys.stdin = io.StringIO(json.dumps(payload))
+            with contextlib.redirect_stdout(io.StringIO()):
+                mode.cmd_set(argparse.Namespace(
+                    msg=None, stdin_json=True, allow_download=False,
+                    revoke_download=False))
+        finally:
+            sys.stdin = old
+
+    def decision(session):
+        ev = {"tool": "write_file", "tool_input": {"path": "x.txt"},
+              "session_id": session}
+        return gate.decide(ev)[0:2]
+
+    prompt("改一下文件 do", "sess-a")
+    eq(decision("sess-a")[0], C.ALLOW, "A 自己的 do 生效")
+    prompt("帮我看看这个", "sess-b")
+    eq(decision("sess-a")[0], C.ALLOW, "B 的普通消息不清掉 A 的 build")
+    eq(decision("sess-b")[0], C.DENY, "B 不继承 A 的 build")
+    eq(decision("sess-b")[1], "R-PLAN-WRITE", "B 规则")
+    prompt("继续做 do", "sess-b")
+    eq(decision("sess-b")[0], C.ALLOW, "B 自己授权后放行")
+    prompt("现在别做了", "sess-a")
+    eq(decision("sess-a")[0], C.DENY, "A 自己的新消息重判 plan")
+    eq(decision("sess-b")[0], C.ALLOW, "A 重判不影响 B")
+    eq(decision("sess-a")[1], "R-PLAN-WRITE", "A 规则")
+    C.clear_modes()
+
+
+@case("45 无会话消息不落盘，人工通配通道仍有效")
+def _():
+    C.clear_modes()
+    C.save_mode({"mode": "build", "session_id": "sess-a", "ts": time.time()})
+
+    def prompt(msg, session=None):
+        payload = {"prompt": msg}
+        if session is not None:
+            payload["session_id"] = session
+        old = sys.stdin
+        try:
+            sys.stdin = io.StringIO(json.dumps(payload))
+            with contextlib.redirect_stdout(io.StringIO()):
+                mode.cmd_set(argparse.Namespace(
+                    msg=None, stdin_json=True, allow_download=False,
+                    revoke_download=False))
+        finally:
+            sys.stdin = old
+
+    prompt("随便 do")
+    eq(C.load_mode("sess-a").get("mode"), "build", "不覆盖已有会话")
+    eq(C.load_mode(C.MANUAL_SESSION), {}, "不写 manual 槽")
+    eq(len(C.list_modes()), 1, "槽数量不变")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        mode.cmd_set(argparse.Namespace(msg="人工放行 do", stdin_json=False,
+                                        allow_download=False,
+                                        revoke_download=False))
+    eq(C.load_mode(C.MANUAL_SESSION).get("session_id"), "*", "manual 槽绑定 *")
+    ev_c = {"tool": "write_file", "tool_input": {"path": "x.txt"},
+            "session_id": "sess-c"}
+    eq(gate.decide(ev_c)[0], C.ALLOW, "manual 通配放行新会话")
+    prompt("普通消息", "sess-c")
+    eq(gate.decide(ev_c)[0], C.DENY, "会话自身新消息覆盖 manual 通配")
+    ev_d = {"tool": "write_file", "tool_input": {"path": "x.txt"},
+            "session_id": "sess-d"}
+    eq(gate.decide(ev_d)[0], C.ALLOW, "其它无槽会话仍受 manual 通配")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        mode.cmd_reset(argparse.Namespace())
+    eq(C.list_modes(), [], "reset 清空会话槽")
+    eq(C.load_mode(C.MANUAL_SESSION), {}, "reset 清空 manual 槽")
+
+
+@case("46 会话槽有界清理（上限 100，保留当前与 manual）")
+def _():
+    C.clear_modes()
+    C.save_json(C.mode_path(C.MANUAL_SESSION),
+                {"mode": "plan", "session_id": "*", "ts": 1.0})
+    for i in range(C.MODE_MAX_SLOTS + 1):
+        C.save_mode({"mode": "plan", "session_id": "s-%03d" % i,
+                     "ts": float(i + 1)})
+    slots = C.list_modes()
+    eq(len(slots), C.MODE_MAX_SLOTS, "会话槽不超过上限")
+    names = {s.get("session_id") for s in slots}
+    eq("s-000" in names, False, "最旧槽被清理")
+    eq("s-%03d" % C.MODE_MAX_SLOTS in names, True, "当前槽保留")
+    eq(C.load_mode(C.MANUAL_SESSION).get("mode"), "plan", "manual 槽保留")
+    eq(C.effective_mode("s-000").get("mode"), "plan", "被清理会话回落 plan")
+
+    stale = C.mode_path("sess-old")
+    C.save_json(stale, {"mode": "plan", "session_id": "sess-old", "ts": 1.0})
+    old_t = time.time() - (C.MODE_RETENTION_DAYS + 1) * 86400
+    os.utime(stale, (old_t, old_t))
+    C.save_mode({"mode": "build", "session_id": "sess-new", "ts": time.time()})
+    eq(stale.exists(), False, "超过保留期的槽被清理")
+    eq(len(C.list_modes()), C.MODE_MAX_SLOTS, "数量仍在上限内")
+    eq(C.load_mode("sess-new").get("mode"), "build", "当前写入槽保留")
+    C.clear_modes()
+
+
+@case("47 本机回环 HTTP 放行，外网与伪装仍拒")
+def _():
+    allow = (
+        "curl -s http://127.0.0.1:8889/health",
+        "curl http://localhost:8889/api",
+        'Invoke-WebRequest -Uri "http://127.0.0.1:8889/save" -Method Post',
+        "iwr http://[::1]:8889/ping",
+    )
+    for cmd in allow:
+        code, rule, _, _ = gate.decide(
+            {"tool": "run_command", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    deny = (
+        "curl https://example.com/x",
+        "curl http://127.0.0.1@evil.com/x",
+        "Invoke-WebRequest http://127.0.0.1:8889 http://evil.com/x",
+        "pip install --index-url http://127.0.0.1:8889/pkg foo",
+        "iwr 127.0.0.1:8889/health",
+    )
+    for cmd in deny:
+        code, rule, _, _ = gate.decide(
+            {"tool": "run_command", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-NET-NOAUTH", cmd)
+
+
+@case("48 proc_guard check --read-only 不写状态且 plan 放行")
+def _():
+    proc_guard._save([])
+    proc_guard.record("python -m http.server", 0)
+    before = (C.state_dir() / C.PROCS_NAME).read_text(encoding="utf-8")
+    items = proc_guard.pending(save=False)
+    after = (C.state_dir() / C.PROCS_NAME).read_text(encoding="utf-8")
+    eq(len(items), 1, "仍能列出进程")
+    eq(after, before, "不应写回 procs.json")
+    proc_guard._save([])
+    for cmd, want in (
+        ("py -3 agent/hook/proc_guard.py check --read-only", C.ALLOW),
+        ("py -3 agent/hook/proc_guard.py check", C.DENY),
+        ("py -3 agent/hook/proc_guard.py clear", C.DENY),
+    ):
+        code, rule, _, _ = gate.decide(
+            {"tool": "run_command", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, want, "%s -> %s" % (cmd, rule))
+
+
+@case("49 受保护路径按目标判定：只读放行，真实写入仍拒")
+def _():
+    allow = (
+        "grep -n .git .gitignore",
+        "cat .git/HEAD",
+        "Get-ChildItem .git | Select-Object Name",
+        "py -3 agent/hook/doctor.py --stats",
+        "py -3 scripts/verify.py --target .; py -3 agent/hook/doctor.py",
+        "diff -rq agent/hook assets/agent/hook",
+        "cmp agent/hook/gate.py agent/hook/gate.py",
+    )
+    for cmd in allow:
+        for m in ("plan", "build"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
+            eq(code, C.ALLOW, "%s (%s) -> %s" % (cmd, m, rule))
+    deny = (
+        ("echo x > agent/hook/evil.txt", "R-PROTECTED"),
+        ("sed -i s/a/b/ agent/hook/gate.py", "R-PROTECTED"),
+        ("mv agent/hook/gate.py /tmp/x", "R-PROTECTED"),
+        ("py -3 agent/hook/mode.py set --msg do", "R-STATE-WRITE"),
+        ("py -3 -c \"open('agent/hook/evil.txt','w').write('x')\"", "R-PROTECTED"),
+    )
+    for cmd, want in deny:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, want, cmd)
+    # 读受保护源码后把输出写到外部：只读源允许
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "cat agent/hook/README.md > notes.txt"}},
+        mode="build")
+    eq(code, C.ALLOW, "只读受保护源码重定向到外部应放行: %s" % rule)
+
+
+@case("50 任意执行在 plan 拒绝且提示设计原因，command 替换仍拒")
+def _():
+    code, rule, _, hint = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": 'py -3 -c "print(1)"'}},
+        mode="plan")
+    eq(code, C.DENY, "python -c")
+    eq(rule, "R-PLAN-SHELL", "规则")
+    if "设计拒绝" not in hint:
+        raise AssertionError("提示应说明设计拒绝：%s" % hint)
+    code, rule, _, hint = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "py -3 agent/docs/ai_doc.py search 待办"}},
+        mode="plan")
+    eq(code, C.DENY, "ai_doc search")
+    if "--read-only" not in hint:
+        raise AssertionError("提示应给出 --read-only 形式：%s" % hint)
+    for cmd in ("ls $(whoami)", "cat x `echo y`"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, cmd)
+
+
+@case("51 删除按分段与显式目标判定：复合命令不误伤，多文件点名允许")
+def _():
+    allow = (
+        "rm a.pyc 2>/dev/null; ls build/art-tools",
+        "rm -f a.pyc b.pyc",
+        "Remove-Item -Path a.pyc,b.pyc",
+    )
+    for cmd in allow:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    deny = (
+        ("rm *.pyc", "R-FS-WILDCARD"),
+        ("rm -rf build", "R-FS-RECURSIVE"),
+        ("Remove-Item -Recurse -Force logs", "R-FS-RECURSIVE"),
+        ("del /s /q logs", "R-FS-RECURSIVE"),
+        ("rm agent/hook/gate.py", "R-PROTECTED"),
+    )
+    for cmd, want in deny:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, cmd)
+        eq(rule, want, cmd)
+
+
+@case("52 audit 记录命令摘要与会话指纹")
+def _():
+    audit_file = C.state_dir() / C.AUDIT_NAME
+    if audit_file.exists():
+        audit_file.unlink()
+    subprocess.run([sys.executable, str(HERE / "gate.py")],
+                   input='{"tool":"Shell","tool_input":{"command":"git status"},"session_id":"sess-cmd"}',
+                   capture_output=True, text=True,
+                   env=dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1"))
+    rec = json.loads(audit_file.read_text(encoding="utf-8").strip().splitlines()[-1])
+    eq(rec.get("cmd"), "git status", "cmd 摘要")
+    eq(rec.get("session"), C.sha12("sess-cmd"), "会话指纹")
+    eq(rec.get("decision"), "allow", "判定")
+
+
+@case("53 cd 目录跟踪、find -delete 与行内拼接不能绕过")
+def _():
+    deny = (
+        ("cd agent/hook && echo x > gate.py", "R-PROTECTED"),
+        ("cd agent/hook && rm gate.py", "R-PROTECTED"),
+        ("py -3 -c \"open('agent/'+'hook/evil.txt','w').write('x')\"", "R-PROTECTED"),
+        ("find . -name \"*.pyc\" -delete", "R-FS-RECURSIVE"),
+        ("find . -name \"*.pyc\" -exec rm {} \\;", "R-FS-RECURSIVE"),
+    )
+    for cmd, want in deny:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, want, cmd)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "find agent/hook -delete"}}, mode="build")
+    eq(code, C.DENY, "find 受保护目录")
+    if rule not in ("R-PROTECTED", "R-FS-RECURSIVE"):
+        raise AssertionError("规则不符：%s" % rule)
+    # cd 后只读仍放行；普通目录 cd 后删普通文件放行
+    for cmd in ("cd agent/hook && ls", "cd build && rm single.pyc"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+
+@case("54 只读动词与解析边界：引号内重定向/空设备/heredoc/赋值/行内代码")
+def _():
+    for cmd in ('echo "a > b"', "git status 2>nul", "diff agent/hook/gate.py agent/hook/gate.py",
+                "md5sum agent/hook/gate.py", "uniq a.txt"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    deny = (
+        ("FOO=bar echo hi > agent/hook/x", "R-PROTECTED"),
+        ("echo hi > \"agent/hook/x\"", "R-PROTECTED"),
+        ("powershell -Command \"Set-Content agent/hook/x y\"", "R-PROTECTED"),
+    )
+    for cmd, want in deny:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, want, cmd)
+    # heredoc 内容在无法解释时按 fail-closed 处理（plan 拒绝，不因 cat 只读放行）
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "cat <<EOF\nrm -rf build\nEOF"}}, mode="plan")
+    eq(code, C.DENY, "heredoc 内含写命令")
+
+
+@case("55 audit 命令摘要脱敏")
+def _():
+    eq(C.redact_cmd("git status"), "git status", "普通命令不变")
+    for raw in (
+        "curl https://x/api?token=SECRET123&x=1",
+        "tool --password hunter2 run",
+        "tool --api-key=KEY999",
+        'curl -H "Authorization: Bearer TOPSECRET" https://x',
+        "cmd token=abc123 other",
+    ):
+        out = C.redact_cmd(raw)
+        for secret in ("SECRET123", "hunter2", "KEY999", "TOPSECRET", "abc123"):
+            if secret in out:
+                raise AssertionError("敏感值未脱敏：%s -> %s" % (raw, out))
+        if "***" not in out:
+            raise AssertionError("未产生脱敏标记：%s -> %s" % (raw, out))
+    eq(C.redact_cmd("curl https://x/api?token=SECRET123&x=1"),
+       "curl https://x/api?token=***&x=1", "URL 查询参数保留其余部分")
+    long_cmd = "ls " + "a" * 400
+    eq(len(C.redact_cmd(long_cmd)), 200, "截断 200")
+
+
+@case("56 治理脚本只读动作放行，状态写所有模式拒绝")
+def _():
+    allow = (
+        "py -3 agent/hook/mode.py get",
+        "py -3 agent/hook/mode.py classify \"x do\"",
+        "py -3 agent/hook/mode.py --help",
+        "py -3 agent/hook/proc_guard.py check --read-only",
+        "py -3 agent/hook/proc_guard.py --help",
+        "py -3 agent/hook/doctor.py --help",
+        "py -3 agent/hook/selftest.py --help",
+        "py -3 agent/docs/ai_doc.py --help",
+        "py -3 agent/docs/ai_doc.py edit --help",
+        "py -3 scripts/check_knowledge.py --help",
+    )
+    for cmd in allow:
+        for m in ("plan", "build"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
+            eq(code, C.ALLOW, "%s (%s) -> %s" % (cmd, m, rule))
+    deny = (
+        "py -3 agent/hook/mode.py set --msg do",
+        "py -3 agent/hook/mode.py set --msg 'x do' --allow-download",
+        "py -3 agent/hook/mode.py reset",
+        "py -3 agent/hook/proc_guard.py check",
+        "py -3 agent/hook/proc_guard.py record --cmd x",
+        "py -3 agent/hook/proc_guard.py clear",
+    )
+    for cmd in deny:
+        for m in ("plan", "build"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
+            eq(code, C.DENY, "%s (%s)" % (cmd, m))
+            eq(rule, "R-STATE-WRITE", "%s (%s)" % (cmd, m))
+
+
+@case("57 ai_doc 写目标与自由文本分离，--out 受保护/动态目标拒绝")
+def _():
+    allow_build = (
+        "py -3 agent/docs/ai_doc.py edit D-001 --section 决策 --text \"禁止改 agent/hook 与 agent/state\"",
+        "py -3 agent/docs/ai_doc.py new --kind decision --title \"agent/hook 约定\"",
+        "py -3 agent/docs/ai_doc.py set D-001 --title \"改 agent/hook 说明\"",
+        "py -3 agent/docs/ai_doc.py edit D-001 --section 决策 --from-file agent/hook/README.md",
+        "py -3 agent/docs/ai_doc.py export --out build/x",
+        "py -3 agent/docs/ai_doc.py dump --out build/x.sql",
+        "py -3 agent/docs/ai_doc.py search 待办",
+        "py -3 agent/docs/ai_doc.py check",
+        "py -3 agent/docs/ai_doc.py brief",
+        "D=build/out && py -3 agent/docs/ai_doc.py export --out $D/x",
+    )
+    for cmd in allow_build:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+    for cmd in ("py -3 agent/docs/ai_doc.py check --verify",
+                "py -3 agent/docs/ai_doc.py --read-only check --verify"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        if "--read-only" in cmd:
+            eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+        else:
+            eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+            eq(rule, "R-STATE-WRITE", cmd)
+
+    deny_protected = [
+        "py -3 agent/docs/ai_doc.py export --out agent/hook/x",
+        "py -3 agent/docs/ai_doc.py export --out agent/docs/../hook/x",
+        r"py -3 agent/docs/ai_doc.py export --out agent\hook\x",
+        "py -3 agent/docs/ai_doc.py dump --out agent/hook/x.sql",
+    ]
+    if os.name == "nt":
+        deny_protected.append("py -3 agent/docs/ai_doc.py export --out AGENT/HOOK/x")
+    for cmd in deny_protected:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-PROTECTED", cmd)
+
+    unresolved = (
+        "py -3 agent/docs/ai_doc.py export --out $OUT/x",
+        "py -3 agent/docs/ai_doc.py export --out",
+    )
+    for cmd in unresolved:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-UNRESOLVED-TARGET", cmd)
+
+    for cmd in ("py -3 agent/docs/ai_doc.py search 待办",
+                "py -3 agent/docs/ai_doc.py brief",
+                "py -3 agent/docs/ai_doc.py check --verify",
+                "py -3 agent/docs/ai_doc.py export --out build/x"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+    for cmd in ("py -3 agent/docs/ai_doc.py --read-only brief",
+                "py -3 agent/docs/ai_doc.py --read-only list --kind todo"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+
+@case("58 只读动词写出口按 write 判定，常量传播与动态目标 fail-closed")
+def _():
+    for cmd in ("grep -o foo file | sort -u", "uniq a.txt", "sort a.txt",
+                "xxd a.bin", "git diff HEAD~1"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+    write_exits = (
+        "sort -o agent/hook/x f",
+        "sort --output=agent/hook/x f",
+        "uniq a.txt agent/hook/x",
+        "xxd a.bin agent/hook/x",
+        "git diff --output=agent/hook/x",
+    )
+    for cmd in write_exits:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-PROTECTED", cmd)
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "plan 写出口应拒：%s" % cmd)
+
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "D=build/out && mkdir -p \"$D/x\" && cp a \"$D/x\""}},
+        mode="build")
+    eq(code, C.ALLOW, "字面量常量传播应放行: %s" % rule)
+
+    dynamic = (
+        "mkdir -p \"$UNKNOWN/x\"",
+        "echo hi > $OUT",
+        "echo hi > build/*.log",
+        "D=\"build/x-$(date)\" && mkdir -p \"$D/y\"",
+    )
+    for cmd in dynamic:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-UNRESOLVED-TARGET", cmd)
+
+
+@case("59 plan 控制流保持拒绝并提示，赋值与只读管道放行")
+def _():
+    code, rule, _, hint = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "for f in a b; do cat \"$f\"; done"}}, mode="plan")
+    eq(code, C.DENY, "for 循环")
+    eq(rule, "R-PLAN-SHELL", "规则")
+    if "控制流" not in hint:
+        raise AssertionError("提示应说明控制流不支持：%s" % hint)
+    for cmd in ('$skill = "src"; Get-ChildItem $skill', "cd . && ls",
+                "grep -o x f | sort -u"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+
+@case("60 Schedule 仅放行只读 action")
+def _():
+    for action in ("get", "list"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "Schedule", "tool_input": {"action": action}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (action, rule))
+    for action in ("create", "update", "pause", "resume", "delete", "trigger"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "Schedule", "tool_input": {"action": action}}, mode="plan")
+        eq(code, C.DENY, action)
+        eq(rule, "R-PLAN-WRITE", action)
+    code, rule, _, _ = gate.decide(
+        {"tool": "Schedule", "tool_input": {}}, mode="plan")
+    eq(code, C.DENY, "缺 action")
+    eq(rule, "R-PLAN-UNKNOWN", "缺 action 规则")
+    code, rule, _, _ = gate.decide(
+        {"tool": "Schedule", "tool_input": {"action": "create"}}, mode="build")
+    eq(code, C.ALLOW, "build 下 create 放行: %s" % rule)
+
+
+@case("61 受保护路径解析覆盖 ..、反斜杠、大小写与链接")
+def _():
+    deny = [
+        "echo x > \"agent/docs/../hook/x\"",
+        r"echo x > agent\hook\x",
+        "echo x > agent/hook/./x",
+    ]
+    if os.name == "nt":
+        deny.append("echo x > AGENT/HOOK/x")
+    for cmd in deny:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-PROTECTED", cmd)
+
+    base = WORK / "prot-case"
+    secret = base / "secret"
+    secret.mkdir(parents=True, exist_ok=True)
+    (secret / "f.txt").write_text("x", encoding="utf-8")
+    eq(C.path_hit_protected(str(secret / ".." / "secret" / "x.txt"),
+                            guards=[str(secret)]), str(secret), ".. 归一")
+    link = base / "link"
+    if not os.path.lexists(link):
+        try:
+            os.symlink(secret, link, target_is_directory=True)
+        except OSError:
+            if os.name == "nt":
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(secret)],
+                               capture_output=True)
+    if os.path.isdir(link):
+        eq(C.path_hit_protected(str(link / "f.txt"), guards=[str(secret)]),
+           str(secret), "符号链接/junction 应命中受保护路径")
+
+
+@case("62 proc_guard 状态机：stale/待确认/坏记录/选择性清理")
+def _():
+    eq(C.DEFAULT_CONFIG.get("proc_nopid_stale_hours"), 2, "默认 stale 阈值 2h")
+
+    def ts(hours_ago):
+        return time.strftime("%Y-%m-%dT%H:%M:%S",
+                             time.localtime(time.time() - hours_ago * 3600))
+
+    proc_guard._save([
+        {"cmd": "old", "pid": 0, "ts": ts(5), "status": "running"},
+        {"cmd": "new", "pid": 0, "ts": ts(0.2), "status": "running"},
+        {"cmd": "badts", "pid": 0, "ts": "bad", "status": "running"},
+    ])
+    out = {i["cmd"]: i for i in proc_guard.pending(save=False, stale_hours=2)}
+    eq(out["old"].get("stale"), True, "超阈值 stale")
+    eq(out["new"].get("stale") is True, False, "阈值内不是 stale")
+    eq(out["new"].get("needs_confirm"), True, "阈值内待确认")
+    eq(out["badts"].get("needs_confirm"), True, "坏 ts 归待确认")
+
+    proc_guard.pending(save=True, stale_hours=2)
+    stored = {i["cmd"]: i for i in proc_guard._load()}
+    eq(stored["old"].get("status"), "stale", "save 后置 stale")
+    eq(stored["new"].get("status"), "running", "待确认仍为 running")
+    eq(proc_guard.clear_scope(stale=True), 1, "只清 stale")
+    eq([i["cmd"] for i in proc_guard._load()], ["new", "badts"], "剩余记录")
+
+    procs = C.state_dir() / C.PROCS_NAME
+    procs.write_text("{bad json", encoding="utf-8")
+    corrupt = proc_guard.pending(save=False)
+    eq(len(corrupt), 1, "坏文件返回一条记录")
+    eq(corrupt[0].get("corrupt"), True, "坏文件标记 corrupt")
+    proc_guard._save([])
+
+    for cmd in ("py -3 agent/hook/proc_guard.py check --read-only --ignore-stale",
+                "py -3 agent/hook/proc_guard.py check --read-only"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+    # 只读契约：doctor 与 proc_guard check --read-only 运行前后状态目录零变化
+    def snap():
+        return sorted((str(p.relative_to(TMP)), p.stat().st_size, p.stat().st_mtime_ns)
+                      for p in TMP.rglob("*") if p.is_file())
+    before = snap()
+    env = dict(os.environ, AGENT_KIT_STATE=str(TMP))
+    subprocess.run([sys.executable, str(HERE / "doctor.py")],
+                   capture_output=True, text=True, env=env)
+    subprocess.run([sys.executable, str(HERE / "proc_guard.py"), "check", "--read-only"],
+                   capture_output=True, text=True, env=env)
+    eq(snap(), before, "doctor/proc_guard 只读契约不得写状态")
+
+
+@case("63 install.py 写面声明：hook 受保护、docs/knowledge/dry-run 放行")
+def _():
+    allow_build = (
+        "py -3 scripts/install.py --target . --only docs --force",
+        "py -3 scripts/install.py --target . --only knowledge --force",
+        "py -3 scripts/install.py --target ../other --only hook --force",
+        "py -3 scripts/install.py --dry-run --target .",
+        "py -3 scripts/install.py --target . --host none --only docs",
+    )
+    for cmd in allow_build:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    deny_protected = (
+        "py -3 scripts/install.py --target . --only hook --force",
+        "py -3 scripts/install.py --target .",
+        "py -3 scripts/install.py --target safe --target . --only hook",
+        "py -3 scripts/install.py --only docs --only hook --target .",
+        'py -3 scripts/install.py --target . --only ""',
+        r"py -3 C:\tools\agent-kit-skill\scripts\install.py --target . --only hook",
+    )
+    for cmd in deny_protected:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-PROTECTED", cmd)
+    for cmd in ("py -3 scripts/install.py --target . --only docs",
+                "py -3 scripts/install.py --target ."):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+    for cmd in ("py -3 scripts/install.py --dry-run --target .",
+                "py -3 scripts/install.py --target . --only docs --dry-run"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    for cmd in ("py -3 scripts/install.py --only docs",
+                "py -3 scripts/install.py --target $UNK --only docs"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-UNRESOLVED-TARGET", cmd)
+
+    inst = C.repo_root() / "skill" / "scripts" / "install.py"
+    if inst.is_file():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ak_install", str(inst))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        parser = mod.build_parser()
+        opts = {o for a in parser._actions for o in a.option_strings}
+        for need in ("--target", "--only", "--dry-run", "--host", "--append-agents"):
+            if need not in opts:
+                raise AssertionError("install parser 缺少 %s" % need)
+        if parser.allow_abbrev:
+            raise AssertionError("install parser 必须关闭缩写")
+
+
+@case("64 -m 模块调用与脚本身份：规范模块生效，影子/仓库外同名脚本 fail-closed")
+def _():
+    allow_plan = (
+        "py -3 -m agent.docs.ai_doc --read-only list --kind todo",
+        "py -3 -m agent.docs.ai_doc --read-only brief",
+    )
+    for cmd in allow_plan:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    deny_state = (
+        "py -3 -m agent.hook.mode set --msg do",
+        "py -3 -m agent.docs.ai_doc check --verify",
+    )
+    for cmd in deny_state:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-STATE-WRITE", cmd)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "py -3 -m http.server"}},
+        mode="plan")
+    eq(code, C.DENY, "未知模块 fail-closed: %s" % rule)
+
+    inst = C.repo_root() / "skill" / "scripts" / "install.py"
+    if inst.is_file():
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand",
+             "tool_input": {"command": "py -3 -m skill.scripts.install --target . --only hook"}},
+            mode="build")
+        eq(code, C.DENY, "模块方式 install: %s" % rule)
+        eq(rule, "R-PROTECTED", "模块方式 install 规则")
+
+    shadow = WORK / "shadow"
+    (shadow / "agent" / "hook").mkdir(parents=True, exist_ok=True)
+    (shadow / "agent" / "hook" / "mode.py").write_text("x", encoding="utf-8")
+    eq(E.resolve_module("agent.hook.mode", cwd=str(shadow)), "", "影子模块不认")
+    fake = WORK / "evil" / "agent" / "hook"
+    fake.mkdir(parents=True, exist_ok=True)
+    f = fake / "selftest.py"
+    f.write_text("x", encoding="utf-8")
+    eq(E.resolve_script(str(f)), "", "仓库外同名脚本不认")
+    fake2 = WORK / "evil2" / "scripts"
+    fake2.mkdir(parents=True, exist_ok=True)
+    f2 = fake2 / "check_knowledge.py"
+    f2.write_text("x", encoding="utf-8")
+    eq(E.resolve_script(str(f2)), "", "无产品签名的外部脚本不认")
+
+
+@case("65 只读 date/get-date 放行，plan 上下文带复述对齐提醒")
+def _():
+    for cmd in ('date "+%Y-%m-%d %H:%M:%S %Z"', "Get-Date -Format yyyy-MM-dd"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "date -s 2026-01-01"}},
+        mode="plan")
+    eq(code, C.DENY, "date -s 写入不属于只读")
+    for m in ("plan", "build"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            mode._emit_context(m, True)
+        ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
+        if "复述" not in ctx or "确认" not in ctx:
+            raise AssertionError("%s 附加上下文缺少复述对齐提醒：%s" % (m, ctx))
+
+
+@case("66 PowerShell -Command 内层只读语义与会话首轮 brief 注入")
+def _():
+    allow = ('powershell.exe -NoProfile -Command "Get-Date"',
+             'powershell -Command "Get-ChildItem -Force | Select-Object Name"',
+             'pwsh -c "Get-Date"')
+    for cmd in allow:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    deny = ('powershell -Command "Set-Content x y"',
+            'powershell -Command "Get-Date; Remove-Item x"',
+            'powershell -EncodedCommand ZABhAHQAZQA=')
+    for cmd in deny:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": 'powershell -Command "Set-Content agent/hook/x y"'}},
+        mode="build")
+    eq(code, C.DENY, "build 下内层写受保护路径仍拒")
+    eq(rule, "R-PROTECTED", "build 内层规则")
+
+    fake = TMP / "brief-root"
+    exp = fake / "agent" / "docs" / "export"
+    exp.mkdir(parents=True, exist_ok=True)
+    (exp / "00-索引.md").write_text(
+        "# agent/docs 索引\n\n- 文档总数：3（生效 2 / 待办 1）\n\n"
+        "## 生效决策\n- [D-001](D-001.md) 示例决策（更新 2026-01-01）\n\n"
+        "## 待办\n- [T-009](T-009.md) 示例待办（更新 2026-11-27，停留 20 天）\n\n"
+        "## 最近更新\n- [D-001](D-001.md) 示例决策（更新 2026-01-01）\n",
+        encoding="utf-8")
+    summary = mode._brief_summary(fake)
+    if "T-009" not in summary or "待办 1" not in summary:
+        raise AssertionError("brief 摘要解析异常：%s" % summary)
+    eq(mode._brief_summary(TMP / "no-such-root"), "", "无索引时静默返回空")
+
+    orig = mode._brief_summary
+    mode._brief_summary = lambda root=None: "新会话摘要：待办 1（T-009 示例）"
+    C.clear_modes()
+    try:
+        def prompt(session, text):
+            old = sys.stdin
+            try:
+                sys.stdin = io.StringIO(json.dumps(
+                    {"prompt": text, "session_id": session}))
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    mode.cmd_set(argparse.Namespace(
+                        msg=None, stdin_json=True,
+                        allow_download=False, revoke_download=False))
+                return out.getvalue()
+            finally:
+                sys.stdin = old
+
+        first = prompt("sess-brief", "帮我看看")
+        if "新会话摘要" not in first:
+            raise AssertionError("首轮应注入 brief 摘要：%s" % first)
+        eq(C.load_mode("sess-brief").get("context_briefed"), True, "标记")
+        second = prompt("sess-brief", "继续看看")
+        if "新会话摘要" in second:
+            raise AssertionError("非首轮不应重复注入：%s" % second)
+    finally:
+        mode._brief_summary = orig
+        C.clear_modes()
+
+
+def main() -> int:
+    failed = 0
+    for name, fn in CASES:
+        try:
+            fn()
+            print("PASS  %s" % name)
+        except Exception as exc:
+            failed += 1
+            print("FAIL  %s\n      %s" % (name, exc))
+    total = len(CASES)
+    print("\n%d/%d 通过" % (total - failed, total))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

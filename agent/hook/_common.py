@@ -1,0 +1,637 @@
+"""agent/hook 各脚本共用的基础能力。
+
+只用标准库。所有脚本通过 `import _common as C` 使用。
+退出码约定：0 放行 / 2 拒绝或出错（宿主只把 2 当作阻塞）。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+ALLOW = 0
+DENY = 2
+ERROR = 2          # 不能是 1：Claude Code 里 1 是非阻塞错误，工具照跑
+
+MODE_NAME = "mode.json"      # 旧单槽状态，只用于兼容清理，不再读取
+MODES_DIR = "modes"          # 每会话一槽：manual.json + s-<hash>.json
+MANUAL_SESSION = "*"
+MODE_MAX_SLOTS = 100         # 会话槽上限（不含 manual）
+MODE_RETENTION_DAYS = 30     # 休眠会话槽保留天数
+CONFIG_NAME = "config.json"
+AUDIT_NAME = "audit.jsonl"
+PROCS_NAME = "procs.json"
+STATE_ENV = "AGENT_KIT_STATE"
+AUDIT_MAX_BYTES = 2 * 1024 * 1024
+
+DEFAULT_CONFIG = {
+    "mode_ttl_min": 0,        # 0 = 不做时间过期；>0 才启用绝对上限（可选兜底）
+    "allow_network": False,
+    "protected_paths": [".git", "agent/hook", "agent/state"],
+    "proc_nopid_stale_hours": 2,   # 无 pid 进程登记超过该时长视为 stale（默认忽略）
+    "proc_retention_days": 30,     # exited/stale 记录保留天数，超过后保存时清理
+}
+
+# ---------------------------------------------------------------- 路径与状态
+
+def repo_root() -> Path:
+    """agent/hook/_common.py -> agent/hook -> agent -> <repo root>"""
+    return Path(__file__).resolve().parents[2]
+
+
+def _git_state_dir(root: Path):
+    """优先放进 git 目录：不进版本库，且每个 worktree 各自独立。"""
+    dot = root / ".git"
+    if dot.is_dir():
+        return dot / "agent-kit"
+    if dot.is_file():
+        try:
+            line = dot.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            return None
+        if line.lower().startswith("gitdir:"):
+            p = Path(line.split(":", 1)[1].strip())
+            return (p if p.is_absolute() else root / p) / "agent-kit"
+    return None
+
+
+def state_dir(create: bool = True) -> Path:
+    """状态目录。create=False 时只返回路径、不建目录（只读诊断/契约测试用）。"""
+    env = os.environ.get(STATE_ENV)
+    if env:
+        d = Path(env)
+    else:
+        d = _git_state_dir(repo_root()) or (repo_root() / "agent" / "state")
+    if create:
+        d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def load_json(path: Path, default=None):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def save_json(path: Path, data) -> None:
+    """原子写：先写同目录临时文件再替换，避免并发读到半截 JSON。"""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp.%d" % os.getpid())
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def load_config() -> dict:
+    cfg = dict(DEFAULT_CONFIG)
+    cfg.update(load_json(state_dir(create=False) / CONFIG_NAME, {}) or {})
+    return cfg
+
+
+# ---------------------------------------------------------------- 模式状态（按会话分槽）
+
+def _mode_slot_name(session_id: str) -> str:
+    if session_id == MANUAL_SESSION:
+        return "manual"
+    return "s-" + hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:24]
+
+
+def mode_path(session_id: str) -> Path:
+    return state_dir(create=False) / MODES_DIR / (_mode_slot_name(session_id) + ".json")
+
+
+def load_mode(session_id: str = MANUAL_SESSION) -> dict:
+    """读单个槽；默认读 manual 通配槽。空 session 返回 {}。"""
+    if not session_id:
+        return {}
+    data = load_json(mode_path(session_id), {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_mode(data: dict, session_id: str = None) -> None:
+    """按 data['session_id'] 写对应槽；空会话不落盘，写完做有界清理。"""
+    sid = str((data.get("session_id") if session_id is None else session_id) or "")
+    if not sid:
+        return
+    path = mode_path(sid)
+    save_json(path, data)
+    prune_modes(keep=path)
+
+
+def effective_mode(session_id: str = "") -> dict:
+    """本会话槽 vs manual 槽，取 ts 较新者；同 ts 会话槽优先。事件无会话只看 manual。"""
+    manual = load_mode(MANUAL_SESSION)
+    sess = load_mode(session_id) if session_id and session_id != MANUAL_SESSION else {}
+    if not sess:
+        return manual
+    if not manual:
+        return sess
+    try:
+        return sess if float(sess.get("ts") or 0) >= float(manual.get("ts") or 0) else manual
+    except Exception:
+        return sess
+
+
+def download_allowed(session_id: str = "") -> bool:
+    """下载授权按槽检查：本会话槽或 manual 槽，且槽内绑定与事件会话一致。"""
+    for sid in (session_id, MANUAL_SESSION):
+        if not sid:
+            continue
+        st = load_mode(sid)
+        if not st.get("authorized_download"):
+            continue
+        bound = str(st.get("session_id") or "")
+        if bound == MANUAL_SESSION:
+            return True
+        if bound and session_id and bound == session_id:
+            return True
+    return False
+
+
+def list_modes() -> list:
+    """列出全部会话槽（不含 manual），按 ts 倒序。"""
+    d = state_dir(create=False) / MODES_DIR
+    out = []
+    if not d.is_dir():
+        return out
+    for f in d.glob("*.json"):
+        if f.name == "manual.json":
+            continue
+        st = load_json(f, {})
+        if not isinstance(st, dict) or not st:
+            continue
+        item = dict(st)
+        item["_file"] = f.name
+        out.append(item)
+    out.sort(key=lambda s: float(s.get("ts") or 0), reverse=True)
+    return out
+
+
+def prune_modes(keep: Path = None) -> None:
+    """清理休眠/超限会话槽与残留临时文件；绝不删 keep 与 manual。"""
+    d = state_dir(create=False) / MODES_DIR
+    if not d.is_dir():
+        return
+    now = time.time()
+    keep_name = Path(keep).name if keep else ""
+    slots = []
+    for f in d.iterdir():
+        if not f.is_file():
+            continue
+        name = f.name
+        if ".tmp." in name:
+            try:
+                if now - f.stat().st_mtime > 3600:
+                    f.unlink()
+            except OSError:
+                pass
+            continue
+        if f.suffix != ".json" or name in (keep_name, "manual.json"):
+            continue
+        try:
+            mtime = f.stat().st_mtime
+        except OSError:
+            continue
+        if now - mtime > MODE_RETENTION_DAYS * 86400:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+            continue
+        st = load_json(f, {}) or {}
+        slots.append((float(st.get("ts") or mtime), f))
+    limit = MODE_MAX_SLOTS - (1 if keep_name else 0)
+    excess = len(slots) - limit
+    if excess > 0:
+        slots.sort(key=lambda x: x[0])
+        for _, f in slots[:excess]:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
+def clear_modes() -> None:
+    """清空全部模式状态（人工 reset 用），含旧格式 mode.json。"""
+    d = state_dir(create=False) / MODES_DIR
+    if d.is_dir():
+        for f in d.iterdir():
+            if f.is_file():
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+    legacy = state_dir(create=False) / MODE_NAME
+    if legacy.exists():
+        try:
+            legacy.unlink()
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- 事件解析
+
+TOOL_KEYS = ("tool", "tool_name", "name", "action")
+INPUT_KEYS = ("tool_input", "input", "arguments", "args", "params")
+CMD_KEYS = ("command", "cmd", "shell", "script")
+MSG_KEYS = ("message", "user_message", "prompt", "text")
+
+
+def flatten(data: dict) -> dict:
+    """宿主事件格式不统一，这里做一次宽松归一。"""
+    out = dict(data)
+    for wrapper in ("payload", "data", "event_data"):
+        inner = data.get(wrapper)
+        if isinstance(inner, dict):
+            merged = dict(inner)
+            merged.update({k: v for k, v in out.items() if k != wrapper})
+            out = merged
+            break
+    return out
+
+
+def read_event() -> dict:
+    stdin = sys.stdin
+    if stdin is None:
+        return {}
+    try:
+        if stdin.isatty():
+            return {}
+    except Exception:
+        pass
+    try:
+        raw = stdin.read()
+    except Exception:
+        return {}
+    if not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return {}
+    return flatten(data) if isinstance(data, dict) else {}
+
+
+def pick(event: dict, keys) -> str:
+    for k in keys:
+        v = event.get(k)
+        if isinstance(v, str) and v.strip():
+            return v
+    return ""
+
+
+def tool_name(event: dict) -> str:
+    return pick(event, TOOL_KEYS).strip()
+
+
+def tool_input(event: dict) -> dict:
+    for k in INPUT_KEYS:
+        v = event.get(k)
+        if isinstance(v, dict):
+            return v
+    return {}
+
+
+def extract_command(event: dict) -> str:
+    inp = tool_input(event)
+    for k in CMD_KEYS:
+        for src in (inp, event):
+            v = src.get(k) if isinstance(src, dict) else None
+            if isinstance(v, str) and v.strip():
+                return v
+            if isinstance(v, list) and v:
+                return " ".join(str(x) for x in v)
+    return ""
+
+
+def extract_message(event: dict) -> str:
+    return pick(event, MSG_KEYS)
+
+
+def extract_paths(event: dict) -> list:
+    """从 input 里收集疑似路径字段。"""
+    inp = tool_input(event)
+    found = []
+    for k, v in inp.items():
+        kl = k.lower()
+        if not any(t in kl for t in ("path", "file", "target", "dest", "source", "dir")):
+            continue
+        if isinstance(v, str) and v.strip():
+            found.append(v.strip())
+        elif isinstance(v, list):
+            found.extend(str(x).strip() for x in v if str(x).strip())
+    return found
+
+
+# ---------------------------------------------------------------- 工具分类
+
+READ_TOOLS = {
+    "read", "read_file", "view", "view_file", "cat", "open_file",
+    "grep", "search", "search_files", "glob", "list", "list_dir", "ls",
+    "find", "stat", "diff", "get_file", "read_multiple_files",
+    "websearch", "web_search", "webfetch", "web_fetch",
+    "skill", "load_skill",
+    # 非文件写类的安全工具：不碰仓库内容，plan 模式也应放行
+    "askuserquestion", "new_context", "todowrite", "toolsearch",
+}
+
+# 带动作语义的宿主工具：只放行明确列出的只读 action，其余按写工具处理
+ACTION_READ_TOOLS = {
+    "schedule": {"get", "list"},
+}
+ACTION_KEYS = ("action", "operation", "op")
+
+WRITE_HINTS = (
+    "write", "edit", "create", "delete", "remove", "move", "rename",
+    "patch", "apply", "insert", "replace", "append", "mkdir", "touch",
+    "save", "upload",
+)
+
+SHELL_HINTS = (
+    "bash", "shell", "command", "cmd", "exec", "terminal",
+    "powershell", "pwsh", "zsh", "sandbox",
+)
+
+
+def is_read_tool(name: str) -> bool:
+    """只认精确白名单：不再按 read*/get_* 前缀放行，避免误把写工具当只读。"""
+    return (name or "").strip().lower() in READ_TOOLS
+
+
+def is_write_tool(name: str) -> bool:
+    n = (name or "").strip().lower()
+    if not n:
+        return False
+    if is_read_tool(n):
+        return False
+    return any(h in n for h in WRITE_HINTS)
+
+
+def is_shell_tool(name: str) -> bool:
+    n = (name or "").strip().lower()
+    return bool(n) and any(h in n for h in SHELL_HINTS)
+
+
+def extract_action(event: dict) -> str:
+    """从工具参数里取动作名（如 Schedule 的 action），取不到返回空串。"""
+    inp = tool_input(event or {})
+    for k in ACTION_KEYS:
+        v = inp.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip().lower()
+    return ""
+
+
+def classify_tool(name: str, event: dict = None) -> str:
+    """read / write / shell / unknown / ''（空名）。
+
+    只有 read 是白名单；其余都要在 plan 模式下再判一次，避免未知工具被默认放行。
+    带动作语义的宿主工具（如 Schedule）只放行明确列出的只读 action，动作缺失按未知处理。
+    """
+    n = (name or "").strip().lower()
+    if not n:
+        return ""
+    if is_read_tool(n):
+        return "read"
+    if n in ACTION_READ_TOOLS:
+        action = extract_action(event or {})
+        if action in ACTION_READ_TOOLS[n]:
+            return "read"
+        if action:
+            return "write"
+        return "unknown"
+    if is_write_tool(n):
+        return "write"
+    if is_shell_tool(n):
+        return "shell"
+    return "unknown"
+
+
+# ---------------------------------------------------------------- 命令匹配
+
+def norm_cmd(cmd: str) -> str:
+    return re.sub(r"\s+", " ", (cmd or "").strip().lower())
+
+
+def matches_any(cmd: str, patterns) -> bool:
+    c = norm_cmd(cmd)
+    if not c:
+        return False
+    return any(re.search(p, c) for p in patterns)
+
+
+# ---------------------------------------------------------------- 受保护路径
+
+def _abs_cmp(path: str) -> str:
+    """比较用绝对路径：realpath 解析符号链接/junction 与 8.3 短名，再按平台归一大小写。"""
+    s = str(path or "").replace("\\", "/").strip()
+    if not s:
+        return ""
+    try:
+        ap = os.path.abspath(s)
+        rp = os.path.realpath(ap)
+    except Exception:
+        return ""
+    return os.path.normcase(os.path.normpath(rp))
+
+
+def protected_guards(config: dict = None) -> list:
+    """配置项 + 实际状态目录（绝对与相对仓库根两种写法）。"""
+    config = config or load_config()
+    guards = [g for g in (config.get("protected_paths") or []) if str(g).strip()]
+    try:
+        sd = state_dir(create=False)
+        guards.append(str(sd))
+        root = repo_root()
+        try:
+            guards.append(str(sd.relative_to(root)))
+        except Exception:
+            pass
+    except Exception:
+        pass
+    return guards
+
+
+def _path_variants(path: str) -> tuple:
+    """返回 (词法绝对路径, realpath) 两种归一写法；只用于比较，不要求存在。"""
+    try:
+        ap = os.path.abspath(path)
+    except Exception:
+        return "", ""
+    lex = os.path.normcase(os.path.normpath(ap))
+    try:
+        rp = os.path.realpath(ap)
+    except Exception:
+        rp = ap
+    real = os.path.normcase(os.path.normpath(rp))
+    return lex, real
+
+
+def _hits_guard(candidates: tuple, guard_variants: tuple) -> bool:
+    for t in candidates:
+        if not t:
+            continue
+        for g in guard_variants:
+            if not g:
+                continue
+            if t == g or t.startswith(g + os.sep):
+                return True
+    return False
+
+
+def path_hit_protected(raw_path: str, guards: list = None, base: str = None) -> str:
+    """单条路径是否落在受保护范围内：词法绝对路径与 realpath 双比较。
+
+    - 词法比较捕获“受保护目录内的符号链接本身被删/改”；
+    - realpath 比较捕获“符号链接/junction 指向受保护目录”。
+    base 用于解析相对路径（默认仓库根；Shell 分段会传入 `cd` 后的有效工作目录）。
+    """
+    gs = guards if guards is not None else protected_guards()
+    raw = str(raw_path or "").strip().strip('"').strip("'")
+    if not raw or raw.startswith("-"):
+        return ""
+    candidates = [raw]
+    if "=" in raw:
+        candidates.append(raw.split("=", 1)[1])
+    for item in list(candidates):
+        if "," in item and ("\\" in item or "/" in item or "." in item):
+            candidates.extend(x for x in item.split(",") if x.strip())
+    root_base = str(repo_root())
+    work_base = base or root_base
+    guard_variants = {}
+    for g in gs:
+        gs_str = str(g)
+        gp_raw = gs_str if os.path.isabs(gs_str) else os.path.join(root_base, gs_str)
+        guard_variants[gs_str] = _path_variants(gp_raw)
+    for cand in candidates:
+        c = cand.strip().strip('"').strip("'")
+        if not c or c.startswith("-"):
+            continue
+        if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", c):
+            continue
+        target = c if os.path.isabs(c) else os.path.join(work_base, c)
+        tv = _path_variants(target)
+        if not tv[0] and not tv[1]:
+            continue
+        for gs_str, gv in guard_variants.items():
+            if _hits_guard(tv, gv):
+                return gs_str
+    return ""
+
+
+def hits_protected(event: dict, config: dict = None) -> str:
+    """事件里的路径字段是否命中受保护路径（不看命令文本）。
+
+    Shell 命令的受保护判定由 cmd_policy 按分段目标分析，避免整串子串误伤。
+    """
+    guards = protected_guards(config)
+    for raw in extract_paths(event):
+        hit = path_hit_protected(raw, guards)
+        if hit:
+            return hit
+    return ""
+
+
+# ---------------------------------------------------------------- 输出与审计
+
+def sha12(text: str) -> str:
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:12]
+
+
+_SECRET_KEYS = (r"token|password|passwd|secret|api[-_]?key|access[-_]?token|"
+                r"sig|signature|key")
+_REDACT_RULES = [
+    # Authorization: Bearer xxx / Authorization: xxx
+    (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:bearer\s+)?[^\s'\"]+"), r"\1***"),
+    (re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1***"),
+    # --token=xxx / --password xxx
+    (re.compile(r"(?i)(?<![\w-])(--?(?:%s))\s*=\s*(\"[^\"]*\"|'[^']*'|\S+)"
+                % _SECRET_KEYS), r"\1=***"),
+    (re.compile(r"(?i)(?<![\w-])(--?(?:%s))\s+(\"[^\"]*\"|'[^']*'|\S+)"
+                % _SECRET_KEYS), r"\1 ***"),
+    # key=value / key: value（含 URL 查询参数）
+    (re.compile(r"(?i)(?<![\w-])((?:%s)\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s&]+)"
+                % _SECRET_KEYS), r"\1***"),
+]
+
+CMD_AUDIT_MAX = 200
+
+
+def redact_cmd(cmd: str) -> str:
+    """审计用命令摘要：先脱敏 token/密码/Auth 等敏感值，再截断。"""
+    text = str(cmd or "")
+    for pattern, repl in _REDACT_RULES:
+        text = pattern.sub(repl, text)
+    return text[:CMD_AUDIT_MAX]
+
+
+def audit(record: dict) -> None:
+    try:
+        path = state_dir() / AUDIT_NAME
+        if path.exists() and path.stat().st_size > AUDIT_MAX_BYTES:
+            path.replace(path.with_name("audit.1.jsonl"))
+        record = dict(record)
+        record.setdefault("ts", time.strftime("%Y-%m-%dT%H:%M:%S"))
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
+         event: dict = None, explain: bool = False, mode: str = "",
+         fmt: str = "exit") -> None:
+    """记录判定结果；fmt=claude 时按 Claude Code 的 stdout 协议输出并以 0 退出。
+
+    放行也写审计：否则 doctor 无法区分"Hook 正常工作"和"Hook 没接"。
+    """
+    sid = str((event or {}).get("session_id") or "")
+    cmd = extract_command(event or {})
+    record = {
+        "tool": (event or {}).get("_tool", tool_name(event or {})),
+        "mode": mode,
+        "decision": "deny" if code == DENY else ("allow" if code == ALLOW else "error"),
+        "rule": rule,
+        "reason": reason,
+        "host": os.environ.get("AGENT_KIT_HOST") == "1",   # 区分宿主调用与手工调用
+        "session": sha12(sid) if sid else "",              # 会话指纹，便于按会话复盘
+    }
+    if cmd:
+        record["cmd"] = redact_cmd(cmd)                    # 脱敏后的命令摘要
+    audit(record)
+
+    if code == ALLOW and not explain:
+        sys.exit(ALLOW)
+
+    if fmt == "claude":
+        print(json.dumps({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow" if code == ALLOW else "deny",
+                "permissionDecisionReason": reason or rule or "blocked by agent-kit",
+            }
+        }, ensure_ascii=False))
+        sys.exit(ALLOW)
+        return
+
+    payload = {"ok": code == ALLOW, "rule": rule, "reason": reason}
+    if hint:
+        payload["hint"] = hint
+    print(json.dumps(payload, ensure_ascii=False))
+    if code != ALLOW:
+        print("[agent-hook] %s: %s%s" % (
+            rule or "DENY", reason or "blocked", ("\n  hint: " + hint) if hint else ""),
+            file=sys.stderr)
+    sys.exit(code)

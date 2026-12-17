@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""验收 agent-kit 是否装对。零依赖。
+
+用法：
+  python scripts/verify.py --target <repo>
+退出码：0 全过 / 1 有不通过
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+MECHANISM_WORDS = ("末词", "末 token", "do 结尾", "以 do 结尾", "以独立 do",
+                   "末尾加 do", "末尾加 /do")
+MECHANISM_RE = re.compile(r"(?<![A-Za-z])/do(?![A-Za-z])")
+
+
+def run(cmd, cwd, stdin=None, env=None):
+    child_env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    if env:
+        child_env.update(env)
+    return subprocess.run(cmd, cwd=str(cwd), input=stdin, text=True,
+                          encoding="utf-8", errors="replace",
+                          capture_output=True, env=child_env)
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="verify agent-kit installation")
+    p.add_argument("--target", required=True)
+    args = p.parse_args()
+
+    target = Path(args.target).expanduser().resolve()
+    rows = []
+
+    def check(name, ok, detail=""):
+        rows.append((name, bool(ok), detail))
+
+    # 1 代码就位
+    need = ["agent/hook/gate.py", "agent/hook/mode.py", "agent/hook/selftest.py",
+            "agent/hook/doctor.py", "agent/docs/ai_doc.py", "agent/docs/schema.sql"]
+    missing = [n for n in need if not (target / n).exists()]
+    check("规则层与资产层就位", not missing, "缺 " + ", ".join(missing) if missing else "")
+
+    # 2 hook 配置（仅 Trae）
+    hooks = target / ".trae" / "hooks.json"
+    if hooks.exists():
+        events, cmds = [], ""
+        try:
+            data = json.loads(hooks.read_text(encoding="utf-8"))
+            events = list(data.get("hooks", {}).keys())
+            cmds = json.dumps(data, ensure_ascii=False)
+        except Exception as exc:
+            check("hooks.json 可解析", False, str(exc))
+        check("两个事件都接上", {"PreToolUse", "UserPromptSubmit"} <= set(events),
+              "实际：" + ", ".join(events or ["无"]))
+        check("gate 与 mode 都在命令里", "gate.py" in cmds and "mode.py" in cmds)
+    else:
+        check("hook 配置（Trae）", True,
+              "未检测到 .trae/hooks.json，跳过；其他宿主见 references/02")
+
+    # 3 忽略规则
+    gi = target / ".gitignore"
+    gi_text = gi.read_text(encoding="utf-8", errors="replace") if gi.exists() else ""
+    gi_ok = "agent/docs/docs.db" in gi_text
+    check(".gitignore 含忽略规则", gi_ok,
+          "" if gi_ok else "缺少 agent/docs/docs.db 等条目")
+
+    # 3 AGENTS.md 不泄漏机制，且自身不腐化
+    agents = target / "AGENTS.md"
+    leak = []
+    if agents.exists():
+        text = agents.read_text(encoding="utf-8", errors="replace")
+        leak = [w for w in MECHANISM_WORDS if w in text]
+        if MECHANISM_RE.search(text) and "/do" not in leak:
+            leak.append("/do")
+    check("AGENTS.md 存在", agents.exists())
+    check("AGENTS.md 未写判定机制", agents.exists() and not leak,
+          ("出现：" + "、".join(leak)) if leak else "")
+    if agents.exists():
+        lines = text.splitlines()
+        check("AGENTS.md ≤100 行", len(lines) <= 100, "实际 %d 行" % len(lines))
+        placeholders = sorted(set(re.findall(r"\{\{[^}]+\}\}", text)))
+        check("AGENTS.md 无未填占位符", not placeholders,
+              ("残留：" + ", ".join(placeholders)) if placeholders else "")
+        bad_heads = [ln.strip() for ln in lines
+                     if re.match(r"^##\s+", ln) and re.search(r"(状态|进度|概览)", ln)]
+        check("AGENTS.md 不含状态/进度/概览章节", not bad_heads,
+              ("发现：" + "；".join(bad_heads)) if bad_heads else "")
+        check("AGENTS.md 含知识库章节", "## 知识库" in text)
+        heads = {m.group(1).strip() for m in
+                 (re.match(r"^##\s+(.+)$", ln) for ln in lines) if m}
+        lack = [h for h in ("项目", "命令", "边界", "未覆盖情形") if h not in heads]
+        advice = [h for h in ("模块", "场景入口", "代码风格", "提交") if h not in heads]
+        detail = ("缺少：" + "、".join(lack)) if lack else (
+            ("建议补充：" + "、".join(advice)) if advice else "")
+        check("AGENTS.md 含核心章节", not lack, detail)
+        has_sediment = ("沉淀" in text and "knowledge" in text
+                        and ("待写入" in text or "docs：" in text or "docs:" in text))
+        check("AGENTS.md 含收尾三问/回执规则（建议）", True,
+              "" if has_sediment else
+              "建议补充：收尾三问与三行回执（docs/knowledge/todo，无则写无，plan 写待写入，见 references/03）")
+        has_restate = ("复述" in text and "确认" in text)
+        check("AGENTS.md 含需求复述对齐规则（建议）", True,
+              "" if has_restate else "建议补充：接到需求先复述理解与边界，确认后再动手（见 references/01）")
+
+    # 3b 知识库骨架与库结构（_ 开头目录不计入正式库）
+    kdir = target / "agent" / "knowledge"
+    readme_ok = (kdir / "README.md").is_file()
+    check("知识库骨架就位", readme_ok,
+          "" if readme_ok else "缺少 agent/knowledge/README.md")
+    bad_libs = []
+    if kdir.is_dir():
+        for lib in sorted(kdir.iterdir()):
+            if not lib.is_dir() or lib.name.startswith("_"):
+                continue
+            lack = [n for n in ("00-使用说明.md", "00-索引.md")
+                    if not (lib / n).is_file()]
+            if lack:
+                bad_libs.append("%s 缺 %s" % (lib.name, "、".join(lack)))
+    check("知识库每库有使用说明与索引", not bad_libs, "；".join(bad_libs))
+
+    # 4 自检
+    selftest = target / "agent" / "hook" / "selftest.py"
+    if selftest.exists():
+        proc = run([sys.executable, str(selftest)], target)
+        tail = (proc.stdout or "").strip().splitlines()
+        check("selftest 全过", proc.returncode == 0, tail[-1] if tail else "")
+
+    docs_selftest = target / "agent" / "docs" / "selftest_docs.py"
+    if docs_selftest.exists():
+        proc = run([sys.executable, str(docs_selftest)], target)
+        tail = (proc.stdout or "").strip().splitlines()
+        check("文档层自检全过", proc.returncode == 0, tail[-1] if tail else "")
+
+    # 5 闸门行为：plan 拒、build 放
+    gate = target / "agent" / "hook" / "gate.py"
+    mode = target / "agent" / "hook" / "mode.py"
+    if gate.exists() and mode.exists():
+        state = Path(tempfile.mkdtemp(prefix="agkit-verify-"))
+        env = dict(os.environ, AGENT_KIT_STATE=str(state))
+        env.pop("AGENT_KIT_HOST", None)
+        event = json.dumps({"tool": "Write", "tool_input": {"file_path": "x.txt"}})
+
+        deny = run([sys.executable, str(gate)], target, stdin=event, env=env)
+        check("plan 下写操作被拒（退出码 2）", deny.returncode == 2,
+              "实际 %d" % deny.returncode)
+
+        run([sys.executable, str(mode), "set", "--msg", "probe do"], target,
+            stdin="", env=env)
+        allow = run([sys.executable, str(gate)], target, stdin=event, env=env)
+        check("build 下写操作放行（退出码 0）", allow.returncode == 0,
+              "实际 %d" % allow.returncode)
+
+    width = max(len(n) for n, _, _ in rows)
+    for name, ok, detail in rows:
+        print("%s  %-*s  %s" % ("PASS" if ok else "FAIL", width, name, detail))
+
+    failed = [r for r in rows if not r[1]]
+    print("\n%d/%d 通过" % (len(rows) - len(failed), len(rows)))
+    if failed:
+        print("未通过项先看 references/04-排障与验收.md")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

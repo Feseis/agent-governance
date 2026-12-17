@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+"""文档层回归：每条规则一个最小用例。
+
+运行：python agent/docs/selftest_docs.py
+退出码：0 全过 / 1 有失败
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import ai_doc as A
+
+TMP = Path(tempfile.mkdtemp(prefix="agentdocs-"))
+A.DOCS = TMP
+A.DB = TMP / "docs.db"
+A.DUMP = TMP / "docs.dump.sql"
+A.BACKUP_DIR = TMP / "backup"
+
+CASES = []
+
+
+def case(name):
+    def deco(fn):
+        CASES.append((name, fn))
+        return fn
+    return deco
+
+
+def eq(actual, expected, label=""):
+    if actual != expected:
+        raise AssertionError("%s 期望 %r，实际 %r" % (label, expected, actual))
+
+
+def run(func, **kw):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = func(argparse.Namespace(**kw))
+    return code, out.getvalue()
+
+
+def seed(**over):
+    """重建一个最小合法库，再按需覆盖字段。"""
+    A.DB.unlink(missing_ok=True)
+    A.DUMP.unlink(missing_ok=True)
+    conn = A.connect()
+    row = {"id": "D-001", "kind": "decision", "title": "示例", "status": "生效",
+           "seq": 1, "created": "2026-01-01", "updated": "2026-01-01", "verify": None}
+    row.update(over)
+    conn.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated,verify) "
+                 "VALUES(:id,:kind,:title,:status,:seq,:created,:updated,:verify)", row)
+    conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                 ("D-001", 1, "背景", "背景", "正文"))
+    conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                 ("D-001", 2, "决策", "决策", "正文"))
+    A.add_rev(conn, "D-001", "create", {})
+    conn.commit()
+    A.dump_db(conn)
+    conn.close()
+
+
+def check_result_count() -> int:
+    conn = A.connect()
+    try:
+        return A.one(conn, "SELECT COUNT(*) c FROM check_result")["c"]
+    finally:
+        conn.close()
+
+
+@case("1 check 默认不执行 verify，--verify 才执行")
+def _():
+    marker = TMP / "verify-ran.txt"
+    marker.unlink(missing_ok=True)
+    seed(verify='echo ran > "%s"' % marker)
+
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+    eq(marker.exists(), False, "默认不应执行 verify")
+    if "未执行 1 条" not in out:
+        raise AssertionError("缺少未执行提示：%s" % out)
+
+    code, out = run(A.cmd_check, verify=True, read_only=False)
+    eq(code, 0, out)
+    eq(marker.exists(), True, "--verify 应执行")
+    if "未执行" in out:
+        raise AssertionError("执行后不应再提示未执行：%s" % out)
+
+
+@case("2 --read-only 不执行 verify、不写 telemetry")
+def _():
+    marker = TMP / "readonly-ran.txt"
+    marker.unlink(missing_ok=True)
+    seed(verify='echo ran > "%s"' % marker)
+    before = check_result_count()
+
+    code, out = run(A.cmd_check, verify=True, read_only=True)
+    eq(code, 0, out)
+    eq(marker.exists(), False, "只读模式不应执行 verify")
+    eq(check_result_count(), before, "只读模式不应写 check_result")
+    if "未执行 1 条" not in out:
+        raise AssertionError("缺少未执行提示：%s" % out)
+
+
+@case("3 R7 只认「新条目 supersedes 旧条目」")
+def _():
+    seed()
+    conn = A.connect()
+    conn.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+                 "VALUES('D-002','decision','后继','生效',2,'2026-01-01','2026-01-01')")
+    for i, name in enumerate(("背景", "决策"), start=1):
+        conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                     ("D-002", i, name, name, "正文"))
+    A.add_rev(conn, "D-002", "create", {})
+    conn.execute("UPDATE doc SET status='已废弃' WHERE id='D-001'")
+    conn.commit()
+    A.dump_db(conn)
+    conn.close()
+
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 2, out)
+    if "R7" not in out:
+        raise AssertionError("旧条目标废弃但无后继时应报 R7：%s" % out)
+
+    conn = A.connect()
+    conn.execute("UPDATE doc SET supersedes='D-001' WHERE id='D-002'")
+    A.add_rev(conn, "D-002", "status", {"supersedes": "D-001"})
+    conn.commit()
+    A.dump_db(conn)
+    conn.close()
+
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+
+
+@case("4 R10 能发现内容漂移（行数不变）")
+def _():
+    seed()
+    conn = A.connect()
+    conn.execute("UPDATE section SET body='改动后的正文' WHERE doc_id='D-001' AND kind='背景'")
+    A.add_rev(conn, "D-001", "update", {"section": "背景"})
+    conn.commit()
+    conn.close()                      # 故意不 dump
+
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 2, out)
+    if "R10" not in out:
+        raise AssertionError("内容漂移应报 R10：%s" % out)
+
+
+@case("5 R13 能发现 export 镜像过期")
+def _():
+    seed()
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+
+    conn = A.connect()
+    conn.execute("UPDATE section SET body='再次改动' WHERE doc_id='D-001' AND kind='背景'")
+    A.add_rev(conn, "D-001", "update", {"section": "背景"})
+    conn.commit()
+    A.dump_db(conn)                   # dump 同步了，但 export 没更新
+    conn.close()
+
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 2, out)
+    if "R13" not in out:
+        raise AssertionError("镜像过期应报 R13：%s" % out)
+
+
+@case("6 R13 能发现 export 孤立镜像")
+def _():
+    seed()
+    export_dir = TMP / "export"
+    export_dir.mkdir(exist_ok=True)
+    for old in export_dir.glob("*.md"):
+        old.unlink()
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    (export_dir / "D-999.md").write_text("# D-999 孤儿\n", encoding="utf-8")
+
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 2, out)
+    if "孤立" not in out:
+        raise AssertionError("孤立镜像应报 R13：%s" % out)
+
+
+@case("7 R10 多行正文 dump 后不误报")
+def _():
+    export_dir = TMP / "export"
+    if export_dir.exists():
+        for old in export_dir.glob("*.md"):
+            old.unlink()
+        export_dir.rmdir()
+
+    seed()
+    conn = A.connect()
+    conn.execute("UPDATE section SET body=? WHERE doc_id='D-001' AND kind='背景'",
+                 ("第一行\n第二行",))
+    A.add_rev(conn, "D-001", "update", {"section": "背景"})
+    conn.commit()
+    A.dump_db(conn)
+    conn.close()
+
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+
+
+@case("8 list --kind todo 默认只列待办并统计搁置")
+def _():
+    seed()
+    conn = A.connect()
+    for doc_id, status in (("T-001", "待办"), ("T-002", "已废弃"),
+                           ("T-003", "搁置"), ("T-004", "已删除")):
+        conn.execute(
+            "INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (doc_id, "todo", "待办" + doc_id, status, int(doc_id[-1]),
+             "2026-01-01", "2026-01-01"))
+        A.add_rev(conn, doc_id, "create", {})
+    conn.commit()
+    A.dump_db(conn)
+    conn.close()
+
+    code, out = run(A.cmd_list, kind="todo", status=None, stale=None)
+    eq(code, 0, out)
+    for gone in ("T-002", "T-003", "T-004"):
+        if gone in out:
+            raise AssertionError("默认不应列出 %s：%s" % (gone, out))
+    if "T-001" not in out or "待办 1 条；搁置 1 条（仅计数，不列明细）" not in out:
+        raise AssertionError("默认应列待办并统计搁置：%s" % out)
+
+    code, out = run(A.cmd_list, kind="todo", status="已废弃", stale=None)
+    eq(code, 0, out)
+    if "T-002" not in out or "T-001" in out or "搁置" in out:
+        raise AssertionError("显式 --status 应生效且无汇总：%s" % out)
+
+
+@case("9 dump 与 export 统一 LF 写出（Windows 也不产生 CRLF）")
+def _():
+    seed()
+    export_dir = TMP / "export"
+    if export_dir.exists():
+        for old in export_dir.glob("*.md"):
+            old.unlink()
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    for path in (A.DUMP, export_dir / "D-001.md"):
+        if not path.is_file():
+            raise AssertionError("未生成文件：%s" % path)
+        data = path.read_bytes()
+        if b"\r\n" in data:
+            raise AssertionError("应统一 LF，发现 CRLF：%s" % path)
+        if b"\n" not in data:
+            raise AssertionError("应包含换行：%s" % path)
+
+
+@case("10 edit 新 section 支持 --after/--before 指定位置")
+def _():
+    seed()
+
+    def headings():
+        conn = A.connect()
+        try:
+            return [r["heading"] for r in A.rows(
+                conn, "SELECT heading FROM section WHERE doc_id=? ORDER BY seq", ("D-001",))]
+        finally:
+            conn.close()
+
+    code, out = run(A.cmd_edit, id="D-001", section="附录", text="a",
+                    from_file=None, after=None, before=None, create=True,
+                    no_dump=False)
+    eq(code, 0, out)
+    eq(headings(), ["背景", "决策", "附录"], "默认追加（--create）")
+
+    code, out = run(A.cmd_edit, id="D-001", section="证据", text="b",
+                    from_file=None, after="背景", before=None, create=False,
+                    no_dump=False)
+    eq(code, 0, out)
+    eq(headings(), ["背景", "证据", "决策", "附录"], "--after 隐含新建")
+
+    code, out = run(A.cmd_edit, id="D-001", section="前置", text="c",
+                    from_file=None, after=None, before="背景", create=False,
+                    no_dump=False)
+    eq(code, 0, out)
+    eq(headings(), ["前置", "背景", "证据", "决策", "附录"], "--before 隐含新建")
+
+    code, out = run(A.cmd_edit, id="D-001", section="X", text="x",
+                    from_file=None, after="不存在", before=None, create=False,
+                    no_dump=False)
+    eq(code, 2, "锚点不存在应失败")
+
+    code, out = run(A.cmd_edit, id="D-001", section="Y", text="y",
+                    from_file=None, after="背景", before="决策", create=False,
+                    no_dump=False)
+    eq(code, 2, "after/before 互斥")
+
+
+@case("11 edit 默认只更新已有章节，--create 新建；空白/冲突/互斥拒绝")
+def _():
+    seed()
+
+    def headings():
+        conn = A.connect()
+        try:
+            return [r["heading"] for r in A.rows(
+                conn, "SELECT heading FROM section WHERE doc_id=? ORDER BY seq", ("D-001",))]
+        finally:
+            conn.close()
+
+    code, out = run(A.cmd_edit, id="D-001", section="新节", text="x",
+                    from_file=None, after=None, before=None, create=False,
+                    no_dump=False)
+    eq(code, 2, "未知章节无 --create 应失败")
+    eq(headings(), ["背景", "决策"], "不应留下未提交插入")
+
+    code, out = run(A.cmd_edit, id="D-001", section="新节", text="   \n ",
+                    from_file=None, after=None, before=None, create=True,
+                    no_dump=False)
+    eq(code, 2, "空白正文新建应失败")
+    eq(headings(), ["背景", "决策"], "空白新建不应插入")
+
+    empty = TMP / "empty-body.txt"
+    empty.write_text(" \n\n", encoding="utf-8")
+    code, out = run(A.cmd_edit, id="D-001", section="新节", text=None,
+                    from_file=str(empty), after=None, before=None, create=True,
+                    no_dump=False)
+    eq(code, 2, "空白文件新建应失败")
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="改",
+                    from_file=None, after=None, before=None, create=True,
+                    no_dump=False)
+    eq(code, 2, "已存在章节 + --create 应失败")
+
+    code, out = run(A.cmd_edit, id="D-001", section="新节", text="内容",
+                    from_file=None, after=None, before=None, create=True,
+                    no_dump=False)
+    eq(code, 0, out)
+    eq(headings(), ["背景", "决策", "新节"], "--create 新建")
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="正文",
+                    from_file=None, after="决策", before=None, create=False,
+                    no_dump=False)
+    eq(code, 0, out)
+    eq(headings(), ["背景", "决策", "新节"], "已存在章节忽略位置")
+    if "忽略" not in out:
+        raise AssertionError("已存在章节带 --after 应有提示：%s" % out)
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="x",
+                    from_file=str(empty), after=None, before=None, create=False,
+                    no_dump=False)
+    eq(code, 2, "--text 与 --from-file 互斥")
+
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            A.build_parser().parse_args(["dump", "--ou", "x"])
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("ai_doc parser 必须关闭缩写")
+
+
+@case("12 brief 会话视图与 export/00-索引.md 一致性")
+def _():
+    import json
+    seed(updated=A.today())
+    conn = A.connect()
+    rows_ = [
+        ("T-001", "todo", "旧待办", "待办", 1, "2026-11-27"),
+        ("T-002", "todo", "新待办", "待办", 2, A.today()),
+        ("T-003", "todo", "搁置项", "搁置", 3, A.today()),
+        ("S-001", "spec", "规范项", "生效", 1, A.today()),
+    ]
+    for doc_id, kind, title, status, seq, updated in rows_:
+        conn.execute(
+            "INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (doc_id, kind, title, status, seq, "2026-01-01", updated))
+        required = A.REQUIRED.get(kind, [])
+        for i, name in enumerate(required, start=1):
+            conn.execute(
+                "INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                (doc_id, i, name, name, "正文"))
+        A.add_rev(conn, doc_id, "create", {})
+    conn.commit()
+    A.dump_db(conn)
+    conn.close()
+
+    code, out = run(A.cmd_brief, days=7, limit=8, json=False, read_only=True)
+    eq(code, 0, out)
+    for want in ("待办 2", "搁置 1", "决策 1", "规范 1"):
+        if want not in out:
+            raise AssertionError("brief 缺少 %s：%s" % (want, out))
+    if out.find("T-001") > out.find("T-002"):
+        raise AssertionError("待办应按 updated 升序（旧在前）：%s" % out)
+
+    code, out = run(A.cmd_brief, days=7, limit=8, json=True, read_only=True)
+    eq(code, 0, out)
+    data = json.loads(out)
+    for key in ("date", "project", "todos", "held", "recent", "next_steps"):
+        if key not in data:
+            raise AssertionError("brief json 缺少 %s" % key)
+    eq(data["held"], 1, "held")
+    eq([t["id"] for t in data["todos"]], ["T-001", "T-002"], "待办顺序")
+    if data["todos"][0]["age_days"] < 1:
+        raise AssertionError("age_days 应为正整数：%r" % data["todos"][0])
+
+    export_dir = TMP / "export"
+    if export_dir.exists():
+        for old in export_dir.glob("*.md"):
+            old.unlink()
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    idx = export_dir / A.EXPORT_INDEX
+    if not idx.is_file():
+        raise AssertionError("export 未生成 %s" % A.EXPORT_INDEX)
+    idx_text = idx.read_text(encoding="utf-8")
+    for want in ("D-001", "T-001", "T-002"):
+        if want not in idx_text:
+            raise AssertionError("导出索引缺少 %s：%s" % (want, idx_text))
+    if b"\r\n" in idx.read_bytes():
+        raise AssertionError("导出索引应统一 LF")
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+
+    conn = A.connect()
+    conn.execute("UPDATE doc SET title='改名' WHERE id='D-001'")
+    conn.commit()
+    conn.close()
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 2, out)
+    if "索引" not in out:
+        raise AssertionError("索引漂移应报 R13：%s" % out)
+
+
+@case("13 edit --append 追加正文、边界拒绝与 verify 提示文案")
+def _():
+    export_dir = TMP / "export"
+    if export_dir.exists():
+        for old in export_dir.glob("*.md"):
+            old.unlink()
+        try:
+            export_dir.rmdir()
+        except OSError:
+            pass
+    seed(verify="echo x")
+
+    def body_of(name):
+        conn = A.connect()
+        try:
+            return A.one(conn, "SELECT body FROM section WHERE doc_id='D-001' AND heading=?",
+                         (name,))["body"]
+        finally:
+            conn.close()
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="追加行",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=False)
+    eq(code, 0, out)
+    body = body_of("背景")
+    if "正文" not in body or "追加行" not in body or "\n" not in body:
+        raise AssertionError("append 应保留原文并换行追加：%r" % body)
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="   ",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=False)
+    eq(code, 2, "追加空白正文应拒绝")
+
+    code, out = run(A.cmd_edit, id="D-001", section="新节", text="x",
+                    from_file=None, after=None, before=None, create=True,
+                    append=True, no_dump=False)
+    eq(code, 2, "--append 与新建互斥")
+
+    code, out = run(A.cmd_edit, id="D-001", section="不存在", text="x",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=False)
+    eq(code, 2, "--append 只用于已有章节")
+
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+    if "人工终端/CI" not in out:
+        raise AssertionError("check 应提示 verify 由人工终端/CI 执行：%s" % out)
+
+
+def main() -> int:
+    failed = 0
+    for name, fn in CASES:
+        try:
+            fn()
+            print("PASS  %s" % name)
+        except Exception as exc:
+            failed += 1
+            print("FAIL  %s\n      %s" % (name, exc))
+    total = len(CASES)
+    print("\n%d/%d 通过" % (total - failed, total))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

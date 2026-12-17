@@ -1,0 +1,116 @@
+# agent-kit
+
+一套可复用的 agent 治理模型。它不包含任何具体项目的内容，只提供三层结构和可执行的校验。
+
+## 三层
+
+| 层 | 载体 | 强制方式 | 解决的问题 |
+|---|---|---|---|
+| 规则层 | `agent/hook/*.py` | 宿主 hook 拦截，退出码决定放行 | 散文规则被忽略 |
+| 资产层 | `agent/docs/*.db` + `ai_doc.py` | 唯一写入口 + 13 条 check | 文档腐化、编号重复 |
+| 索引层 | `AGENTS.md` | 人读，≤100 行 | 上下文被规则挤爆 |
+
+## 四条不变量
+
+1. **fail-closed**：状态缺失、会话不匹配、事件不可解析、工具未知，一律按最严格处理；脚本自身出错也以退出码 2 结束（宿主只把 2 当阻塞）。
+2. **可判定性分层**：能写成布尔判断的进 hook；需要理解语义的进 check 或人审；设计取舍只留在文档里。
+3. **派生可生成，语义必须人写**：编号、骨架、索引、dump 由脚本产出；决策理由、规范条文必须人写。
+4. **零第三方依赖**：Python 标准库 + SQLite，拷过去就能跑。
+
+## 三步接入
+
+1. 把 `agent/` 整个目录复制到目标仓库根。
+2. 按 `agent/hook/README.md` 把 `gate.py` / `mode.py` 配进宿主的 hook 事件（Trae 用项目级 `.trae/hooks.json`，本仓库已带一份）。**只接 `PreToolUse` 不够**：没有用户消息事件时，上一轮的 build 会一直沿用，直到状态被覆盖。
+3. 复制 `AGENTS.md.template` 为目标仓库的 `AGENTS.md`，替换其中的 `{{占位符}}`。
+
+环境要求：Python 3.9+（只用标准库）。Windows 上若 `python` 不可用，把命令里的 `python` 换成 `py -3`。
+
+`.gitignore` 追加：
+
+```gitignore
+agent/state/
+agent/docs/docs.db
+agent/docs/backup/
+__pycache__/
+```
+
+状态默认写进 `<repo>/.git/agent-kit/`，本身就不在版本库里；上面的 `agent/state/` 只是非 git 目录下的回落位置。
+
+`agent/docs/docs.dump.sql` **要提交**——它是用于重建的文本层；`agent/docs/export/*.md` 也**要提交**，它是给人和其他工具直接读的镜像，评审看 md、重建看 dump。
+
+## 知识库（可选）
+
+目标仓库的 `agent/knowledge/` 存放跨项目可复用的原则库，与项目资产 `agent/docs/` 分家：
+
+- 安装时自动复制骨架：`README.md`（总约定）与 `_template/`（新库模板）；
+- 每个库有 `00-使用说明.md`、`00-索引.md` 与主题文件，先查索引摘 3–8 条，不通读全量；
+- 与项目规范冲突时项目规范优先；条目改动须同步更新索引；
+- 不在 `protected_paths`：plan 下只读，build 授权轮内 agent 可迭代更新。
+
+`scripts/verify.py` 会检查知识库骨架存在、每库具备使用说明与索引、`AGENTS.md` 含「知识库」章节。
+
+## 验收清单
+
+| 检查 | 命令 | 期望 |
+|---|---|---|
+| 全量校验 | `py -3 tools/ci.py` | 退出码 0，自检/打包哈希/临时安装全过 |
+| hook 逻辑 | `python agent/hook/selftest.py` | 66/66 通过 |
+| hook 接线 | `python agent/hook/doctor.py` | 判定通过，审计有记录 |
+| 闸门生效 | 发一条不以 do 结尾的消息，要求改文件 | 被拒或只出方案，无文件变化 |
+| 闸门放行 | 同一条消息末尾加 do | 正常写入 |
+| 提权封堵 | plan / build 下调 `mode.py set` 或写 `agent/hook` | 均被拒 |
+| 宿主覆盖 | 逐个对写/删工具在 plan 下做无害探针并查 `audit.jsonl` | 被拒且有审计；未覆盖工具已禁用或标注 |
+| 文档规则 | `python agent/docs/ai_doc.py check`（`--verify` 人工终端/CI） | 0 项不通过 |
+| 锚点有效 | 给一条 doc 设 `--anchor` 后跑 check | 路径不存在即不通过 |
+| 可重建 | 删掉 docs.db，`ai_doc.py load --in agent/docs/docs.dump.sql` | 数据完整回来 |
+| 可移植 | AGENTS.md 里搜不到项目源码路径 | 只保留治理命令路径 |
+| 知识库骨架 | `python scripts/verify.py --target <repo>` | `agent/knowledge/README.md` 存在、每库有 `00-使用说明.md` 与 `00-索引.md`、AGENTS.md 含知识库章节 |
+
+## 设计边界：什么不该进 hook
+
+- **语义判断**："这个改动是否最小"、"命名是否合理"——写不成布尔判断，进了只会产生假阳性。
+- **风格偏好**：交给格式化工具或 linter，不要塞进治理层。
+- **流程步骤**：审查流程、回写流程放 skill 或文档，hook 只做拦截。
+- **需要上下文才能判断的事**：hook 只看得到工具名和参数，看不到意图。
+
+## 已知限制
+
+- 宿主若不提供用户消息事件，`mode.py` 只能由 agent 主动调用；漏调时状态不变，会一直沿用上一次判定（默认不按时间过期）。
+- plan 是单向门：治理文件（`agent/hook`、状态目录）在所有模式下对 agent 只读，agent 无法改 `mode.py`、`config.json` 或 hook 代码提权；出口只有用户下一条 `do`/`/do` 或人工终端执行。
+- 模式状态按会话分槽（`modes/`）：不同会话互不覆盖、互不继承；写入时清理超过 30 天未更新的槽，会话槽超过 100 个时清理最旧槽（保留 manual 与当前槽）。被清理会话下落回 plan，需要重发 `do`。
+- plan 模式只放行白名单内的只读命令，自定义脚本会被误伤——加进 `gate.READ_ONLY_CMDS` 并补用例。
+- 没有影子模式（默认直接拦截）：误判只能改脚本，所以 `selftest.py` 是唯一安全网，改动规则后必须重跑。
+- `ai_doc.py` 的检索是 `LIKE`，数据量大时可升级为 FTS5（`schema.sql` 末尾有注释）。
+- `verify` 是会执行的命令，只写你自己信任的内容；它证明"结论仍成立"，不证明"结论正确"。
+- 删除红线只判定"是否显式点名具体文件"（不含目录/通配/递归），不判断该文件是否重要——重要性请写进 `config.json` 的 `protected_paths`。
+- 宿主 Hook 覆盖不全：Trae 实测 `DeleteFile` 不触发 PreToolUse，可在 plan 下删除文件，绕过删除红线与写保护；`TodoWrite`、`Agent` 外层也不触发，但前者不碰文件系统、后者子代理内部的写工具仍受控。未覆盖的写/删工具必须在宿主侧禁用、开启审批或用 OS 只读权限/沙箱隔离；Trae 的 `deleteToolApproval` 兜底步骤见 `skill/references/05-Trae权限兜底.md`。
+- 效果未经基准测试：本套只保证机制可执行，不保证提升任务成功率。
+
+## 发布形态
+
+本仓库是唯一开发地：`agent/` 是规则与资产代码，`skill/` 是 skill 的模板（SKILL.md、references、安装器）。
+
+打包是单向的：
+
+```
+python tools/package.py --to ../agent-kit-skill
+```
+
+产物目录在仓库外，覆盖式重建；**不做同步、不检测漂移**。`assets/SNAPSHOT.txt` 只记录文件数与每个文件的哈希，用于识别这份产物是哪一版；打包时间与源目录只打印在打包终端，不写入产物。打包前会自动跑 `selftest.py`，不通过不产出。
+
+公开仓库：<https://github.com/Feseis/agent-kit-governance>。源仓库是唯一开发地；可安装产物通过 tag 触发的 GitHub Release 附件分发，不从产物仓库反向提交。
+
+## 目录
+
+```
+agent-kit/
+├── AGENTS.md.template       ≤100 行根文件模板（含知识库章节）
+├── agent/hook/              规则层（8 个脚本，含 doctor 与 selftest）
+├── agent/docs/              资产层（schema.sql + ai_doc.py + dump/export 镜像）
+├── agent/knowledge/         知识库骨架（README + _template，随安装复制到目标仓库）
+└── prompts/                 在新会话里做验收用的提示词
+```
+
+## 许可
+
+[MIT](LICENSE) © 2026 Feseis

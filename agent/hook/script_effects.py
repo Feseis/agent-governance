@@ -1,0 +1,383 @@
+"""治理脚本效果单一真源。
+
+把“哪个脚本、哪个子命令、是读/写/状态写、写哪些目标、选项怎么解析”集中在这里；
+`cmd_policy.py` 只保留通用分词/重定向/变量传播/未解析目标，脚本判定全部委托本模块。
+
+约定：
+- 效果表与脚本 argparse 必须一致：各治理脚本关闭 argparse 缩写（allow_abbrev=False），
+  重复选项取最后值；selftest 做一致性互测；
+- 脚本路径/模块只认仓库内规范路径（或带产品签名目录里的分发脚本），
+  仓库外同名脚本、影子模块、符号链接别名都不能冒充治理脚本；
+- 写目标统一做静态变量展开；动态展开/通配/命令替换无法解析 → unresolved，由 gate fail-closed。
+"""
+from __future__ import annotations
+
+import os
+import re
+
+import _common as C
+
+HELP_FLAGS = ("-h", "--help")
+VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+AI_DOC_SUBCMDS = {
+    "new", "get", "edit", "set", "link", "search", "list", "graph",
+    "check", "dump", "load", "backup", "export", "import-md", "brief",
+}
+AI_DOC_RO = {"search", "get", "list", "graph", "check", "brief"}
+AI_DOC_WRITE_FIXED = {
+    "new": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
+    "edit": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
+    "set": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
+    "link": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
+    "import-md": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
+    "load": ["agent/docs/docs.db"],
+    "backup": ["agent/docs/backup"],
+    "search": ["agent/docs/docs.db"],
+    "get": ["agent/docs/docs.db"],
+    "list": ["agent/docs/docs.db"],
+    "graph": ["agent/docs/docs.db"],
+    "brief": ["agent/docs/docs.db"],
+}
+
+# 仓库内规范路径 → 效果处理器
+CANONICAL = {
+    "agent/hook/mode.py": "_mode_spec",
+    "agent/hook/proc_guard.py": "_proc_guard_spec",
+    "agent/hook/doctor.py": "_plain_read",
+    "agent/hook/selftest.py": "_plain_read",
+    "agent/docs/ai_doc.py": "_ai_doc_spec",
+    "agent/docs/selftest_docs.py": "_plain_read",
+    "scripts/verify.py": "_plain_read",
+    "scripts/check_knowledge.py": "_plain_read",
+    "scripts/install.py": "_install_spec",
+    "skill/scripts/verify.py": "_plain_read",
+    "skill/scripts/check_knowledge.py": "_plain_read",
+    "skill/scripts/install.py": "_install_spec",
+}
+# 仓库外分发产物脚本：只有位于带产品签名的目录时才认
+PRODUCT_RELS = ("scripts/verify.py", "scripts/check_knowledge.py", "scripts/install.py")
+# python -m 模块名 → 规范路径（显式清单，不做通配）
+MODULES = {
+    "agent.hook.mode": "agent/hook/mode.py",
+    "agent.hook.proc_guard": "agent/hook/proc_guard.py",
+    "agent.hook.doctor": "agent/hook/doctor.py",
+    "agent.hook.selftest": "agent/hook/selftest.py",
+    "agent.docs.ai_doc": "agent/docs/ai_doc.py",
+    "agent.docs.selftest_docs": "agent/docs/selftest_docs.py",
+    "scripts.verify": "scripts/verify.py",
+    "scripts.check_knowledge": "scripts/check_knowledge.py",
+    "scripts.install": "scripts/install.py",
+    "skill.scripts.verify": "skill/scripts/verify.py",
+    "skill.scripts.check_knowledge": "skill/scripts/check_knowledge.py",
+    "skill.scripts.install": "skill/scripts/install.py",
+}
+
+
+# ---------------------------------------------------------------- 通用工具
+
+def strip_quotes(token: str) -> str:
+    t = str(token or "").strip()
+    if len(t) >= 2 and t[0] == t[-1] and t[0] in ("'", '"'):
+        t = t[1:-1]
+    return t.replace('"', "").replace("'", "")
+
+
+def literal_value(text: str) -> bool:
+    """同命令赋值只有纯字面量才参与静态传播；含动态展开/通配的不算。"""
+    return bool(text) and not re.search(r"[`*?$()<>]", text)
+
+
+def expand_target(text: str, env: dict = None) -> tuple:
+    """展开写/删目标里的静态变量；返回 (value, unresolved)。"""
+    s = str(text or "")
+    if not s:
+        return s, False
+    if any(x in s for x in ("`", "$(", "<(", ">(")) or "*" in s or "?" in s:
+        return s, True
+    env = env or {}
+
+    def repl(m):
+        name = m.group(1) or m.group(2)
+        if name in env:
+            return env[name]
+        if name.lower() in env:
+            return env[name.lower()]
+        return m.group(0)
+
+    out = VAR_RE.sub(repl, s)
+    if "$" in out:
+        return out, True
+    return out, False
+
+
+def resolve_targets(targets: list, env: dict = None) -> tuple:
+    out, unresolved = [], False
+    for t in targets or []:
+        val, u = expand_target(t, env or {})
+        if u:
+            unresolved = True
+        out.append(val)
+    return out, unresolved
+
+
+def _norm_fs(path: str) -> str:
+    return os.path.normpath(path).replace("\\", "/")
+
+
+def _lower(path: str) -> str:
+    return _norm_fs(path).lower()
+
+
+def _repo_root_norm() -> str:
+    return _lower(str(C.repo_root()))
+
+
+def resolve_script(script_path: str, cwd: str = None) -> str:
+    """把解释器脚本路径解析为规范相对路径；认不出返回空串。
+
+    存在文件：必须 realpath 命中仓库内规范路径，或命中带产品签名的分发目录；
+    不存在文件：按规范后缀匹配（兼容文档示例/测试里的占位路径，执行时脚本自身会报错）。
+    """
+    raw = strip_quotes(script_path).replace("\\", "/").strip()
+    if not raw:
+        return ""
+    if not (os.path.isabs(raw) or re.match(r"^[A-Za-z]:/", raw)):
+        base = cwd or str(C.repo_root())
+        raw = os.path.join(base, raw).replace("\\", "/")
+    abs_path = os.path.normpath(raw)
+    low = _lower(abs_path)
+    if os.path.exists(abs_path):
+        real = os.path.realpath(abs_path)
+        real_low = _lower(real)
+        root = _repo_root_norm()
+        prefix = root.rstrip("/") + "/"
+        if real_low.startswith(prefix):
+            rel = real_low[len(prefix):]
+            if rel in CANONICAL:
+                return rel
+        for rel in PRODUCT_RELS:
+            if real_low == rel or real_low.endswith("/" + rel):
+                product = os.path.dirname(os.path.dirname(real))
+                if (os.path.isfile(os.path.join(product, "assets", "agent", "hook", "gate.py"))
+                        or os.path.isfile(os.path.join(product, "SKILL.md"))):
+                    return rel
+        return ""
+    for rel in CANONICAL:
+        if low == rel or low.endswith("/" + rel):
+            return rel
+    return ""
+
+
+def resolve_module(module: str, cwd: str = None) -> str:
+    """把 `python -m` 模块名解析为仓库内规范相对路径；影子模块/未知模块返回空串。"""
+    mod = strip_quotes(module).replace("\\", "/").strip().lower()
+    rel = MODULES.get(mod)
+    if not rel:
+        return ""
+    base = cwd or str(C.repo_root())
+    cand = os.path.join(base, *rel.split("/"))
+    if not os.path.isfile(cand):
+        return ""
+    real = _lower(os.path.realpath(cand))
+    expected = _lower(os.path.join(str(C.repo_root()), *rel.split("/")))
+    if real != expected:
+        return ""                              # 影子模块（cwd 下同名但非仓库规范文件）
+    return rel
+
+
+# ---------------------------------------------------------------- 选项解析
+
+def parse_cli(args: list, value_flags: tuple = (), bool_flags: tuple = ()) -> tuple:
+    """顺序解析选项，模拟 argparse 且关闭缩写：
+
+    - 值选项：`--x v` / `--x=v`，重复出现取最后值；缺值记为 None；
+    - 布尔选项：独立出现即为真，任意位置；
+    - `--` 之后全部视为位置参数，不再识别选项；
+    - 未知选项忽略（脚本 argparse 会自行报错，不产生写入）。
+    返回 (vals, flags)，vals 只包含出现过的值选项。
+    """
+    vals, flags = {}, {f: False for f in bool_flags}
+    i, n = 0, len(args)
+    while i < n:
+        a = args[i]
+        if a == "--":
+            break
+        matched = False
+        for f in value_flags:
+            if a == f:
+                if i + 1 < n and args[i + 1] != "--":
+                    vals[f] = args[i + 1]
+                    i += 2
+                else:
+                    vals[f] = None
+                    i += 1
+                matched = True
+                break
+            if a.startswith(f + "="):
+                vals[f] = a[len(f) + 1:]
+                i += 1
+                matched = True
+                break
+        if matched:
+            continue
+        if a in bool_flags:
+            flags[a] = True
+        i += 1
+    return vals, flags
+
+
+def first_positional(args: list, value_flags: tuple = ()) -> str:
+    """取第一个位置参数（跳过选项与其值）。"""
+    i, n = 0, len(args)
+    while i < n:
+        a = args[i]
+        if a == "--":
+            return args[i + 1] if i + 1 < n else ""
+        if a in value_flags:
+            i += 2
+            continue
+        if a.startswith("-"):
+            i += 1
+            continue
+        return a
+    return ""
+
+
+# ---------------------------------------------------------------- 各脚本效果
+
+def _plain_read(args: list, env: dict) -> dict:
+    return {"cap": "read"}
+
+
+def _help_first(args: list) -> bool:
+    if args and args[0] in HELP_FLAGS:
+        return True
+    if len(args) >= 2 and args[0] == "--read-only" and args[1] in HELP_FLAGS:
+        return True
+    return False
+
+
+def _ai_doc_spec(args: list, env: dict) -> dict:
+    if _help_first(args):
+        return {"cap": "read"}
+    ro = False
+    rest = list(args)
+    if rest and rest[0] == "--read-only":
+        ro = True
+        rest = rest[1:]
+    if not rest:
+        return {"cap": "exec"}
+    if rest[0] in HELP_FLAGS:
+        return {"cap": "read"}
+    sub, sub_args = rest[0], rest[1:]
+    if sub_args and sub_args[0] in HELP_FLAGS:
+        return {"cap": "read", "subcmd": sub}
+    if sub not in AI_DOC_SUBCMDS:
+        return {"cap": "exec", "subcmd": sub}
+    if ro:
+        return {"cap": "read" if sub in AI_DOC_RO else "exec", "subcmd": sub}
+    if sub == "check":
+        _vals, flags = parse_cli(sub_args, bool_flags=("--verify",))
+        if flags["--verify"]:
+            return {"cap": "state", "subcmd": sub}   # 执行条目内命令，仅人工终端/CI
+        return {"cap": "write", "targets": ["agent/docs/docs.db"], "subcmd": sub}
+    if sub in AI_DOC_WRITE_FIXED:
+        return {"cap": "write", "targets": list(AI_DOC_WRITE_FIXED[sub]), "subcmd": sub}
+    if sub in ("dump", "export"):
+        default = "agent/docs/docs.dump.sql" if sub == "dump" else "agent/docs/export"
+        vals, _flags = parse_cli(sub_args, value_flags=("--out",))
+        if "--out" in vals:
+            raw = vals["--out"]
+            if raw is None or not str(raw).strip():
+                return {"cap": "write", "targets": [default], "unresolved": True, "subcmd": sub}
+            val, unres = expand_target(raw, env or {})
+            return {"cap": "write", "targets": [val], "unresolved": unres, "subcmd": sub}
+        return {"cap": "write", "targets": [default], "subcmd": sub}
+    return {"cap": "exec", "subcmd": sub}
+
+
+def _mode_spec(args: list, env: dict) -> dict:
+    if _help_first(args):
+        return {"cap": "read"}
+    sub = first_positional(args, value_flags=("--msg", "--session"))
+    if not sub:
+        return {"cap": "exec"}
+    if sub in ("get", "classify"):
+        return {"cap": "read", "subcmd": sub}
+    if sub in ("set", "reset"):
+        return {"cap": "state", "subcmd": sub}
+    return {"cap": "exec", "subcmd": sub}
+
+
+def _proc_guard_spec(args: list, env: dict) -> dict:
+    if _help_first(args):
+        return {"cap": "read"}
+    sub = first_positional(args, value_flags=("--cmd", "--pid"))
+    if not sub:
+        return {"cap": "exec"}
+    if sub == "check":
+        _vals, flags = parse_cli(args[1:], bool_flags=("--read-only",))
+        return {"cap": "read" if flags["--read-only"] else "state", "subcmd": sub}
+    if sub in ("record", "clear"):
+        return {"cap": "state", "subcmd": sub}
+    return {"cap": "exec", "subcmd": sub}
+
+
+def _install_spec(args: list, env: dict) -> dict:
+    vals, flags = parse_cli(
+        args,
+        value_flags=("--target", "--only", "--host"),
+        bool_flags=("-h", "--help", "--dry-run", "--append-agents", "--force", "--no-verify"),
+    )
+    if flags.get("-h") or flags.get("--help") or flags.get("--dry-run"):
+        return {"cap": "read"}
+    if "--target" not in vals or vals["--target"] in (None, ""):
+        return {"cap": "write", "targets": [""], "unresolved": True}
+    tval, unres = expand_target(vals["--target"], env or {})
+    host = vals.get("--host", "trae")
+    only = None
+    if "--only" in vals:
+        raw = vals["--only"]
+        if raw is None:
+            return {"cap": "write", "targets": [""], "unresolved": True}
+        comps = {x.strip().lower() for x in raw.split(",") if x.strip()}
+        only = comps or None               # 空串/纯逗号：install.py 视为全量
+    base = str(tval).rstrip("/\\")
+    targets = [tval]
+    if only is None:
+        targets += [base + "/agent/hook", base + "/agent/docs", base + "/agent/knowledge",
+                    base + "/.gitignore", base + "/AGENTS.md"]
+        if str(host or "trae").strip().lower() != "none":
+            targets.append(base + "/.trae/hooks.json")
+    else:
+        if "hook" in only:
+            targets.append(base + "/agent/hook")
+        if "docs" in only:
+            targets.append(base + "/agent/docs")
+        if "knowledge" in only:
+            targets.append(base + "/agent/knowledge")
+        if only - {"hook", "docs", "knowledge"}:
+            targets += [base + "/agent/hook", base + "/agent/docs", base + "/agent/knowledge"]
+    return {"cap": "write", "targets": targets, "unresolved": unres}
+
+
+HANDLERS = {
+    "_plain_read": _plain_read,
+    "_ai_doc_spec": _ai_doc_spec,
+    "_mode_spec": _mode_spec,
+    "_proc_guard_spec": _proc_guard_spec,
+    "_install_spec": _install_spec,
+}
+
+
+def dispatch(rel: str, args: list, env: dict = None) -> dict:
+    """按规范路径执行对应效果处理器；未识别返回 None。"""
+    key = CANONICAL.get(rel)
+    if not key:
+        return None
+    spec = HANDLERS[key](args, env or {})
+    spec = dict(spec)
+    spec["script"] = rel.rsplit("/", 1)[-1]
+    return spec

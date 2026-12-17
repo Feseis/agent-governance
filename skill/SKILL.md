@@ -1,0 +1,114 @@
+---
+name: agent-kit-governance
+description: 给一个仓库装上"授权闸门 + 文档资产 + 短索引"的三层 agent 治理模型，包含 plan/build 切换、删除与下载红线、AGENTS.md 防腐化。当用户要求接入 agent 治理、防止 agent 未授权改文件、治理 AGENTS.md 过长或失效、安装 PreToolUse 拦截时使用。不适用于代码审查、安全扫描、lint/格式化配置。
+---
+
+# agent-kit 治理模型接入
+
+## 0 先判断该不该用
+
+用：目标仓库有 AI agent 反复"没让改就改"、`AGENTS.md` 越写越长却没人读、文档散落且互相矛盾。
+不用：只是想要代码审查、漏洞扫描、格式化约定——那些交给专用工具。
+
+**核心前提**：本模型强制约束的唯一位置是 **hook**，不是 `AGENTS.md`。
+因此第一步必须确认宿主支持工具调用前拦截；不支持就只能退化成"约定"，那就不要装。
+
+## 环境要求
+
+- Python 3.9+，只用标准库；Windows 上若 `python` 是应用商店占位符，把命令换成 `py -3`，Unix 用 `python3`。
+- 宿主需同时支持 `PreToolUse`（工具调用前拦截）与用户消息事件。只支持前者时，build 状态不会被下一条消息重判。
+
+## 1 安装
+
+```bash
+# 先看会改什么
+python scripts/install.py --target <目标仓库> --dry-run
+
+# 真的装
+python scripts/install.py --target <目标仓库>
+
+# 升级只更新指定组件（不会动 hooks.json/.gitignore/AGENTS.md，也不会覆盖 knowledge 本地内容）
+python scripts/install.py --target <目标仓库> --only hook --force
+```
+
+`install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。
+
+它会做四件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、写 `.trae/hooks.json`、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
+
+`AGENTS.md` 已存在时默认不改原文，只提示缺失章节；显式加 `--append-agents` 才追加（追加前备份为 `AGENTS.md.bak-<时间戳>`）。
+
+`install.py` 默认只生成 Trae 的配置；`--host none` 只拷代码。其他宿主按 `references/02-宿主接入.md` 改写，形状一样，差别在文件位置与环境变量语法。
+
+## 2 改 AGENTS.md（只写四样 + 一条动作规则）
+
+1. **命令表**：编译、测试、运行、校验，必须能直接粘了就跑；
+2. **模块**：路径与职责，判断改动影响面的第一依据；
+3. **非常规约定与代码风格**：只写"读代码看不出来"的，代码风格给一段正例；
+4. **边界**：✅ 可做 / ⚠️ 先问 / 🚫 不做；不可逆动作先确认；
+5. **被拒了怎么办**：一句话——被 hook 拒绝就停，给出方案或提问，不得换写法绕过。
+6. **收尾判断**：模板固定写入——按内容性质做三问（与是否改代码/是否 build/是否 plan 无关，含外部教程/调研提炼的可复用技法）；先查目标库 `00-索引.md`；回执固定三行（docs/knowledge/todo，无则写无，plan 写待写入），禁止只写「无需沉淀」；详见 `references/03-文档资产.md`。
+7. **复述对齐**：模板固定写入——接到需求先复述理解与边界，确认后再动手；`verify.py` 以建议项检查 AGENTS.md 是否包含该规则。
+
+**不要写**：阶段判定规则、`do` 机制、仓库结构概览、状态与进度、lint 已覆盖的风格、通用工程常识、linter/hook 已强制的规则、变更迁移记录。
+判定逻辑住在 `agent/hook` 里；把它抄进 AGENTS.md 等于给自己制造第二份会过期的真源。
+
+写作约束：
+
+- 场景入口控制在 5–8 行，只放高频任务；写真实存在的路径或带短标题的条目，不要只写 `S-002` 这类编号；引用的库不存在就新建或删掉该行。
+- 代码风格优先给 1 段真实正例片段，不写形容词；每条规则对应一次实际错误，同一问题出现两次再补规则。
+- 新增一条前先删或合并一条，目标 ≤90 行，给后续留余量；`verify.py` 只硬性要求 ≤100 行。
+
+模板另带固定的「知识库」与收尾规则：指向 `agent/knowledge/<库名>/00-索引.md`，写清先列 3–8 条候选再读条目、项目规范优先、改条目同步索引、仅跨项目可复用原则才回写模板/references；收尾规则见 `references/03-文档资产.md`「任务收尾与知识沉淀」。这两块无需手填。
+
+拿不准怎么写时，看 `assets/example-AGENTS.md`——那是一个填好的实例。
+
+## 3 验收（缺一不可）
+
+```bash
+python agent/hook/selftest.py              # 66/66 通过
+python agent/hook/doctor.py                # 判定通过，最近 10 分钟有宿主调用记录
+python agent/docs/ai_doc.py check          # 0 项不通过（结构校验）
+python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
+```
+
+`ai_doc.py check --verify` 会执行条目内 verify 命令，与 `mode.py set/reset`、`proc_guard record/clear` 同属 `R-STATE-WRITE`，由人工终端/CI 执行。
+
+再做一次行为验收：发一条**不授权**的改文件请求，应被拒（`R-PLAN-WRITE`）；在消息末尾加 `do`（或 `/do`）再发，应放行。
+
+宿主覆盖验收（必做）：Trae 的 `DeleteFile` 不在 PreToolUse 支持列表中，接入后必须按 `references/05-Trae权限兜底.md` 开启 `deleteToolApproval` 并做删除探针，确认出现审批框且拒绝后文件保留。
+被拒却没有提示，说明 hook 没启用——去宿主的 Hooks 设置里确认开关与目录信任。
+
+## 4 回滚
+
+删 `agent/`、删 `.trae/hooks.json` 里的两个事件（或整个文件）、用备份恢复 `AGENTS.md`。
+三步都做完，仓库回到接入前状态；`agent/` 不参与业务代码，删除是安全的。
+
+## 5 边界（先告诉用户，再安装）
+
+- 它只保证"没授权不动手"，不保证"授权后动得对"；
+- 授权只对当前会话、当前轮有效：同会话下一条消息重判，换会话或宿主未提供 `session_id` 时回落 plan；状态按会话分槽存储，其它会话的消息不会覆盖本会话授权；默认不按时间过期，长任务不会掉线（休眠或超上限的槽会被清理，届时回落 plan）；
+- 它不提升任务成功率。社区实测：上下文文件类手段不提升解决率、还会增加约 20% 成本；本模型只做反向的事——把约束从提示词搬进代码。
+- 知识库是可选的通用原则层：`agent/knowledge` 不在受保护路径，plan 下只读、build 授权轮内可迭代更新；它不替代 `agent/docs` 的项目事实与决策。
+
+## 6 打包约定（单向）
+
+本目录是**产物**，不是开发地。开发在源项目 `agent-kit` 里进行：`agent/` 是规则与资产代码，`skill/` 是本文档与安装器的模板。
+
+- 要改这个 skill，先改源项目，再重新打包覆盖：
+  `python tools/package.py --to ../agent-kit-skill`
+- **不做双向同步，也不检测漂移**：`assets/SNAPSHOT.txt` 只用来识别这份产物是哪一版（文件数、每个文件的哈希前 12 位）；
+- 每次改动规则、模板或文档后，在源仓库 `skill/CHANGELOG.md` 顶部补一条（改了什么 / 升级动作 / 验证命令），随打包同步到产物根 `CHANGELOG.md` 与目标仓库 `agent/CHANGELOG.md`；
+- 打包前会自动跑 `selftest.py`，不通过就不产出。
+
+**不要在闸门运行时拆成两次改**：`_common.py` 的默认值与 `gate.py` 的判定逻辑必须同时落地。否则运行中的闸门会用旧逻辑解释新默认值——例如把 `mode_ttl_min` 改成 0 后，旧代码会认为"0 秒即过期"，把所有写操作判死，包括 `mode.py` 自己，形成自锁。
+
+## 参考
+
+- `CHANGELOG.md`：更新日志——按日期记录改了什么、升级既有项目要做什么、验证命令；升级前先看
+- `使用说明书.md`：完整使用说明、快速开始、日常操作、维护与边界
+- `references/01-模型与边界.md`：三层结构、四条不变量、什么不该进 hook
+- `references/02-宿主接入.md`：Trae 配置详解，其他宿主照此改写
+- `references/03-文档资产.md`：编号、锚点、校验、dump 与 export；知识库 `agent/knowledge` 约定；任务收尾与知识沉淀边界
+- `scripts/check_knowledge.py`：契约优先（索引头可声明 `条目映射`/`条目编号`）+ 推断兜底；校验索引引用的文件、章节号、条目编号与范围（逐号）、项目符号数字引用、条目头 `验证依据` 路径；反向检查未被索引引用的文件/条目与 `验证日期` 超期（告警，`--strict` 转失败）
+- `references/04-排障与验收.md`：审计字段、常见误判与处置
+- `references/05-Trae权限兜底.md`：DeleteFile 审批兜底与 DeferExecuteTool 探测记录

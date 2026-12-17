@@ -1,0 +1,11 @@
+agent/state/
+agent/docs/docs.db
+agent/docs/docs.db-*
+agent/docs/backup/
+AGENTS.md.bak-*
+evaluation/pilot/workspaces/
+evaluation/pilot/runs/
+evaluation/pilot/results.jsonl
+.screenshots/
+__pycache__/
+*.pyc
