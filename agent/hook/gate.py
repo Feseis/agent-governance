@@ -42,6 +42,72 @@ PLAN_DENY_CMDS = [
 
 STOP_HINT = "被拒即停：不要拆命令、换工具或换语言重试；给方案或请用户以 do 授权"
 
+GIT_REMOTE_MUTATIONS = {"add", "remove", "rm", "rename", "set-url",
+                        "set-branches", "set-head", "prune"}
+GIT_REWRITE_SUBS = {"reset", "apply", "merge", "rebase", "cherry-pick",
+                    "revert", "clean", "am"}
+GIT_PATH_REWRITE_SUBS = {"checkout", "restore", "switch"}
+GIT_PUSH_RAW_RE = re.compile(
+    r"(?i)\bgit\b(?:\s+-[Cc]\s+\S+|\s+--(?:git-dir|work-tree)(?:=\S+)?)*\s+push\b")
+GIT_REMOTE_RAW_RE = re.compile(
+    r"(?i)\bgit\b(?:\s+-[Cc]\s+\S+)*\s+remote\b[^\n;|&]*\b"
+    r"(add|remove|rm|rename|set-url|set-branches|set-head|prune)\b")
+GIT_REWRITE_RAW_RE = re.compile(
+    r"(?i)\bgit\b(?:\s+-[Cc]\s+\S+)*\s+"
+    r"(reset|apply|merge|rebase|cherry-pick|revert|clean|am|stash)\b")
+GIT_WRAPPER_VERBS = {"powershell", "pwsh", "cmd"}
+
+
+def _git_policy_deny(seg: dict):
+    """git 策略（所有模式）：push/远端变更/整仓还原归用户；本地 commit 放行。"""
+    verb = (seg.get("verb") or "").lower()
+    raw = (seg.get("raw") or "")[:120]
+    if verb == "git":
+        sub = (seg.get("subcmd") or "").lower()
+        tokens = [str(t) for t in (seg.get("tokens") or [])]
+        if sub == "push":
+            return (C.DENY, "R-GIT-PUSH",
+                    "推送由用户决定，agent 不执行 git push：%s" % raw,
+                    "本地 commit 已完成即可；推送请用户在人工终端执行")
+        if sub.startswith("remote ") and sub.split(" ", 1)[1] in GIT_REMOTE_MUTATIONS:
+            return (C.DENY, "R-GIT-REMOTE",
+                    "禁止修改 git 远端配置：%s" % raw,
+                    "远端由用户在人工终端配置；只读查看用 git remote -v")
+        if sub == "checkout" and "-b" in tokens:
+            return None
+        if sub == "switch" and ("-c" in tokens or "--create" in tokens):
+            return None
+        if sub == "stash":
+            action = ""
+            for i, t in enumerate(tokens):
+                if t == "stash":
+                    for nxt in tokens[i + 1:]:
+                        if not nxt.startswith("-"):
+                            action = nxt.lower()
+                            break
+                    break
+            if action in ("list", "show"):
+                return None
+        if sub in GIT_REWRITE_SUBS or sub in GIT_PATH_REWRITE_SUBS or sub == "stash":
+            return (C.DENY, "R-GIT-REWRITE",
+                    "整仓还原/历史改写类 git 命令归用户：%s" % raw,
+                    "回退、合并、补丁与清理请用户在人工终端执行；创建分支可用 git checkout -b / git switch -c")
+        return None
+    if verb in GIT_WRAPPER_VERBS:
+        if GIT_PUSH_RAW_RE.search(seg.get("raw") or ""):
+            return (C.DENY, "R-GIT-PUSH",
+                    "推送由用户决定，agent 不执行 git push：%s" % raw,
+                    "本地 commit 已完成即可；推送请用户在人工终端执行")
+        if GIT_REMOTE_RAW_RE.search(seg.get("raw") or ""):
+            return (C.DENY, "R-GIT-REMOTE",
+                    "禁止修改 git 远端配置：%s" % raw,
+                    "远端由用户在人工终端配置；只读查看用 git remote -v")
+        if GIT_REWRITE_RAW_RE.search(seg.get("raw") or ""):
+            return (C.DENY, "R-GIT-REWRITE",
+                    "整仓还原/历史改写类 git 命令归用户：%s" % raw,
+                    "回退、合并、补丁与清理请用户在人工终端执行")
+    return None
+
 
 def _with_stop(result: tuple) -> tuple:
     code, rule, reason, hint = result
@@ -182,6 +248,10 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
     analysis = None
     if cmd:
         analysis = P.analyze(cmd)
+        for seg in analysis.get("segments") or []:
+            git_deny = _git_policy_deny(seg)
+            if git_deny:
+                return _with_stop(git_deny)
         for seg in analysis.get("segments") or []:
             if seg.get("cap") == "state":
                 return _with_stop((C.DENY, "R-STATE-WRITE",

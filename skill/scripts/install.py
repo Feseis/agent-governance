@@ -191,6 +191,14 @@ def main() -> int:
         say("--only 不支持：%s（可选：hook,docs,knowledge）" % ",".join(bad))
         return 2
 
+    src_agent = ASSETS / "agent"
+    if not src_agent.is_dir():
+        say("安装源缺失：%s" % src_agent)
+        say("  这是源仓库的 skill/scripts/install.py，尚未打包，无法直接安装。")
+        say("  请先打包：py -3 tools/package.py --to ..\\agent-kit-skill")
+        say("  再用产物目录执行：py -3 ..\\agent-kit-skill\\scripts\\install.py --target <repo> ...")
+        return 2
+
     say("目标：%s%s" % (target, "（dry-run，不落盘）" if args.dry_run else ""))
     if only:
         say("模式：--only %s（只更新这些组件，跳过 hooks.json/.gitignore/AGENTS.md）" % ",".join(only))
@@ -199,6 +207,11 @@ def main() -> int:
     say("  复制 %d 个文件" % len(copied))
     for rel in copied:
         say("    + %s" % rel)
+    if not copied:
+        say("  没有复制任何文件：安装源 %s 下没有匹配的组件（%s）"
+            % (src_agent, ",".join(only) if only else "全部"))
+        say("  请确认使用的是已重新打包的产物，而不是源仓库或旧快照。")
+        return 2
     if skipped:
         say("  跳过 %d 个已存在文件（--force 可覆盖）" % len(skipped))
 

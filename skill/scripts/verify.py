@@ -104,7 +104,7 @@ def main() -> int:
                         and ("待写入" in text or "docs：" in text or "docs:" in text))
         check("AGENTS.md 含收尾三问/回执规则（建议）", True,
               "" if has_sediment else
-              "建议补充：收尾三问与三行回执（docs/knowledge/todo，无则写无，plan 写待写入，见 references/03）")
+              "建议补充：收尾三问与四行回执（docs/knowledge/todo/审查，无则写无，plan 写待写入，见 references/03）")
         has_restate = ("复述" in text and "确认" in text)
         check("AGENTS.md 含需求复述对齐规则（建议）", True,
               "" if has_restate else "建议补充：接到需求先复述理解与边界，确认后再动手（见 references/01）")
@@ -124,6 +124,49 @@ def main() -> int:
             if lack:
                 bad_libs.append("%s 缺 %s" % (lib.name, "、".join(lack)))
     check("知识库每库有使用说明与索引", not bad_libs, "；".join(bad_libs))
+
+    # 3c 结构化触发清单（可选）
+    trig = kdir / "triggers.json"
+    if trig.is_file():
+        tbad = []
+        try:
+            tdata = json.loads(trig.read_text(encoding="utf-8"))
+            if not isinstance(tdata, dict) or tdata.get("version") != 1:
+                tbad.append("version 必须为 1")
+            tlibs = tdata.get("libraries") if isinstance(tdata, dict) else None
+            if not isinstance(tlibs, list):
+                tbad.append("libraries 必须是数组")
+                tlibs = []
+            seen = set()
+            for i, item in enumerate(tlibs, 1):
+                if not isinstance(item, dict):
+                    tbad.append("libraries[%d] 必须是对象" % i)
+                    continue
+                lid = str(item.get("id") or "").strip()
+                if not lid:
+                    tbad.append("libraries[%d] 缺少 id" % i)
+                    continue
+                if lid in seen:
+                    tbad.append("库 %s 重复" % lid)
+                seen.add(lid)
+                if not (kdir / lid).is_dir():
+                    tbad.append("库目录不存在：%s" % lid)
+                entry = item.get("entry")
+                if not isinstance(entry, list) or not entry:
+                    tbad.append("库 %s 缺少 entry" % lid)
+                else:
+                    for e in entry:
+                        ep = str(e).strip().replace("\\", "/")
+                        if (not ep or ep.startswith("/")
+                                or re.match(r"^[A-Za-z]:", ep)
+                                or ".." in Path(ep).parts
+                                or not (target / ep).is_file()):
+                            tbad.append("库 %s 入口不存在：%s" % (lid, e))
+        except Exception as exc:
+            tbad.append("无法解析：%s" % exc)
+        check("知识库触发清单可解析（可选）", not tbad, "；".join(tbad))
+    else:
+        check("知识库触发清单（可选）", True, "未配置 triggers.json，跳过")
 
     # 4 自检
     selftest = target / "agent" / "hook" / "selftest.py"

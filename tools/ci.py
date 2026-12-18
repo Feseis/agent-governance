@@ -176,6 +176,8 @@ def main() -> int:
         else:
             print("[ci] 文档库校验")
             print("  跳过（尚无 docs.db）")
+        run("知识库校验", [ROOT / "skill" / "scripts" / "check_knowledge.py",
+                          "--target", ROOT])
 
         tmp_root = Path(tempfile.mkdtemp(prefix="agkit-ci-"))
         pkg = tmp_root / "agent-kit-skill"

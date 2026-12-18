@@ -339,24 +339,33 @@ def _git_cap(args: list, env: dict) -> dict:
         rest = args[i:]
         break
     if not rest:
-        return {"cap": "unknown"}
+        return {"cap": "unknown", "subcmd": ""}
     sub, tail = rest[0], rest[1:]
+    low = sub.lower()
     if sub in GIT_READ_SUBCMDS:
-        return {"cap": "read"}
+        return {"cap": "read", "subcmd": low}
     if sub == "branch":
         if not tail:
-            return {"cap": "read"}
+            return {"cap": "read", "subcmd": low}
         allowed = {"-a", "-r", "-v", "--all", "--list", "--show-current"}
-        return {"cap": "read"} if all(x in allowed for x in tail) else {"cap": "unknown"}
+        return {"cap": "read" if all(x in allowed for x in tail) else "unknown",
+                "subcmd": low}
     if sub == "remote":
+        action = ""
+        for t in tail:
+            if not str(t).startswith("-"):
+                action = str(t).lower()
+                break
+        subcmd = ("remote " + action) if action else "remote"
         if not tail:
-            return {"cap": "read"}
+            return {"cap": "read", "subcmd": subcmd}
         if tail[0] in ("-v", "--verbose", "show", "get-url"):
-            return {"cap": "read"}
-        return {"cap": "unknown"}
+            return {"cap": "read", "subcmd": subcmd}
+        return {"cap": "unknown", "subcmd": subcmd}
     if sub == "config":
-        return {"cap": "read"} if len(tail) >= 2 and tail[0] == "--get" else {"cap": "unknown"}
-    return {"cap": "unknown"}
+        return {"cap": "read" if len(tail) >= 2 and tail[0] == "--get" else "unknown",
+                "subcmd": low}
+    return {"cap": "unknown", "subcmd": low}
 
 
 def _sed_cap(args: list) -> str:
@@ -548,6 +557,7 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
     elif verb == "git":
         spec = _git_cap([strip_quotes(a) for a in args], env)
         cap, declared, unresolved = spec.get("cap", "unknown"), spec.get("targets"), spec.get("unresolved", False)
+        subcmd = spec.get("subcmd", "")
     elif verb in ("powershell", "pwsh"):
         cap = _powershell_cap(args, cwd, env)
     elif _is_python(verb) or verb in EXEC_VERBS:

@@ -20,11 +20,17 @@
   6. 主题文件未被 00-索引.md 引用；
   7. 条目编号未被索引引用（仅条目映射模式；纯章节/文件映射跳过并输出 note）；
   8. 条目头 `验证日期：YYYY-MM-DD` 距今天数超过阈值（默认 180 天）。
+触发清单（`agent/knowledge/triggers.json`，可选；缺失跳过）：
+  9. 失败：JSON/version 非法、id 缺失/重复/目录不存在、entry 缺失或文件不存在、
+     scope/exclude 非法 glob、scope 与 actions 同时为空、actions 标签非法；
+  10. 告警：scope 过宽（`**`/`**/*`/`*`）、scope 重复、exclude 过宽、
+      正式库未在清单声明、AGENTS.md 引用不存在的库或未提及已声明库。
 解析不到目标的引用跳过并提示，不判失败，避免误报。
 """
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from datetime import date
@@ -157,6 +163,144 @@ def check_metadata(target: Path, lib_dir: Path, topic_files: list,
                         warns.append("%s 条目 %s 验证日期已过 %d 天（阈值 %d 天），请复核" % (
                             path.name, num, age, stale_days))
     return issues, warns
+
+
+def _glob_error(pattern) -> str:
+    """校验触发路径 glob；合法返回空串。"""
+    if not isinstance(pattern, str) or not pattern.strip():
+        return "为空或不是字符串"
+    if "\\" in pattern:
+        return "应使用正斜杠"
+    if pattern.startswith("/") or re.match(r"^[A-Za-z]:", pattern):
+        return "不能是绝对路径"
+    if pattern.startswith("./"):
+        return "不要以 ./ 开头"
+    if re.search(r"(^|/)\.\.(/|$)", pattern):
+        return "不能包含 .."
+    if "\n" in pattern or "\r" in pattern:
+        return "含换行"
+    return ""
+
+
+def check_triggers(target: Path) -> tuple:
+    """校验 agent/knowledge/triggers.json。返回 (issues, warns, notes, lib_count)。"""
+    issues, warns, notes = [], [], []
+    kdir = target / "agent" / "knowledge"
+    manifest = kdir / "triggers.json"
+    if not manifest.is_file():
+        notes.append("未配置 triggers.json，跳过触发清单校验")
+        return issues, warns, notes, 0
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except Exception as exc:
+        issues.append("triggers.json 不是合法 JSON：%s" % exc)
+        return issues, warns, notes, 0
+    if not isinstance(data, dict):
+        issues.append("triggers.json 顶层必须是对象")
+        return issues, warns, notes, 0
+    if data.get("version") != 1:
+        issues.append("triggers.json version 必须为 1")
+    libs = data.get("libraries")
+    if not isinstance(libs, list):
+        issues.append("triggers.json libraries 必须是数组")
+        return issues, warns, notes, 0
+
+    formal = {d.name for d in kdir.iterdir()
+              if d.is_dir() and not d.name.startswith("_")}
+    seen = set()
+    for i, item in enumerate(libs, 1):
+        tag = "libraries[%d]" % i
+        if not isinstance(item, dict):
+            issues.append("%s 必须是对象" % tag)
+            continue
+        lib_id = item.get("id")
+        if not isinstance(lib_id, str) or not lib_id.strip():
+            issues.append("%s 缺少 id" % tag)
+            continue
+        lib_id = lib_id.strip()
+        tag = "库 %s" % lib_id
+        if lib_id in seen:
+            issues.append("%s id 重复" % tag)
+        seen.add(lib_id)
+        if lib_id.startswith("_"):
+            issues.append("%s 不能是模板/草稿目录" % tag)
+        elif not (kdir / lib_id).is_dir():
+            issues.append("%s 目录不存在：agent/knowledge/%s" % (tag, lib_id))
+
+        entry = item.get("entry")
+        if not isinstance(entry, list) or not entry:
+            issues.append("%s entry 必须是非空数组" % tag)
+        else:
+            for e in entry:
+                if not isinstance(e, str) or not e.strip():
+                    issues.append("%s entry 含非法项" % tag)
+                    continue
+                ep = e.strip().replace("\\", "/")
+                if (ep.startswith("/") or re.match(r"^[A-Za-z]:", ep)
+                        or ".." in Path(ep).parts):
+                    issues.append("%s entry 必须是仓库内相对路径：%s" % (tag, e))
+                elif not (target / ep).is_file():
+                    issues.append("%s entry 文件不存在：%s" % (tag, ep))
+
+        scopes = item.get("scope", [])
+        if scopes is None:
+            scopes = []
+        if not isinstance(scopes, list):
+            issues.append("%s scope 必须是数组" % tag)
+            scopes = []
+        excludes = item.get("exclude", [])
+        if excludes is None:
+            excludes = []
+        if not isinstance(excludes, list):
+            issues.append("%s exclude 必须是数组" % tag)
+            excludes = []
+        for key, values in (("scope", scopes), ("exclude", excludes)):
+            for pat in values:
+                err = _glob_error(pat)
+                if err:
+                    issues.append("%s %s 非法（%s）：%r" % (tag, key, err, pat))
+        for pat in scopes:
+            if isinstance(pat, str) and pat.strip() in ("**", "**/*", "*"):
+                warns.append("%s scope 过宽（%s），会匹配过多文件" % (tag, pat))
+        str_scopes = [str(p) for p in scopes]
+        dup = sorted({p for p in str_scopes if str_scopes.count(p) > 1})
+        if dup:
+            warns.append("%s scope 有重复项：%s" % (tag, "、".join(dup)))
+        if any(str(p).strip() in ("**", "**/*", "*") for p in excludes):
+            warns.append("%s exclude 过宽，可能导致该库永不触发" % tag)
+
+        actions = item.get("actions", [])
+        if actions is None:
+            actions = []
+        if not isinstance(actions, list):
+            issues.append("%s actions 必须是数组" % tag)
+            actions = []
+        else:
+            for a in actions:
+                if (not isinstance(a, str) or not a.strip()
+                        or "\n" in a or "\r" in a):
+                    issues.append("%s actions 含非法标签：%r" % (tag, a))
+        if not scopes and not actions:
+            issues.append("%s scope 与 actions 不能同时为空" % tag)
+
+    missing = sorted(formal - seen)
+    if missing:
+        warns.append("正式知识库未在 triggers.json 声明：%s" % "、".join(missing))
+
+    agents = target / "AGENTS.md"
+    if agents.is_file():
+        text = read(agents)
+        refs = set(re.findall(r"agent/knowledge/([A-Za-z0-9._-]+)/", text))
+        undeclared = sorted(r for r in refs
+                            if not r.startswith("_") and r not in formal)
+        if undeclared:
+            warns.append("AGENTS.md 引用了不存在的知识库：%s" % "、".join(undeclared))
+        unmentioned = sorted(lib for lib in seen
+                             if lib in formal and lib not in refs)
+        if unmentioned:
+            warns.append("triggers.json 已声明但 AGENTS.md 未提及的库：%s"
+                         % "、".join(unmentioned))
+    return issues, warns, notes, len(seen)
 
 
 def check_lib(target: Path, lib_dir: Path, stale_days: int = 180) -> tuple:
@@ -345,11 +489,34 @@ def main() -> int:
         return 0
 
     libs = [d for d in sorted(kdir.iterdir()) if d.is_dir() and not d.name.startswith("_")]
+    total_issues, total_warns = 0, 0
+
+    t_issues, t_warns, t_notes, t_count = check_triggers(target)
+    total_issues += len(t_issues)
+    total_warns += len(t_warns)
+    if t_issues:
+        print("FAIL  triggers.json")
+        for item in t_issues:
+            print("      - %s" % item)
+    elif (kdir / "triggers.json").is_file():
+        print("PASS  triggers.json（声明 %d 个库）" % t_count)
+    for note in t_notes:
+        print("      · %s" % note)
+    for w in t_warns:
+        print("      ! %s" % w)
+
     if not libs:
         print("没有正式知识库（跳过）")
+        if total_issues:
+            print("\n%d 处校验失败，请修正 triggers.json" % total_issues)
+            return 1
+        if total_warns and args.strict:
+            print("\n%d 条告警（--strict 视为失败）" % total_warns)
+            return 1
+        if total_warns:
+            print("\n全部通过（%d 条告警，请人工复核）" % total_warns)
         return 0
 
-    total_issues, total_warns = 0, 0
     for lib in libs:
         issues, warns, notes, checked = check_lib(target, lib, args.stale_days)
         total_warns += len(warns)
@@ -366,7 +533,8 @@ def main() -> int:
             print("      ! %s" % w)
 
     if total_issues:
-        print("\n%d 处校验失败，请修正 00-索引.md、补齐条目或更新验证依据" % total_issues)
+        print("\n%d 处校验失败，请修正 00-索引.md、triggers.json、补齐条目或更新验证依据"
+              % total_issues)
         return 1
     if total_warns and args.strict:
         print("\n%d 条告警（--strict 视为失败）" % total_warns)

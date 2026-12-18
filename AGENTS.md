@@ -13,7 +13,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 | 用途 | 命令 | 说明 |
 |---|---|---|
 | 编译 | `py -3 -m compileall -q agent tools skill/scripts` | 工作目录 仓库根目录 |
-| 规则层自测 | `py -3 agent/hook/selftest.py` | 期望 66/66 通过 |
+| 规则层自测 | `py -3 agent/hook/selftest.py` | 期望 70/70 通过 |
 | 文档回归 | `py -3 agent/docs/selftest_docs.py` | 期望 13/13 通过 |
 | 全量校验 | `py -3 tools/ci.py` | 自检 + AGENTS 形态 + 打包哈希 + 临时安装验证 |
 | 打包 | `py -3 tools/package.py --to ..\agent-kit-skill` | 覆盖式重建产物 |
@@ -38,7 +38,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 
 - 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`agent/hook`、`agent/state`）对 agent 只读，修改走人工维护流程。
 - 发布产物单向生成：先改源仓库，再运行 `tools/package.py`，不反向同步；产物在 `..\agent-kit-skill`。
-- 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 66；文档回归 13）。
+- 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 70；文档回归 13）。
 - 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么 / 升级动作 / 验证命令），随打包同步到产物与目标仓库 `agent/CHANGELOG.md`。
 - 模板、校验或文档资产改动先在已接入的真实项目（fall）试跑，再打包；规则见 `docs/使用说明书.md` §7.4。
 
@@ -64,11 +64,11 @@ def leak_words(text: str, words: tuple) -> list:
 
 ## 验证
 
-- 改规则层：跑 `py -3 agent/hook/selftest.py`（66/66）；改文档工具或规则：跑 `py -3 agent/docs/selftest_docs.py`（13/13），失败不得声称完成。
+- 改规则层：跑 `py -3 agent/hook/selftest.py`（70/70）；改文档工具或规则：跑 `py -3 agent/docs/selftest_docs.py`（13/13），失败不得声称完成。
 - 改 `agent/docs` 库内容：跑 `py -3 agent/docs/ai_doc.py check`（结构校验）；`check --verify` 由人工终端/CI 执行；提交前同步 `dump` 与 `export`（含 `export/00-索引.md`）。
 - 改知识库条目或索引：跑 `py -3 skill/scripts/check_knowledge.py --target .`。
 - 收尾三问（按内容性质，与是否改代码/是否存在 build/是否 plan 无关）：事实/决策/规范→`agent/docs`；可复用经验/技法/踩坑（含外部教程/调研）→`agent/knowledge/<库>/` 并同步 `00-索引.md`，先读目标库索引与目录；未完成→todo（`ai_doc.py new --kind todo`）。无则各项写「无」；plan 不能落盘写「待写入 <目标>（需 do 授权）」；仍在讨论写「讨论中/待定」。
-- 收尾回执三行（禁只写无需沉淀）：docs：无 / D-xxx（已落盘|待写入）；knowledge：无 / <库>#主题（已落盘|待写入）；todo：无 / T-xxx（已落盘|待写入）；未建章节或未分编号写主题，落盘后回填。
+- 收尾回执四行（禁只写无需沉淀）：docs：无 / D-xxx（已落盘|待写入）；knowledge：无 / <库>#主题（已落盘|待写入）；todo：无 / T-xxx（已落盘|待写入）；审查/场景：无 / <库>#<候选与结论>（已读 3–8 条；plan 只读标待写入）；未建章节或未分编号写主题，落盘后回填。
 - 打包前 `py -3 tools/ci.py` 必须全过；产物核对 `assets/SNAPSHOT.txt` 与临时安装验证。
 - 需要运行才能确认的行为：写明执行了什么、看到什么。
 
@@ -80,7 +80,7 @@ def leak_words(text: str, words: tuple) -> list:
 
 ## 提交
 
-- 不主动 `commit` / `push`；用户明确要求才提交。
+- 自动本地提交：任务/决策完成后自动 commit 作小步检查点；提交前跑最小确定性验证（compile/测试/check，不强制新增测试；无可跑验证须写明未验证），检查 git status 确认不含密钥、docs.db、agent/state、备份等忽略物；验证失败不提交、不声称完成；提交后回报 commit 号与验证结果。push 永远由用户决定并在人工终端执行：agent 不 push、不改 remote、不发布；收尾（验证、重打包、本地 commit、回报结果）在同一授权轮内自动完成，不再向用户确认。
 
 ## 文档
 
@@ -89,8 +89,8 @@ def leak_words(text: str, words: tuple) -> list:
 ## 知识库
 
 - 通用/可复用原则库在 `agent/knowledge/<库名>/`；项目事实、决策、规范在 `agent/docs/`，两者不混放。
-- 使用前先读该库的 `00-使用说明.md` 与 `00-索引.md`，按场景摘 3–8 条候选再读条目，不通读全量。
-- 与项目规范冲突时项目规范优先；新增或修改条目必须同步更新该库的 `00-索引.md`。
+- 使用前先对照 `agent/knowledge/triggers.json` 适用范围（无清单查 `AGENTS.md` 场景入口）；命中即读该库 `00-使用说明.md` 与 `00-索引.md`，按场景摘 3–8 条候选再读条目，不通读全量；确无匹配要明说依据，不得静默跳过。
+- 与项目规范冲突时项目规范优先；新增或修改条目必须同步更新该库的 `00-索引.md`，库或入口变化同步 `agent/knowledge/triggers.json`。
 
 ## 未覆盖情形
 

@@ -153,7 +153,53 @@ def _brief_summary(root=None) -> str:
     return ("新会话摘要（来自 export/00-索引.md）：" + " | ".join(parts))[:400]
 
 
-def _emit_context(mode: str, via_stdin: bool, brief: str = "") -> None:
+def _trigger_summary(root=None) -> str:
+    """从 agent/knowledge/triggers.json 生成紧凑触发摘要（每次用户消息注入用）；缺失或异常返回空串。"""
+    try:
+        base = Path(root) if root else C.repo_root()
+        path = base / "agent" / "knowledge" / "triggers.json"
+        if not path.is_file():
+            return ""
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("version") != 1:
+            return ""
+        libs = data.get("libraries")
+        if not isinstance(libs, list):
+            return ""
+    except Exception:
+        return ""
+    parts = []
+    for item in libs:
+        if not isinstance(item, dict):
+            continue
+        lib_id = str(item.get("id") or "").strip()
+        if not lib_id:
+            continue
+        scopes = [str(s).strip() for s in (item.get("scope") or [])
+                  if isinstance(s, str) and s.strip()]
+        actions = [str(a).strip() for a in (item.get("actions") or [])
+                   if isinstance(a, str) and a.strip()]
+        entry = [Path(str(e).strip()).name for e in (item.get("entry") or [])
+                 if isinstance(e, str) and e.strip()]
+        targets = []
+        if scopes:
+            targets.append("写 " + "、".join(scopes))
+        if actions:
+            targets.append("动作 " + "/".join(actions))
+        if not targets:
+            continue
+        seg = "%s → %s" % ("；".join(targets), lib_id)
+        if entry:
+            seg += "（先读 " + "、".join(entry) + "，列 3–8 条候选）"
+        parts.append(seg)
+    if not parts:
+        return ""
+    text = ("知识库触发（triggers.json）：" + "；".join(parts) +
+            "；确无匹配写明依据，不得静默跳过")
+    return text if len(text) <= 300 else (text[:299] + "…")
+
+
+def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "") -> None:
     if via_stdin:                        # 作为附加上下文告诉模型当前阶段
         ctx = "agent-kit 判定：%s（%s）" % (
             mode,
@@ -161,6 +207,8 @@ def _emit_context(mode: str, via_stdin: bool, brief: str = "") -> None:
             else "只读，改动需消息末词为 do 或 /do；先复述需求理解与边界，确认后再动手")
         if brief:
             ctx += "\n" + brief
+        if triggers:
+            ctx += "\n" + triggers
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit",
             "additionalContext": ctx,
@@ -185,7 +233,7 @@ def cmd_set(args) -> int:
 
     if via_stdin and not session:
         # 宿主没给会话标识：无法绑定授权，不写任何槽、不扰动其它会话
-        _emit_context("plan", via_stdin)
+        _emit_context("plan", via_stdin, triggers=_trigger_summary())
         return C.ALLOW
 
     stored_session = session if via_stdin else (session or C.MANUAL_SESSION)
@@ -211,7 +259,8 @@ def cmd_set(args) -> int:
         "authorized_download": auth,
         "context_briefed": briefed,
     })
-    _emit_context(mode, via_stdin, brief)
+    triggers = _trigger_summary() if via_stdin else ""
+    _emit_context(mode, via_stdin, brief, triggers)
     return C.ALLOW
 
 

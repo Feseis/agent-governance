@@ -58,14 +58,14 @@ python scripts/install.py --target <目标仓库> --only hook --force
 - 代码风格优先给 1 段真实正例片段，不写形容词；每条规则对应一次实际错误，同一问题出现两次再补规则。
 - 新增一条前先删或合并一条，目标 ≤90 行，给后续留余量；`verify.py` 只硬性要求 ≤100 行。
 
-模板另带固定的「知识库」与收尾规则：指向 `agent/knowledge/<库名>/00-索引.md`，写清先列 3–8 条候选再读条目、项目规范优先、改条目同步索引、仅跨项目可复用原则才回写模板/references；收尾规则见 `references/03-文档资产.md`「任务收尾与知识沉淀」。这两块无需手填。
+模板另带固定的「知识库」与收尾规则：指向 `agent/knowledge/<库名>/00-索引.md`，写清先列 3–8 条候选再读条目、项目规范优先、改条目同步索引、仅跨项目可复用原则才回写模板/references；收尾规则见 `references/03-文档资产.md`「任务收尾与知识沉淀」。这两块无需手填。知识库可选配 `agent/knowledge/triggers.json` 结构化触发清单，`mode.py` 会在每次用户消息注入 ≤300 字的触发摘要，`check_knowledge.py` 与 `verify.py` 会校验其结构。
 
 拿不准怎么写时，看 `assets/example-AGENTS.md`——那是一个填好的实例。
 
 ## 3 验收（缺一不可）
 
 ```bash
-python agent/hook/selftest.py              # 66/66 通过
+python agent/hook/selftest.py              # 70/70 通过
 python agent/hook/doctor.py                # 判定通过，最近 10 分钟有宿主调用记录
 python agent/docs/ai_doc.py check          # 0 项不通过（结构校验）
 python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
@@ -96,6 +96,7 @@ python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
 
 - 要改这个 skill，先改源项目，再重新打包覆盖：
   `python tools/package.py --to ../agent-kit-skill`
+- 安装/升级只能用打包产物目录里的 `scripts/install.py`（源仓库 `skill/scripts/install.py` 因 `assets/agent` 未生成会报错退出，不会静默复制 0 个文件）
 - **不做双向同步，也不检测漂移**：`assets/SNAPSHOT.txt` 只用来识别这份产物是哪一版（文件数、每个文件的哈希前 12 位）；
 - 每次改动规则、模板或文档后，在源仓库 `skill/CHANGELOG.md` 顶部补一条（改了什么 / 升级动作 / 验证命令），随打包同步到产物根 `CHANGELOG.md` 与目标仓库 `agent/CHANGELOG.md`；
 - 打包前会自动跑 `selftest.py`，不通过就不产出。
@@ -112,3 +113,4 @@ python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
 - `scripts/check_knowledge.py`：契约优先（索引头可声明 `条目映射`/`条目编号`）+ 推断兜底；校验索引引用的文件、章节号、条目编号与范围（逐号）、项目符号数字引用、条目头 `验证依据` 路径；反向检查未被索引引用的文件/条目与 `验证日期` 超期（告警，`--strict` 转失败）
 - `references/04-排障与验收.md`：审计字段、常见误判与处置
 - `references/05-Trae权限兜底.md`：DeleteFile 审批兜底与 DeferExecuteTool 探测记录
+- `references/06-版本控制与提交.md`：默认自动本地 commit、最小验证、push/remote/整仓还原归用户、git worktree 与资产入库边界

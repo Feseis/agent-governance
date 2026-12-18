@@ -6,12 +6,59 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 66/66）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 70/70）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
 
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
+
+---
+
+## 2026-12-18（git 默认策略：自动本地 commit、push 归用户、整仓还原拦截）
+
+改了什么：
+- 策略变更：三处「提交」段由“不主动 commit / push；用户明确要求才提交”改为“任务/决策完成自动本地 commit 作小步检查点 + 最小确定性验证（不强制新增测试）+ 提交前检查忽略物 + push 永远由用户执行、agent 不 push/不改 remote/不发布”。涉及 `AGENTS.md.template`、`skill/assets/example-AGENTS.md`（原位替换，保持 100 行）、源仓库 `AGENTS.md`。
+- 新增 `skill/references/06-版本控制与提交.md`：默认策略、提交粒度、验证分层、git worktree 与状态目录、`docs.dump.sql`/`export/` 入库边界、push 安全依据；`docs/使用说明书.md` 新增 §4.7 版本控制与提交；`README.md`、`skill/SKILL.md` 同步。
+- 规则层（`agent/hook`，补丁由人工终端应用）：`cmd_policy._git_cap` 暴露 git 子命令；`gate.py` 全模式新增 `R-GIT-PUSH`（`git push`）、`R-GIT-REMOTE`（`git remote add/remove/rm/rename/set-url/set-branches/set-head/prune`）、`R-GIT-REWRITE`（`reset`、`checkout/restore/switch`、`stash`、`apply`、`merge/rebase/cherry-pick/revert`、`clean`；分支创建 `-b/-c` 豁免），对 powershell/cmd 包装做字符串兜底；`selftest.py` 68→70；`agent/hook/README.md` 同步。
+- 文档与计数：`references/02`、`references/04`、`prompts/03-误判.md`、`docs/使用说明书.md`、`skill/SKILL.md`、`README.md`、`AGENTS.md` 的用例数 68→70；`references/04` 常见误判与已知限制补 git 规则；`agent/docs` 新增 D-009。
+- 「提交」段与 `references/06` 补充自动收尾：验证、重打包、本地 commit、回报结果在**同一授权轮内**自动完成，不再向用户确认（授权只对当轮消息有效）。
+
+升级既有项目：
+1. 从重新打包的产物目录执行 `py -3 scripts/install.py --target <repo> --only hook --force --host none` 同步新 `agent/hook`（含 `R-GIT-PUSH`/`R-GIT-REMOTE`/`R-GIT-REWRITE` 与 70 组 selftest）；
+2. 按 `references/03` 与 `references/06` 更新项目 `AGENTS.md`「提交」段为自动本地 commit + push 归用户；既有项目若不更新文案，规则层仍会拦截 push/remote/整仓还原；
+3. 验证：`python agent/hook/selftest.py` 应为 70/70；`python tools/ci.py` 全过；在宿主发一条普通消息后 `git push` 探针应被拒并记录审计。
+
+---
+
+## 2026-12-18（安装源防呆：源仓库 install.py 显式失败，安装必须走打包产物）
+
+改了什么：
+- `skill/scripts/install.py`：启动时校验 `assets/agent` 是否存在；不存在（即直接在源仓库 `skill/scripts/` 运行、尚未打包）直接退出码 2 并提示先 `py -3 tools/package.py --to ..\agent-kit-skill`、再用产物目录 `scripts/install.py` 安装；复制 0 个文件时同样退出码 2 并说明原因（不再静默成功）。
+- 重新打包产物 `..\agent-kit-skill`：`assets/agent/hook` 同步为含 `_trigger_summary` 的 `mode.py`、`selftest.py`（68 组）、`README.md`，并更新 `assets/AGENTS.md.template`、`scripts/verify.py`（20 项）、`assets/SNAPSHOT.txt`。
+- 文档：`docs/使用说明书.md` §7.2、`skill/references/04-排障与验收.md`、`skill/SKILL.md` 明确安装与升级必须在产物目录执行，源仓库 `skill/scripts/install.py` 不可直接安装。
+- 背景：fall 按旧说明从源仓库路径执行 `install.py --only hook --force`，因 `skill/assets/agent` 不存在复制 0 个文件且静默成功，规则层停留在旧版 66 组。
+
+升级既有项目：
+1. 使用重新打包后的产物：`py -3 "<产物目录>\scripts\install.py" --target <repo> --only hook --force --host none`（勿用源仓库 `skill/scripts/install.py`，会报错退出）；
+2. 在目标仓库重跑 `python agent/hook/selftest.py`（应为 68/68）与 `python "<产物目录>\scripts\verify.py" --target <repo>`（应为 20/20）；
+3. 验证：`py -3 tools/ci.py` 全过；源仓库直接运行 `skill/scripts/install.py` 应退出码 2 并给出打包指引。
+
+---
+
+## 2026-12-18（知识库触发机制 Phase 1：结构化清单、每次消息注入与四行回执）
+
+改了什么：
+- 新增可选项目级 `agent/knowledge/triggers.json` 约定：`version: 1`，`libraries[]` 声明 `id`、`scope`/`exclude`（相对仓库根 POSIX glob，`*` 不跨 `/`、`**` 跨多级）、`entry` 入口与 `actions` 动作标签；支持按路径/文件类型把多语言项目路由到不同知识库；缺失清单不改变旧项目行为。
+- `skill/scripts/check_knowledge.py`：新增触发清单校验（JSON/version、入口与库存在、glob 合法性、scope/actions 非空 ⇒ 失败；过宽/重复/正式库未声明/AGENTS.md 引用不一致 ⇒ 告警，`--strict` 转失败；缺失跳过）。`verify.py` 增加第 20 项建议检查；`tools/ci.py` 补跑 `check_knowledge.py --target .`。
+- `agent/hook/mode.py`（需人工终端应用补丁）：每次 `UserPromptSubmit` 从 `triggers.json` 生成 ≤300 字触发摘要并注入 `additionalContext`；缺失/解析失败静默跳过；不改授权语义。`selftest.py` 66→68（新增摘要生成/截断/缺失与每次消息注入断言）。
+- 模板与协议：`AGENTS.md.template`、`skill/assets/example-AGENTS.md`（原位替换，仍 ≤100 行）、`agent/knowledge/README.md`、`_template/00-使用说明.md`（新增“适用范围”）、`_template/00-索引.md`、`references/01/02/03/04`、`skill/SKILL.md`、`README.md`、`docs/使用说明书.md`、源仓库 `AGENTS.md`、`prompts/03-误判.md` 同步：场景入口改为可判定口径、确无匹配明说依据不静默跳过、多语言按路径/文件类型路由、主 agent 派发子 agent 传入命中库与审查项并在集成后补审、收尾回执由三行扩为四行（新增 `审查/场景`）。
+
+升级既有项目：
+1. 既有项目没有 `triggers.json` 时行为不变；如需启用，按 `agent/knowledge/README.md` 创建清单，并在 `AGENTS.md` 场景入口写明“机器触发以 `triggers.json` 为准”，同步各库 `00-使用说明.md` 的适用范围；
+2. 规则层 `mode.py`/`selftest.py` 由人工终端在**打包产物目录**执行 `py -3 scripts/install.py --target <repo> --only hook --force --host none`（或应用随仓库提供的补丁；源仓库 `skill/scripts/install.py` 不可直接安装）；
+3. 模板与文档改动按 `references/03` 同步各自的 `AGENTS.md` 第四行回执；
+4. 验证：`python agent/hook/selftest.py` 应为 68/68；`python agent/docs/selftest_docs.py` 13/13；`python scripts/verify.py --target <repo>` 20/20（跳过 hooks 19/19）；`python scripts/check_knowledge.py --target .`（可选清单可通过）；`python tools/ci.py`。
 
 ---
 
