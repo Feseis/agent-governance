@@ -15,6 +15,23 @@
 
 ---
 
+## 2026-12-18（fall 反馈：验收偏好、首次提交整理、verify 版本落差、proc_guard 清理）
+
+改了什么：
+- 验收偏好：交付后默认视为验收通过（有异议用户会主动提出），不追问验收确认；开工前复述确认、阻塞/高风险决策先问、验收命令/矩阵必须实际执行仍保留。写入 `references/01`、`AGENTS.md.template`、`skill/assets/example-AGENTS.md`（原位追加，保持 100 行）、根 `AGENTS.md`、`docs/使用说明书.md` §4.1，并纳入 `tools/check_consistency.py` 必需关键词。
+- 首次启用自动提交：`references/06`、`docs/使用说明书.md` §4.7 与 upgrade 步骤补“先看 `git status`，有历史积压先做一次整理提交，再按新任务分提交”。
+- `skill/scripts/verify.py`：`selftest` 检查现在解析 `N/N 通过` 并与产物基线（`assets/agent/hook/selftest.py` 的 `@case` 数）比较；目标低于基线即 FAIL 并提示用产物 `scripts/install.py --only hook --force --host none` 升级，输出当前/基线组数；`verify` 仍 20 项。
+- 规则层（`agent/hook`，补丁由人工终端应用）：`proc_guard.record()` 在登记新长时进程时自动清理已标 `stale` 或超 TTL 的无 pid 历史登记（待确认/坏 ts 不自动清）；`doctor.py` 提示补全可直接复制的 `clear --stale`/`check --read-only` 命令；`selftest.py` 在既有 case 62 内补充断言（用例总数仍 70）。
+- `tools/check_consistency.py` 增加验收偏好关键词组；`references/03` 同步清单与 `references/04` 验收表补对应行；`agent/docs` 新增 D-011。
+
+升级既有项目：
+1. 既有规则层需人工终端从产物目录同步：`py -3 scripts/install.py --target <repo> --only hook --force --host none`（同步 `proc_guard.py`/`doctor.py`/`selftest.py`），同步后 `selftest` 应为 70/70；`verify.py` 会拦住仍为 68 组或更低的旧规则层；
+2. 首次启用自动提交：先 `git status`，如积压大量历史改动先做一次整理提交，再按任务分提交；
+3. 更新项目 `AGENTS.md` 的验收偏好与提交段（参照 `references/01`/`06`）；
+4. 验证：`python tools/check_consistency.py` PASS；`python tools/ci.py` 全过；`python scripts/verify.py --target <repo>` 20/20。
+
+---
+
 ## 2026-12-18（防文档协议漂移：一致性守卫与同步清单）
 
 改了什么：

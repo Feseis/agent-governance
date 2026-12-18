@@ -38,6 +38,11 @@ COUNT_HOOK_FILES = (
     "skill/references/02-宿主接入.md", "skill/references/04-排障与验收.md",
     "prompts/03-误判.md",
 )
+ACCEPT_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/references/01-模型与边界.md",
+)
+ACCEPT_PHRASE = "默认视为验收通过"
 COUNT_DOCS_FILES = ("AGENTS.md", "docs/使用说明书.md", "skill/references/04-排障与验收.md")
 COMMIT_RE = re.compile(r"自动本地[^\n]{0,6}(提交|commit)", re.I)
 PUSH_USER_RE = re.compile(r"(push|推送)[^\n]{0,30}用户|用户[^\n]{0,30}(push|推送)", re.I)
@@ -110,6 +115,13 @@ def check(root: Path) -> list:
             continue
         if "triggers.json" not in text:
             errors.append("%s 未提及 triggers.json 触发清单" % rel)
+
+    for rel in ACCEPT_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if ACCEPT_PHRASE not in text:
+            errors.append("%s 缺少验收偏好口径（需含「%s」）" % (rel, ACCEPT_PHRASE))
 
     for rel in COUNT_HOOK_FILES:
         text = require_file(root / rel)

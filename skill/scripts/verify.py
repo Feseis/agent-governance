@@ -168,12 +168,27 @@ def main() -> int:
     else:
         check("知识库触发清单（可选）", True, "未配置 triggers.json，跳过")
 
-    # 4 自检
+    # 4 自检（同时比对产物基线用例数，防止旧规则层被误判为已同步）
     selftest = target / "agent" / "hook" / "selftest.py"
     if selftest.exists():
         proc = run([sys.executable, str(selftest)], target)
         tail = (proc.stdout or "").strip().splitlines()
-        check("selftest 全过", proc.returncode == 0, tail[-1] if tail else "")
+        detail = tail[-1] if tail else ""
+        ok = proc.returncode == 0
+        m = re.search(r"(\d+)/(\d+)\s*通过", detail)
+        actual = int(m.group(1)) if m else None
+        ref_self = (Path(__file__).resolve().parents[1] / "assets" / "agent"
+                    / "hook" / "selftest.py")
+        baseline = None
+        if ref_self.is_file():
+            ref_text = ref_self.read_text(encoding="utf-8", errors="replace")
+            baseline = len(re.findall(r"(?m)^@case\(", ref_text))
+        if baseline is not None and actual is not None and actual < baseline:
+            ok = False
+            detail = ("目标规则层 %d 组，低于产物基线 %d 组；请用产物 scripts/install.py "
+                      "--only hook --force --host none 升级（%s）" % (
+                          actual, baseline, detail))
+        check("selftest 全过", ok, detail)
 
     docs_selftest = target / "agent" / "docs" / "selftest_docs.py"
     if docs_selftest.exists():

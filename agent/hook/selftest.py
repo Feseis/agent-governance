@@ -1197,8 +1197,19 @@ def _():
     stored = {i["cmd"]: i for i in proc_guard._load()}
     eq(stored["old"].get("status"), "stale", "save 后置 stale")
     eq(stored["new"].get("status"), "running", "待确认仍为 running")
+    proc_guard.record("newer", 0)
+    cmds = [i["cmd"] for i in proc_guard._load()]
+    if "old" in cmds:
+        raise AssertionError("record 应自动清理已标 stale 的记录：%r" % cmds)
+    for need in ("new", "badts", "newer"):
+        if need not in cmds:
+            raise AssertionError("待确认/新登记记录不应被清理：%r" % cmds)
+    proc_guard._save([
+        {"cmd": "old2", "pid": 0, "ts": ts(5), "status": "stale"},
+        {"cmd": "new2", "pid": 0, "ts": ts(0.2), "status": "running"},
+    ])
     eq(proc_guard.clear_scope(stale=True), 1, "只清 stale")
-    eq([i["cmd"] for i in proc_guard._load()], ["new", "badts"], "剩余记录")
+    eq([i["cmd"] for i in proc_guard._load()], ["new2"], "剩余记录")
 
     procs = C.state_dir() / C.PROCS_NAME
     procs.write_text("{bad json", encoding="utf-8")

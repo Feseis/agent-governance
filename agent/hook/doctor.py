@@ -147,9 +147,9 @@ def main() -> int:
     _line("进程", "%d 运行中 / %d 待确认 / %d 过期无 pid（已忽略）" % (
         len(running), len(confirm), len(stale)))
     if confirm:
-        _line("提示", "%d 个无 pid 登记待人工确认；可用 py -3 agent/hook/proc_guard.py check --read-only 核对（--strict 计入残留）" % len(confirm))
+        _line("提示", "%d 个无 pid 登记待人工确认；先 py -3 agent/hook/proc_guard.py check --read-only 核对，确认无用后在人工终端执行 py -3 agent/hook/proc_guard.py clear --stale（或 clear）清理（--strict 计入残留）" % len(confirm))
     if stale:
-        _line("提示", "%d 个过期无 pid 登记已忽略；人工终端可用 proc_guard.py clear --stale 清理" % len(stale))
+        _line("提示", "%d 个过期无 pid 登记已忽略；人工终端执行 py -3 agent/hook/proc_guard.py clear --stale 清理（下次登记长时进程时也会自动清理）" % len(stale))
 
     audit_path = sd / C.AUDIT_NAME
     if audit_path.exists():

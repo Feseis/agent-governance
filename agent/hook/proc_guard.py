@@ -141,6 +141,22 @@ def record(cmd: str, pid: int = 0) -> dict:
         except OSError:
             pass
         items = []
+    # 登记新进程时顺手清理已过期/已标 stale 的无 pid 历史记录（待确认记录不自动清）
+    threshold = _stale_hours()
+    kept = []
+    for it in items:
+        st = it.get("status")
+        if st == "stale":
+            continue
+        try:
+            ipid = int(it.get("pid") or 0)
+        except Exception:
+            ipid = 0
+        if (st == "running" and ipid == 0
+                and _age_hours(it.get("ts")) > threshold):
+            continue
+        kept.append(it)
+    items = kept
     item = {"cmd": cmd, "pid": int(pid or 0),
             "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "status": "running"}
     items.append(item)
