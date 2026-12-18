@@ -69,6 +69,7 @@ def leak_words(text: str, words: tuple) -> list:
 - 改知识库条目或索引：跑 `py -3 skill/scripts/check_knowledge.py --target .`。
 - 收尾三问（按内容性质，与是否改代码/是否存在 build/是否 plan 无关）：事实/决策/规范→`agent/docs`；可复用经验/技法/踩坑（含外部教程/调研）→`agent/knowledge/<库>/` 并同步 `00-索引.md`，先读目标库索引与目录；未完成→todo（`ai_doc.py new --kind todo`）。无则各项写「无」；plan 不能落盘写「待写入 <目标>（需 do 授权）」；仍在讨论写「讨论中/待定」。
 - 收尾回执四行（禁只写无需沉淀）：docs：无 / D-xxx（已落盘|待写入）；knowledge：无 / <库>#主题（已落盘|待写入）；todo：无 / T-xxx（已落盘|待写入）；审查/场景：无 / <库>#<候选与结论>（已读 3–8 条；plan 只读标待写入）；未建章节或未分编号写主题，落盘后回填。
+- 改回执/提交/计数/触发等跨文档协议：按 `skill/references/03-文档资产.md`「协议同步清单」同步，并跑 `py -3 tools/check_consistency.py`（`tools/ci.py` 已含，不通过不得提交）。
 - 打包前 `py -3 tools/ci.py` 必须全过；产物核对 `assets/SNAPSHOT.txt` 与临时安装验证。
 - 需要运行才能确认的行为：写明执行了什么、看到什么。
 

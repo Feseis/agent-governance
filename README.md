@@ -52,7 +52,7 @@ __pycache__/
 
 ## 版本控制与提交
 
-- 任务/决策完成后 agent 自动做本地 `commit` 检查点；提交前跑最小确定性验证（compile/测试/check，不强制新增测试），验证失败不提交、不声称完成；
+- 任务/决策完成后 agent 自动本地提交（commit）检查点；提交前跑最小确定性验证（compile/测试/check，不强制新增测试），验证失败不提交、不声称完成；
 - `git push`、`git remote` 变更与整仓还原类命令（`reset --hard`、`checkout/restore .`、`apply` 等）由规则层拦截，**推送永远由用户在人工终端执行**；
 - 详见 `references/06-版本控制与提交.md`。
 

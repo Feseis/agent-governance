@@ -170,6 +170,7 @@ def main() -> int:
         run("hook 自检", [ROOT / "agent" / "hook" / "selftest.py"])
         run("文档自检", [ROOT / "agent" / "docs" / "selftest_docs.py"])
         check_agents()
+        run("文档协议一致性", [ROOT / "tools" / "check_consistency.py"])
         check_source_no_personal_paths()
         if (ROOT / "agent" / "docs" / "docs.db").exists():
             run("文档库校验", [ROOT / "agent" / "docs" / "ai_doc.py", "check", "--verify"])

@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""跨文档协议一致性守卫：防止同一协议文本在多份文档间漂移。零依赖。
+
+用法：
+  python tools/check_consistency.py [--root <仓库根>]
+退出码：0 一致 / 1 有不一致
+
+检查三类：
+  1. 动态计数：统计 selftest 与 selftest_docs 的 @case 数，核对当前文档声明的 N/N；
+  2. 必需关键词：回执四行/审查场景、自动本地提交与 push 归用户、triggers.json 出现在约定文件组；
+  3. 过期短语：扫描当前有效文档（排除 CHANGELOG、历史 export、evaluation）残留旧说法。
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+RECEIPT_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
+)
+COMMIT_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/SKILL.md",
+    "skill/references/06-版本控制与提交.md", "README.md",
+)
+TRIGGER_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
+    "README.md", "agent/knowledge/README.md",
+)
+COUNT_HOOK_FILES = (
+    "AGENTS.md", "docs/使用说明书.md", "skill/SKILL.md", "README.md",
+    "skill/references/02-宿主接入.md", "skill/references/04-排障与验收.md",
+    "prompts/03-误判.md",
+)
+COUNT_DOCS_FILES = ("AGENTS.md", "docs/使用说明书.md", "skill/references/04-排障与验收.md")
+COMMIT_RE = re.compile(r"自动本地[^\n]{0,6}(提交|commit)", re.I)
+PUSH_USER_RE = re.compile(r"(push|推送)[^\n]{0,30}用户|用户[^\n]{0,30}(push|推送)", re.I)
+PASS_COUNT_RE = re.compile(r"(?<!\d)(\d+)/\1\s*通过")
+STALE_PHRASES = (
+    "三行回执", "回执固定三行", "回执三行", "不主动 `commit`", "不主动 commit",
+    "没有匹配就跳过", "68/68 通过", "66/66 通过", "65/65 通过",
+)
+
+
+def count_cases(path: Path) -> int:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return len(re.findall(r"(?m)^@case\(", text))
+
+
+def doc_files(root: Path) -> list:
+    """当前有效文档（排除历史记录、导出镜像与评估材料）。"""
+    out = []
+    for name in ("AGENTS.md", "AGENTS.md.template", "README.md"):
+        p = root / name
+        if p.is_file():
+            out.append(p)
+    for pat in ("docs/*.md", "skill/SKILL.md", "skill/assets/*.md",
+                "skill/references/*.md", "prompts/*.md",
+                "agent/knowledge/README.md", "agent/knowledge/_template/*.md",
+                "agent/hook/README.md"):
+        out.extend(sorted(root.glob(pat)))
+    return out
+
+
+def line_with(text: str, prefix: str) -> str:
+    for line in text.splitlines():
+        if line.strip().startswith(prefix):
+            return line.strip()
+    return ""
+
+
+def check(root: Path) -> list:
+    errors = []
+    hook_n = count_cases(root / "agent" / "hook" / "selftest.py")
+    docs_n = count_cases(root / "agent" / "docs" / "selftest_docs.py")
+    hook_nn = "%d/%d" % (hook_n, hook_n)
+    docs_nn = "%d/%d" % (docs_n, docs_n)
+
+    def require_file(path: Path):
+        if not path.is_file():
+            errors.append("缺少文件：%s" % path.relative_to(root).as_posix())
+            return None
+        return path.read_text(encoding="utf-8", errors="replace")
+
+    for rel in RECEIPT_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "四行" not in text or "审查/场景" not in text:
+            errors.append("%s 缺少四行回执口径（需含「四行」与「审查/场景」）" % rel)
+
+    for rel in COMMIT_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if not COMMIT_RE.search(text):
+            errors.append("%s 缺少「自动本地提交/commit」口径" % rel)
+        if not PUSH_USER_RE.search(text):
+            errors.append("%s 缺少「push 归用户」口径" % rel)
+
+    for rel in TRIGGER_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "triggers.json" not in text:
+            errors.append("%s 未提及 triggers.json 触发清单" % rel)
+
+    for rel in COUNT_HOOK_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if hook_nn not in text:
+            errors.append("%s 缺少当前 selftest 计数 %s（实际 @case 数 %d）" % (
+                rel, hook_nn, hook_n))
+    for rel in COUNT_DOCS_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if docs_nn not in text:
+            errors.append("%s 缺少当前 selftest_docs 计数 %s（实际 @case 数 %d）" % (
+                rel, docs_nn, docs_n))
+    hook_readme = require_file(root / "agent" / "hook" / "README.md")
+    if hook_readme is not None and ("%d 组" % hook_n) not in hook_readme:
+        errors.append("agent/hook/README.md 缺少当前用例数 %d 组" % hook_n)
+
+    allowed_pass = {hook_nn, docs_nn}
+    for rel in COUNT_HOOK_FILES:
+        path = root / rel
+        if not path.is_file():
+            continue
+        for m in PASS_COUNT_RE.finditer(path.read_text(encoding="utf-8", errors="replace")):
+            if m.group(0).replace(" ", "")[:len(m.group(1)) * 2 + 1] not in allowed_pass:
+                errors.append("%s 出现过期通过计数：%s" % (rel, m.group(0)))
+
+    for prefix, label in (("- 自动本地提交：", "提交行"),
+                          ("- 收尾回执四行", "回执行")):
+        base = line_with(require_file(root / "AGENTS.md.template") or "", prefix)
+        other = line_with(
+            require_file(root / "skill" / "assets" / "example-AGENTS.md") or "",
+            prefix)
+        if not base or base != other:
+            errors.append("AGENTS.md.template 与 example-AGENTS.md 的%s不一致" % label)
+
+    stale = []
+    for path in doc_files(root):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for phrase in STALE_PHRASES:
+            if phrase in text:
+                stale.append("%s 含过期短语「%s」" % (
+                    path.relative_to(root).as_posix(), phrase))
+    errors.extend(stale)
+    return errors
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="check cross-document consistency",
+                                allow_abbrev=False)
+    p.add_argument("--root", default="", help="仓库根（默认源仓库）")
+    args = p.parse_args()
+    root = Path(args.root).resolve() if args.root else ROOT
+    errors = check(root)
+    if errors:
+        print("FAIL 文档协议一致性（%d 项）：" % len(errors))
+        for item in errors:
+            print("  - %s" % item)
+        print("按 skill/references/03「协议同步清单」修正后重跑。")
+        return 1
+    print("PASS 文档协议一致性")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

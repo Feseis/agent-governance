@@ -15,6 +15,21 @@
 
 ---
 
+## 2026-12-18（防文档协议漂移：一致性守卫与同步清单）
+
+改了什么：
+- 修正 `skill/SKILL.md` 残留旧口径：回执“三行”改为“四行（含审查/场景）”，补充触发清单与版本控制边界（自动本地提交、push 归用户）。
+- 新增 `tools/check_consistency.py`（`tools/ci.py` 已接入）：动态统计 `selftest.py`/`selftest_docs.py` 的 `@case` 数并与文档当前计数比对；断言四行回执/审查场景、自动本地提交与 push 归用户、`triggers.json` 等关键词出现在约定文件组；扫描当前文档（排除 CHANGELOG、历史 export、evaluation）是否残留过期短语；校验模板与示例的提交行、回执行一致。
+- `skill/references/03-文档资产.md` 新增「协议同步清单」（改回执/提交/计数/触发分别要同步哪些文件）；根 `AGENTS.md` 验证段补一致性守卫命令；`docs/使用说明书.md`、`README.md` 统一“自动本地提交（commit）”措辞。
+- `agent/docs` 新增 D-010。
+
+升级既有项目：
+1. 本改动只涉及源仓库与产物文档/工具，规则层行为无变化，无需同步 `agent/hook`；
+2. 若维护自己项目的模板/文档副本，参照 `references/03`「协议同步清单」同步；
+3. 验证：`python tools/check_consistency.py` 应 PASS；`python tools/ci.py` 全过（hook 70/70、verify 20/20、SNAPSHOT 34 文件）；重新打包。
+
+---
+
 ## 2026-12-18（git 默认策略：自动本地 commit、push 归用户、整仓还原拦截）
 
 改了什么：
