@@ -17,14 +17,15 @@
 | 文件 | 职责 | 触发时机 |
 |---|---|---|
 | `_common.py` | 事件解析（`script` 仅 shell 类工具读取）、受保护路径判定、状态读写、审计 | 被其他脚本 import |
-| `mode.py` | 末词判定、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；摘要按 id 排序、目标 ≤300 字，超限无损降级为紧凑格式或全部库 id + 清单路径，不丢库；`note` 不注入；各档摘要均标注 `actions` 需自查 | 用户消息到达时 |
+| `mode.py` | 末词判定、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；摘要按 id 排序、目标 ≤300 字，超限无损降级为紧凑格式→全部库 id + 每库短 scope 关键词→仅库 id + 清单路径，不丢库；`note` 不注入；各档摘要均标注 `actions` 需自查；上下文含根因/重构原则、问答确认≠授权与挂起摘要 | 用户消息到达时 |
+| `pending.py` | 会话挂起账本（状态目录 `pending.jsonl`）：遗留项/延后取舍/占位/限制/上游框架缺陷/被阻塞验证；plan 可用 `add`/`list`，`resolve`/`drop` 仅 build | 发现遗留/阻塞项或收尾时 |
 | `cmd_policy.py` | 命令分析：分段、去引号与重定向、动词 → 能力（read/write/delete/state/exec/eval/unknown）与写/删目标 | 被 gate / fs_guard import |
 | `gate.py` | 总闸：mode + 工具 + 命令能力 | 每次工具调用前 |
 | `fs_guard.py` | 删除红线：只允许显式点名具体文件（可一次多个，禁目录/通配/递归/受保护） | 被 gate 调用 |
 | `net_guard.py` | 下载与依赖拉取红线 | 被 gate 调用 |
 | `script_effects.py` | 治理脚本效果单一真源（子命令/写面/选项解析/脚本身份） | 被 cmd_policy 调用 |
 | `proc_guard.py` | 长时进程登记与残留检查（running/exited/stale 状态机） | 被 gate 调用 / 收尾时手动 |
-| `selftest.py` | 70 组边界用例回归 | 安装前、改动后 |
+| `selftest.py` | 71 组边界用例回归 | 安装前、改动后 |
 | `doctor.py` | 安装自检：hook 是否真被调用（只读，不写状态） | 装完、怀疑没生效时 |
 
 ## 判定顺序
@@ -57,6 +58,7 @@
 治理脚本按“子命令 + 参数实例”声明效果（选项重复取最后值、`allow_abbrev=False`）：
 - `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
 - `mode.py`：仅 `get`/`classify`/`--help` 放行，`set/reset` 为 `state`；
+- `pending.py`：`add`/`list` 为 `read`（仅追加独立挂起账本，plan 可用）；`resolve`/`drop` 为 `write` 且声明目标为空（仅 build 放行）；其他子命令 `exec`；`-h/--help` 放行；
 - `proc_guard.py`：仅 `check --read-only`（可带 `--ignore-stale`）放行，`check`/`record`/`clear` 为 `state`；
 - `doctor.py`、`selftest.py`、`agent/docs/selftest_docs.py`、`scripts/verify.py`、`scripts/check_knowledge.py`：诊断脚本，`read` 且无写盘副作用；`-h/--help` 放行；
 - `scripts/install.py`：`--dry-run`/`--help` 为 `read`；其余按 `--target`、`--only`、`--host` 声明写面，`--target .` 或 `--only hook` 写 `agent/hook` 命中受保护；`--only docs` 在 build 放行；缺/动态 target 走 `R-UNRESOLVED-TARGET`；
@@ -205,4 +207,4 @@ python agent/hook/selftest.py
 
 Windows 上若 `python` 是应用商店占位符，用 `py -3 agent\hook\selftest.py`。
 
-70 组全过才允许装进宿主。覆盖：在既有 70 组基础上补非 shell 工具 `script` 字段不按命令解析与 BrowserEvaluate 只读放行、plan 只读控制流归因（`R-PLAN-SHELL`）与 build 受保护兜底、`install.py --only hook --force` 同步 `CHANGELOG.md`、触发摘要 L1/L2 标注 `actions` 需自查断言（用例总数仍 70）；此前包含 git 推送/远端变更/整仓还原全模式拦截与 build 下本地 commit、只读子命令放行断言；更早包含 `triggers.json` 摘要生成/截断/缺失与每次用户消息注入、PowerShell `-Command` 内层只读语义与会话首轮 brief 摘要注入、只读 `date`/`get-date` 与 plan/build 上下文复述对齐提醒；其余包括治理脚本只读动作/状态写、ai_doc 写目标与自由文本分离/`--out` 越界与动态目标拒绝、只读动词写出口与常量传播/动态目标 fail-closed、plan 控制流提示与赋值/只读管道放行、Schedule 只读 action、受保护路径解析、proc_guard 状态机（stale/待确认/坏记录/选择性清理/只读契约）、install.py 写面声明（hook 受保护、docs/knowledge/dry-run 放行、重复选项与缩写）、`-m` 模块调用与脚本身份（规范模块生效、影子模块与仓库外同名脚本 fail-closed）；原有覆盖包括末词闸门与 `/do`、成对中文引号、Windows 路径写法、Shell 复合只读命令与 PowerShell 输出命令、非文件写工具 plan 放行与 Agent/DeferExecuteTool 拒绝、中文句读分隔与英文问句防空转、尾标点与大写、否定与代码块、plan 下写文件/构建命令/git 写/安装下载、plan 下未知工具、plan 下受保护路径、plan 下只读命令放行、plan 下只读看源码、plan 下诊断脚本、plan 下 shell 写操作、管道/命令替换绕过、单 `&` 与引号内管道、git 只读子命令收紧、PowerShell 只读 cmdlet、删除单文件/目录/通配/递归、三种删除写法、授权下载与跨会话失效、未绑定会话回落 plan、build 下治理文件只读、状态缺失、长任务不因时间过期、换会话不继承授权、下载授权不被新消息撤销、只读工具精确白名单、空事件拒绝、内部异常 fail-closed、进程残留判定、审计字段、放行审计心跳、`.github` 不被误伤、宿主 stdin JSON 取原话、Trae 标准工具名映射、ai_doc 只读标记、跨会话授权互不覆盖、无会话消息不落盘与人工通配、会话槽有界清理、本机回环 HTTP 豁免、proc_guard 只读检查、audit 会话指纹与命令摘要、受保护路径按目标判定（`.git` 只读放行/真实写入仍拒/行内代码兜底/只读重定向放行）、任意执行 plan 设计拒绝、删除按分段与显式目标判定（复合命令不误伤/多文件点名允许/通配递归仍拒）、cd 目录跟踪、find -delete/-exec 拒绝、行内字符串拼接兜底、diff/cmp 等只读动词与引号内重定向/空设备/heredoc/赋值边界、audit 命令摘要脱敏。
+71 组全过才允许装进宿主。覆盖：在既有 70 组基础上新增会话挂起账本（plan 可 add/list、resolve/drop 仅 build、编号/长度/未知子命令边界、上下文原则词/挂起摘要/问答确认≠授权注入）与触发摘要 L2 带短 scope 关键词断言（用例总数 71）；此前包含非 shell 工具 `script` 字段不按命令解析与 BrowserEvaluate 只读放行、plan 只读控制流归因（`R-PLAN-SHELL`）与 build 受保护兜底、`install.py --only hook --force` 同步 `CHANGELOG.md`、触发摘要 L1/L2 标注 `actions` 需自查断言；更早包含 git 推送/远端变更/整仓还原全模式拦截与 build 下本地 commit、只读子命令放行断言、`triggers.json` 摘要生成/截断/缺失与每次用户消息注入、PowerShell `-Command` 内层只读语义与会话首轮 brief 摘要注入、只读 `date`/`get-date` 与 plan/build 上下文复述对齐提醒；其余包括治理脚本只读动作/状态写、ai_doc 写目标与自由文本分离/`--out` 越界与动态目标拒绝、只读动词写出口与常量传播/动态目标 fail-closed、plan 控制流提示与赋值/只读管道放行、Schedule 只读 action、受保护路径解析、proc_guard 状态机（stale/待确认/坏记录/选择性清理/只读契约）、install.py 写面声明（hook 受保护、docs/knowledge/dry-run 放行、重复选项与缩写）、`-m` 模块调用与脚本身份（规范模块生效、影子模块与仓库外同名脚本 fail-closed）；原有覆盖包括末词闸门与 `/do`、成对中文引号、Windows 路径写法、Shell 复合只读命令与 PowerShell 输出命令、非文件写工具 plan 放行与 Agent/DeferExecuteTool 拒绝、中文句读分隔与英文问句防空转、尾标点与大写、否定与代码块、plan 下写文件/构建命令/git 写/安装下载、plan 下未知工具、plan 下受保护路径、plan 下只读命令放行、plan 下只读看源码、plan 下诊断脚本、plan 下 shell 写操作、管道/命令替换绕过、单 `&` 与引号内管道、git 只读子命令收紧、PowerShell 只读 cmdlet、删除单文件/目录/通配/递归、三种删除写法、授权下载与跨会话失效、未绑定会话回落 plan、build 下治理文件只读、状态缺失、长任务不因时间过期、换会话不继承授权、下载授权不被新消息撤销、只读工具精确白名单、空事件拒绝、内部异常 fail-closed、进程残留判定、审计字段、放行审计心跳、`.github` 不被误伤、宿主 stdin JSON 取原话、Trae 标准工具名映射、ai_doc 只读标记、跨会话授权互不覆盖、无会话消息不落盘与人工通配、会话槽有界清理、本机回环 HTTP 豁免、proc_guard 只读检查、audit 会话指纹与命令摘要、受保护路径按目标判定（`.git` 只读放行/真实写入仍拒/行内代码兜底/只读重定向放行）、任意执行 plan 设计拒绝、删除按分段与显式目标判定（复合命令不误伤/多文件点名允许/通配递归仍拒）、cd 目录跟踪、find -delete/-exec 拒绝、行内字符串拼接兜底、diff/cmp 等只读动词与引号内重定向/空设备/heredoc/赋值边界、audit 命令摘要脱敏。

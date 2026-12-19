@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,55 @@ def run(cmd, cwd, stdin=None, env=None):
     return subprocess.run(cmd, cwd=str(cwd), input=stdin, text=True,
                           encoding="utf-8", errors="replace",
                           capture_output=True, env=child_env)
+
+
+def _top_changelog_date(path: Path) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return ""
+    m = re.search(r"(?m)^##\s+(\d{4}-\d{2}-\d{2})", text)
+    return m.group(1) if m else ""
+
+
+def _protected_dirty(target: Path) -> list:
+    """只读检查受保护路径是否有未提交改动；非 git/无 git/异常一律跳过。"""
+    if not (target / ".git").exists():
+        return []
+    git = shutil.which("git")
+    if not git:
+        return []
+    guards = [".git", "agent/hook", "agent/state"]
+    cfg_path = target / ".git" / "agent-kit" / "config.json"
+    if cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(cfg, dict) and isinstance(cfg.get("protected_paths"), list):
+                guards = [str(x) for x in cfg["protected_paths"] if str(x).strip()]
+        except Exception:
+            pass
+    paths = []
+    for g in guards:
+        s = str(g).replace("\\", "/").strip()
+        if not s or s.startswith("/") or re.match(r"^[A-Za-z]:", s):
+            continue
+        if s == ".git" or s.startswith(".git/") or ".." in Path(s).parts:
+            continue
+        if s not in paths:
+            paths.append(s)
+    if not paths:
+        return []
+    try:
+        proc = subprocess.run(
+            [git, "-C", str(target), "status", "--porcelain",
+             "--untracked-files=normal", "--"] + paths,
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=8)
+    except Exception:
+        return []
+    if proc.returncode != 0:
+        return []
+    return [ln for ln in proc.stdout.splitlines() if ln.strip()]
 
 
 def main() -> int:
@@ -106,8 +156,14 @@ def main() -> int:
               "" if has_sediment else
               "建议补充：收尾三问与四行回执（docs/knowledge/todo/审查，无则写无，plan 写待写入，见 references/03）")
         has_restate = ("复述" in text and "确认" in text)
-        check("AGENTS.md 含需求复述对齐规则（建议）", True,
-              "" if has_restate else "建议补充：接到需求先复述理解与边界，确认后再动手（见 references/01）")
+        has_root = ("根因" in text and "重构" in text and "可预见" in text)
+        missing_advice = []
+        if not has_restate:
+            missing_advice.append("接到需求先复述理解与边界，确认后再动手（见 references/01）")
+        if not has_root:
+            missing_advice.append("问题处理先查根因，能从结构或机制解决就整体重构并覆盖可预见情形（见 references/01）")
+        check("AGENTS.md 含复述对齐与根因重构原则（建议）", True,
+              ("建议补充：" + "；".join(missing_advice)) if missing_advice else "")
 
     # 3b 知识库骨架与库结构（_ 开头目录不计入正式库）
     kdir = target / "agent" / "knowledge"
@@ -218,6 +274,25 @@ def main() -> int:
     width = max(len(n) for n, _, _ in rows)
     for name, ok, detail in rows:
         print("%s  %-*s  %s" % ("PASS" if ok else "FAIL", width, name, detail))
+
+    warnings = []
+    product_changelog = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
+    target_changelog = target / "agent" / "CHANGELOG.md"
+    prod_date = _top_changelog_date(product_changelog)
+    tgt_date = _top_changelog_date(target_changelog)
+    if prod_date and (not tgt_date or tgt_date < prod_date):
+        warnings.append(
+            "目标 agent/CHANGELOG.md 顶部为 %s，落后于产物 %s；可用产物 scripts/install.py --only hook|docs --force 同步"
+            % (tgt_date or "缺失", prod_date))
+    dirty = _protected_dirty(target)
+    if dirty:
+        preview = "、".join(ln.strip() for ln in dirty[:5])
+        more = " 等 %d 处" % len(dirty) if len(dirty) > 5 else ""
+        warnings.append("受保护路径有未提交改动：%s%s（规则层/治理文件变更请在人工终端核对并提交，仅提示）" % (preview, more))
+    if warnings:
+        print("\n提示（不影响判定）：")
+        for w in warnings:
+            print("  - " + w)
 
     failed = [r for r in rows if not r[1]]
     print("\n%d/%d 通过" % (len(rows) - len(failed), len(rows)))

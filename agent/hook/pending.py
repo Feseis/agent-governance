@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""会话挂起账本：记录未落盘的遗留项、延后取舍、占位入口、已知限制、框架缺陷与被阻塞验证。
+
+用法：
+  python agent/hook/pending.py add --kind todo --text "..." [--target ...]
+  python agent/hook/pending.py list [--json] [--all]
+  python agent/hook/pending.py resolve P-001 --ref T-005
+  python agent/hook/pending.py drop P-001 --reason "..."
+
+存储：状态目录下的 pending.jsonl（默认 <repo>/.git/agent-kit/，非 git 回落 agent/state/）。
+只追加事件，不改仓库、文档库或业务文件；plan 下只允许 add/list，resolve/drop 由 gate 限制在 build。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+
+import _common as C
+
+PENDING_NAME = "pending.jsonl"
+KINDS = ("todo", "deferred", "placeholder", "limit", "defect", "blocked-check")
+MAX_OPEN = 100
+MAX_TEXT = 240
+MAX_TARGET = 120
+ID_RE = re.compile(r"^P-\d{3,}$")
+
+
+def _clean(value, max_len: int, label: str, required: bool = True) -> str:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    if required and not text:
+        raise ValueError("%s 不能为空" % label)
+    if len(text) > max_len:
+        raise ValueError("%s 过长（上限 %d 字）" % (label, max_len))
+    return text
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _load_events():
+    path = C.state_dir(create=False) / PENDING_NAME
+    if not path.is_file():
+        return path, []
+    events = []
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except Exception:
+        return path, []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except Exception:
+            continue
+        if isinstance(rec, dict) and rec.get("ev") in ("add", "resolve", "drop"):
+            events.append(rec)
+    return path, events
+
+
+def _fold(events: list):
+    items, order = {}, []
+    for ev in events:
+        if ev.get("ev") == "add":
+            pid = str(ev.get("id") or "")
+            if not pid or pid in items:
+                continue
+            items[pid] = {
+                "id": pid,
+                "kind": str(ev.get("kind") or ""),
+                "text": str(ev.get("text") or ""),
+                "target": str(ev.get("target") or ""),
+                "ts": str(ev.get("ts") or ""),
+                "status": "open",
+                "ref": "",
+                "reason": "",
+            }
+            order.append(pid)
+        elif ev.get("ev") in ("resolve", "drop"):
+            pid = str(ev.get("id") or "")
+            item = items.get(pid)
+            if not item or item["status"] != "open":
+                continue
+            item["status"] = "resolved" if ev.get("ev") == "resolve" else "dropped"
+            item["ref"] = str(ev.get("ref") or "")
+            item["reason"] = str(ev.get("reason") or "")
+    return items, order
+
+
+def list_items(include_closed: bool = False) -> list:
+    _path, events = _load_events()
+    items, order = _fold(events)
+    out = []
+    for pid in order:
+        item = items[pid]
+        if include_closed or item["status"] == "open":
+            out.append(dict(item))
+    return out
+
+
+def open_items() -> list:
+    return list_items(False)
+
+
+def _append(rec: dict) -> None:
+    path = C.state_dir(create=True) / PENDING_NAME
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def _next_id(events: list) -> str:
+    max_n = 0
+    for ev in events:
+        if ev.get("ev") == "add":
+            m = re.match(r"^P-(\d+)$", str(ev.get("id") or ""))
+            if m:
+                max_n = max(max_n, int(m.group(1)))
+    return "P-%03d" % (max_n + 1)
+
+
+def add_item(kind: str, text: str, target: str = "") -> dict:
+    kind = str(kind or "").strip()
+    if kind not in KINDS:
+        raise ValueError("kind 必须是 %s 之一" % "/".join(KINDS))
+    text = _clean(text, MAX_TEXT, "text")
+    target = _clean(target, MAX_TARGET, "target", required=False)
+    _path, events = _load_events()
+    if len(open_items()) >= MAX_OPEN:
+        raise ValueError("挂起项已达上限 %d，请先在 build 轮 drain" % MAX_OPEN)
+    rec = {
+        "ev": "add",
+        "id": _next_id(events),
+        "kind": kind,
+        "text": text,
+        "target": target,
+        "ts": _now(),
+    }
+    _append(rec)
+    return {k: rec[k] for k in ("id", "kind", "text", "target", "ts")}
+
+
+def _close(pid: str, ev: str, ref: str = "", reason: str = "") -> dict:
+    pid = str(pid or "").strip()
+    _path, events = _load_events()
+    items, _order = _fold(events)
+    item = items.get(pid)
+    if not item or item["status"] != "open":
+        raise ValueError("未找到打开状态的挂起项：%s" % pid)
+    rec = {"ev": ev, "id": pid, "ts": _now()}
+    if ev == "resolve":
+        rec["ref"] = _clean(ref, 80, "ref", required=False)
+    else:
+        rec["reason"] = _clean(reason, MAX_TEXT, "reason")
+    _append(rec)
+    item = dict(item)
+    item["status"] = "resolved" if ev == "resolve" else "dropped"
+    item["ref"] = rec.get("ref", "")
+    item["reason"] = rec.get("reason", "")
+    return item
+
+
+def resolve_item(pid: str, ref: str = "") -> dict:
+    return _close(pid, "resolve", ref=ref)
+
+
+def drop_item(pid: str, reason: str) -> dict:
+    return _close(pid, "drop", reason=reason)
+
+
+def summary(limit: int = 3, max_chars: int = 220) -> str:
+    """给 mode.py 注入用的紧凑摘要；有预算截断展示条数但报出总数。"""
+    items = open_items()
+    if not items:
+        return ""
+    parts = []
+    used = 0
+    for item in items[:limit]:
+        label = "%s[%s] %s" % (item["id"], item["kind"], item["text"])
+        if item.get("target"):
+            label += "→" + item["target"]
+        if used + len(label) + 1 > max_chars:
+            if not parts:
+                label = label[:max(20, max_chars - 10)] + "…"
+            else:
+                break
+        parts.append(label)
+        used += len(label) + 1
+    body = "；".join(parts)
+    if len(parts) < len(items):
+        body += "；等共 %d 项" % len(items)
+    return "挂起账本 %d 项：%s（完整：py -3 agent/hook/pending.py list）" % (
+        len(items), body)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="session open-items ledger",
+                                allow_abbrev=False)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    a = sub.add_parser("add", allow_abbrev=False)
+    a.add_argument("--kind", required=True, choices=KINDS)
+    a.add_argument("--text", required=True)
+    a.add_argument("--target", default="")
+
+    l = sub.add_parser("list", allow_abbrev=False)
+    l.add_argument("--json", action="store_true")
+    l.add_argument("--all", action="store_true")
+
+    r = sub.add_parser("resolve", allow_abbrev=False)
+    r.add_argument("id")
+    r.add_argument("--ref", default="")
+
+    d = sub.add_parser("drop", allow_abbrev=False)
+    d.add_argument("id")
+    d.add_argument("--reason", required=True)
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.cmd == "add":
+            item = add_item(args.kind, args.text, args.target)
+            print("%s 已登记（%s）" % (item["id"], item["kind"]))
+            return 0
+        if args.cmd == "list":
+            items = list_items(include_closed=bool(args.all))
+            if args.json:
+                print(json.dumps(items, ensure_ascii=False, indent=2))
+                return 0
+            if not items:
+                print("挂起账本为空")
+                return 0
+            for item in items:
+                extra = []
+                if item.get("target"):
+                    extra.append("目标：" + item["target"])
+                if item.get("status") != "open":
+                    extra.append("状态：" + item["status"])
+                    if item.get("ref"):
+                        extra.append("编号：" + item["ref"])
+                    if item.get("reason"):
+                        extra.append("原因：" + item["reason"])
+                tail = "（%s）" % "；".join(extra) if extra else ""
+                print("%s [%s] %s%s" % (item["id"], item["kind"], item["text"], tail))
+            return 0
+        if args.cmd == "resolve":
+            item = resolve_item(args.id, args.ref)
+            print("%s 已关闭（ref=%s）" % (item["id"], item.get("ref") or "-"))
+            return 0
+        item = drop_item(args.id, args.reason)
+        print("%s 已放弃（%s）" % (item["id"], item.get("reason") or "-"))
+        return 0
+    except ValueError as exc:
+        print("[pending] %s" % exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

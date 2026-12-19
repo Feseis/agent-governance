@@ -6,12 +6,30 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 70/70）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 71/71）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
 
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
+
+---
+
+## 2026-12-20（fall #2 结构重构：挂起账本、模式契约、根因/重构原则全项目固化）
+
+改了什么：
+- 新增 `agent/hook/pending.py`（规则层补丁，由人工终端应用）：会话级挂起账本（状态目录 `pending.jsonl`，不碰仓库/docs 文件）。类型 `todo`/`deferred`/`placeholder`/`limit`/`defect`/`blocked-check`；plan/build 可用 `add`/`list`，`resolve`/`drop --reason` 仅 build；自动分配 `P-xxx`，单条长度与未关闭总数有上限；`script_effects.py` 为其声明受限能力（add/list 为 plan 可用的只读语义、resolve/drop 为仅 build 写语义，其他子命令 fail-closed）。
+- `agent/hook/mode.py` + `selftest.py`（规则层补丁）：每次 `UserPromptSubmit` 注入根因/重构/可预见原则、plan 操作契约（问答确认≠授权、自定义检查/测试/构建留授权轮、被拒记 `blocked-check`）、挂起项用法与未关闭摘要；build 提醒开工/交付前 drain；触发摘要 L2 依次降级为「全部库 id + 每库短 scope 关键词（或动作标签）」→ 单关键词 → 仅全部库 id + 清单路径，任何库 id 不丢；selftest 新增挂起账本/上下文契约/L2 带关键词用例（70→71）。
+- 根因/重构/预判原则固化为所有接入项目的默认工作方式：`mode.py` 每轮注入（主载体）+ `AGENTS.md.template`/`example-AGENTS.md`/根 `AGENTS.md`/`skill/references/01`/`skill/SKILL.md`/`docs/使用说明书.md` 同步；`verify.py` 的 AGENTS 建议项检查该原则；`tools/check_consistency.py` 加关键词组防止漂移。
+- 收尾协议：todo 口径扩为「遗留项/后续动作」（占位/未实现入口、延后取舍、已知限制/缺陷、框架缺陷、用户说以后做、被 plan 拒的检查），发现即记，不得只写进决策后果/知识库/回复；plan 用挂起账本登记，build 开头/交付前 drain 为 T-xxx/D-/知识库或带理由 drop；回执 todo 行支持 `P-xxx`；正文出现未来/占位/后续/限制而 todo 写“无”须括注理由；references/03 补 todo 反例与挂起账本章节。
+- 验证与问答：模板/references 明确三类验证（plan 只读检查 / 授权轮或 CI 的自定义脚本与测试构建 / 人工终端），plan 拒自定义脚本记 `blocked-check`；问答工具选项确认≠授权，仅在文档与每轮注入提醒，不自动升 build；派发子 agent 模板句补命中库、入口与审查项。
+- 升级/漂移：`verify.py` 在 20/20 判定后追加不影响判定的提示（目标 `agent/CHANGELOG.md` 顶部落后于产物、目标为 git 仓库且受保护路径有未提交改动）；`install.py --only` 下一步补 `git status`/提交提醒；`doctor` 保持运行接线，不在注入中跑 git。
+- `agent/docs` 新增 D-015（集群根因裁决与重构决策），M-001 复盘原则补预判式，T-008 进展补 fall #2 宿主/触发观察；`README.md`/references/02/04、知识库 README/模板、计数同步（selftest 71、selftest_docs 15、verify 20）。
+
+升级既有项目：
+1. 规则层从产物目录人工终端同步：`py -3 scripts/install.py --target <repo> --only hook --force --host none`（同步 `agent/hook`，含新增 `pending.py` 与 `agent/CHANGELOG.md`），同步后 `selftest` 应为 71/71；旧规则层会被 `verify.py` 基线检查拦住；
+2. 更新项目 `AGENTS.md`（根因/重构原则、问答确认≠授权、验证分型、收尾 todo/挂起账本、子 agent 入口）；按需更新各库 `00-使用说明.md`（`blocked-check`、`triggers.json` scope 双向一致）；
+3. 验证：`python agent/hook/selftest.py` 71/71、`python agent/hook/doctor.py` 通过、在目标仓库运行 `py -3 "<产物目录>/scripts/verify.py" --target .` 20/20（附带升级漂移提示不影响判定）；源仓库 `py -3 tools/ci.py` 全过并重新打包。
 
 ---
 

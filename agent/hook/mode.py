@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import _common as C
+import pending as pending_store
 
 TRAILING = "\u3000\t\r\n"
 NEGATIONS = {
@@ -157,12 +158,42 @@ TRIGGER_PREFIX = "知识库触发提示（triggers.json）："
 TRIGGER_ACTIONS_NOTE = "；actions 需自查，不自动判定"
 TRIGGER_TAIL = "；确无匹配写明依据，不得静默跳过（仅提示，非强制拦截）"
 
+CONTRACT_PRINCIPLE = "问题处理：先查根因；能从结构或机制上解决就整体重构，并覆盖可预见情形，不做逐条补救式修改。"
+CONTRACT_PLAN = "问答确认≠授权；项目测试/构建/自定义检查留授权轮，被拒记 blocked-check 挂起项。"
+PENDING_HINT = ("挂起项登记：py -3 agent/hook/pending.py add --kind "
+                "todo|deferred|placeholder|limit|defect|blocked-check --text \"…\""
+                "（list 查看；build 落盘后 resolve --ref <编号>）。")
+
+
+def _short_scope(scope: str) -> str:
+    """把 scope glob 压缩成用于 L2 保底的短关键词。"""
+    s = str(scope or "").replace("\\", "/").strip().strip("/")
+    changed = True
+    while changed:
+        changed = False
+        for pre in ("**/", "*/"):
+            if s.startswith(pre):
+                s = s[len(pre):]
+                changed = True
+    changed = True
+    while changed:
+        changed = False
+        for suf in ("/**", "/*"):
+            if s.endswith(suf):
+                s = s[:-len(suf)]
+                changed = True
+    if not s or s in ("*", "**"):
+        return ""
+    if "/" in s:
+        s = s.rsplit("/", 1)[-1]
+    return s
+
 
 def _trigger_summary(root=None) -> str:
     """从 agent/knowledge/triggers.json 生成触发摘要（每次用户消息注入用）；缺失或异常返回空串。
 
-    无损降级：按 id 排序；完整格式 >300 字则改紧凑格式，仍超则输出全部库 id + 清单路径；
-    任何库 id 都不丢失，不再整串截断。note 仅人读，不注入。
+    无损降级：按 id 排序；完整格式 >300 字则改紧凑格式；仍超则尽量输出全部库 id + 每库短 scope 关键词；
+    再放不下则去关键词，只保留全部库 id + 清单路径。任何库 id 都不丢失，不整串截断。note 仅人读，不注入。
     """
     try:
         base = Path(root) if root else C.repo_root()
@@ -228,19 +259,54 @@ def _trigger_summary(root=None) -> str:
     if len(compact) <= 300:
         return compact
 
-    # L2 保底：全部库 id + 清单路径（id 列表本身超预算也全量输出，不丢库）
+    # L2 保底：全部库 id + 每库短 scope 关键词（优先全部关键词，其次每库最短一个，最后只留 id）
+    base_tail = ("；详见 agent/knowledge/triggers.json，命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" +
+                 TRIGGER_ACTIONS_NOTE + TRIGGER_TAIL)
+
+    def _tagged(one_only: bool) -> str:
+        pieces = []
+        for lib_id, scopes, actions, _entry in entries:
+            tags = []
+            for s in scopes:
+                kw = _short_scope(s)
+                if kw and kw not in tags:
+                    tags.append(kw)
+            if not tags and actions:
+                tags = ["动作:" + "/".join(actions)]
+            if one_only and len(tags) > 1:
+                tags = [min(tags, key=lambda x: (len(x), x))]
+            pieces.append("%s[%s]" % (lib_id, ",".join(tags)) if tags else lib_id)
+        return TRIGGER_PREFIX + "全部库：" + "、".join(pieces) + base_tail
+
+    for one_only in (False, True):
+        cand = _tagged(one_only)
+        if len(cand) <= 300:
+            return cand
+
     ids = "、".join(lib_id for lib_id, _, _, _ in entries)
-    return (TRIGGER_PREFIX + "全部库：" + ids +
-            "；详见 agent/knowledge/triggers.json，命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" +
-            TRIGGER_ACTIONS_NOTE + TRIGGER_TAIL)
+    return TRIGGER_PREFIX + "全部库：" + ids + base_tail
+
+
+def _pending_summary() -> str:
+    try:
+        return pending_store.summary()
+    except Exception:
+        return ""
 
 
 def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "") -> None:
     if via_stdin:                        # 作为附加上下文告诉模型当前阶段
-        ctx = "agent-kit 判定：%s（%s）" % (
-            mode,
-            "可写；先复述需求理解与边界，确认后再动手" if mode == "build"
-            else "只读，改动需消息末词为 do 或 /do；先复述需求理解与边界，确认后再动手")
+        if mode == "build":
+            state_line = "可写；先复述需求理解与边界，确认后再动手；开工/交付前先 drain 挂起账本"
+        else:
+            state_line = "只读，改动需消息末词为 do 或 /do；先复述需求理解与边界，确认后再动手"
+        ctx = "agent-kit 判定：%s（%s）\n%s" % (mode, state_line, CONTRACT_PRINCIPLE)
+        if mode == "plan":
+            ctx += "\n" + CONTRACT_PLAN
+        ctx += "\n" + PENDING_HINT
+        pending_text = _pending_summary()
+        if pending_text:
+            ctx += "\n" + pending_text
         if brief:
             ctx += "\n" + brief
         if triggers:

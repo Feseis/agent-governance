@@ -64,6 +64,24 @@ VERIFY_RISK_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
     "docs/使用说明书.md", "skill/references/01-模型与边界.md",
 )
+PRINCIPLE_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/references/01-模型与边界.md", "skill/SKILL.md",
+)
+PENDING_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
+)
+TODO_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
+)
+BLOCKED_CHECK_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/references/01-模型与边界.md",
+    "skill/references/03-文档资产.md", "skill/SKILL.md",
+    "agent/knowledge/README.md", "agent/knowledge/_template/00-使用说明.md",
+)
 
 
 def count_cases(path: Path) -> int:
@@ -158,6 +176,37 @@ def check(root: Path) -> list:
             continue
         if "风险分层" not in text:
             errors.append("%s 缺少验证力度风险分层口径（需含「风险分层」）" % rel)
+
+    for rel in PRINCIPLE_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("根因", "重构", "可预见"):
+            if word not in text:
+                errors.append("%s 缺少根因/重构/预判原则（需含「%s」）" % (rel, word))
+
+    for rel in PENDING_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("挂起账本", "pending.py"):
+            if word not in text:
+                errors.append("%s 缺少挂起账本口径（需含「%s」）" % (rel, word))
+
+    for rel in TODO_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("遗留项", "发现即记"):
+            if word not in text:
+                errors.append("%s 缺少收尾遗留项口径（需含「%s」）" % (rel, word))
+
+    for rel in BLOCKED_CHECK_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "blocked-check" not in text:
+            errors.append("%s 缺少 blocked-check 验证口径" % rel)
 
     for rel in COUNT_HOOK_FILES:
         text = require_file(root / rel)

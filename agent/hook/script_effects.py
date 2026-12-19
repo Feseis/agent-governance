@@ -44,6 +44,7 @@ AI_DOC_WRITE_FIXED = {
 # 仓库内规范路径 → 效果处理器
 CANONICAL = {
     "agent/hook/mode.py": "_mode_spec",
+    "agent/hook/pending.py": "_pending_spec",
     "agent/hook/proc_guard.py": "_proc_guard_spec",
     "agent/hook/doctor.py": "_plain_read",
     "agent/hook/selftest.py": "_plain_read",
@@ -61,6 +62,7 @@ PRODUCT_RELS = ("scripts/verify.py", "scripts/check_knowledge.py", "scripts/inst
 # python -m 模块名 → 规范路径（显式清单，不做通配）
 MODULES = {
     "agent.hook.mode": "agent/hook/mode.py",
+    "agent.hook.pending": "agent/hook/pending.py",
     "agent.hook.proc_guard": "agent/hook/proc_guard.py",
     "agent.hook.doctor": "agent/hook/doctor.py",
     "agent.hook.selftest": "agent/hook/selftest.py",
@@ -325,6 +327,20 @@ def _proc_guard_spec(args: list, env: dict) -> dict:
     return {"cap": "exec", "subcmd": sub}
 
 
+def _pending_spec(args: list, env: dict) -> dict:
+    """会话挂起账本：add/list 为 plan 可用的受限只读语义（只写状态目录账本）；resolve/drop 仅 build。"""
+    if _help_first(args):
+        return {"cap": "read"}
+    sub = first_positional(args, value_flags=("--kind", "--text", "--target", "--ref", "--reason"))
+    if not sub:
+        return {"cap": "exec"}
+    if sub in ("add", "list"):
+        return {"cap": "read", "subcmd": sub}
+    if sub in ("resolve", "drop"):
+        return {"cap": "write", "targets": [], "subcmd": sub}
+    return {"cap": "exec", "subcmd": sub}
+
+
 def _install_spec(args: list, env: dict) -> dict:
     vals, flags = parse_cli(
         args,
@@ -367,6 +383,7 @@ HANDLERS = {
     "_plain_read": _plain_read,
     "_ai_doc_spec": _ai_doc_spec,
     "_mode_spec": _mode_spec,
+    "_pending_spec": _pending_spec,
     "_proc_guard_spec": _proc_guard_spec,
     "_install_spec": _install_spec,
 }

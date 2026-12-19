@@ -44,8 +44,8 @@ __pycache__/
 
 - 安装时自动复制骨架：`README.md`（总约定）与 `_template/`（新库模板）；
 - 每个库有 `00-使用说明.md`、`00-索引.md` 与主题文件，先查索引摘 3–8 条，不通读全量；确无匹配要说明依据，不静默跳过；
-- 可选 `agent/knowledge/triggers.json` 结构化触发清单声明各库适用范围（路径/文件类型）、入口与动作标签；`mode.py` 每次用户消息注入触发摘要（仅提示不强制；目标 ≤300 字，超限无损降级为全部库 id + 清单路径，不静默丢库；`note` 仅人读不注入；各档摘要均标注 `actions` 需自查），`check_knowledge.py` 校验结构与一致性；
-- 与项目规范冲突时项目规范优先；条目改动须同步更新索引，库/入口或 scope 变化时双向同步触发清单与各库 `00-使用说明.md` 适用范围；
+- 可选 `agent/knowledge/triggers.json` 结构化触发清单声明各库适用范围（路径/文件类型）、入口与动作标签；`mode.py` 每次用户消息注入触发摘要（仅提示不强制；目标 ≤300 字，超限依次无损降级为紧凑格式、全部库 id + 每库短 scope 关键词、全部库 id + 清单路径，不静默丢库；`note` 仅人读不注入；各档摘要均标注 `actions` 需自查），`check_knowledge.py` 校验结构与一致性；
+- 与项目规范冲突时项目规范优先；条目改动须同步更新索引，库/入口或 scope 变化时双向同步触发清单与各库 `00-使用说明.md` 适用范围；主 agent 派发子 agent 时须传入命中库、入口与审查项；
 - 不在 `protected_paths`：plan 下只读，build 授权轮内 agent 可迭代更新。
 
 `scripts/verify.py`（在打包产物目录执行，`--target` 指向目标仓库）会检查知识库骨架存在、每库具备使用说明与索引、`AGENTS.md` 含「知识库」章节，以及存在时的 `triggers.json` 结构、库目录与入口。
@@ -61,7 +61,7 @@ __pycache__/
 | 检查 | 命令 | 期望 |
 |---|---|---|
 | 全量校验 | `py -3 tools/ci.py` | 退出码 0，自检/打包哈希/临时安装全过 |
-| hook 逻辑 | `python agent/hook/selftest.py` | 70/70 通过 |
+| hook 逻辑 | `python agent/hook/selftest.py` | 71/71 通过 |
 | hook 接线 | `python agent/hook/doctor.py` | 判定通过，审计有记录 |
 | 闸门生效 | 发一条不以 do 结尾的消息，要求改文件 | 被拒或只出方案，无文件变化 |
 | 闸门放行 | 同一条消息末尾加 do | 正常写入 |

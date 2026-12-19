@@ -240,12 +240,14 @@ def main() -> int:
         say("  1. 更新 hook 后跑 python agent/hook/selftest.py 与 doctor.py 确认")
         say("  2. 按 agent/CHANGELOG.md 当前条目完成 AGENTS.md 等手工同步"
             "（--force 时 CHANGELOG.md 已同步）")
+        say("  3. 检查 git status，把受保护路径同步改动与 CHANGELOG 纳入提交")
         return 0
 
     say("\n下一步：")
     say("  1. 在宿主里启用 Hook 并信任目录（设置 > Hooks）")
     say("  2. 填 AGENTS.md 的 {{占位符}}，只写命令与非常规约定")
     say("  3. 跑 python agent/hook/selftest.py 与 doctor.py")
+    say("  4. 检查 git status，把已安装的 agent/ 与 AGENTS.md 改动纳入提交")
 
     if args.dry_run or args.no_verify:
         return 0

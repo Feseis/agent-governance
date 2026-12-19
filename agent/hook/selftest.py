@@ -24,6 +24,7 @@ import fs_guard
 import gate
 import mode
 import net_guard
+import pending
 import proc_guard
 import script_effects as E
 
@@ -1547,6 +1548,25 @@ def _():
     if len(mid_text) > 300:
         raise AssertionError("L1 紧凑摘要应 ≤300：%d" % len(mid_text))
 
+    tag_libs = [
+        {"id": "lib-%s" % c, "scope": ["src/feat-%s/**" % c],
+         "entry": ["agent/knowledge/lib-%s/00-索引.md" % c]}
+        for c in "abcdefghij"
+    ]
+    (kd / "triggers.json").write_text(
+        json.dumps({"version": 1, "libraries": tag_libs}, ensure_ascii=False),
+        encoding="utf-8")
+    tag_text = mode._trigger_summary(fake)
+    for c in "abcdefghij":
+        if ("lib-%s" % c) not in tag_text:
+            raise AssertionError("L2 带关键词摘要丢库 lib-%s：%s" % (c, tag_text))
+    if "feat-a" not in tag_text:
+        raise AssertionError("L2 保底应保留短 scope 关键词：%s" % tag_text)
+    if "需自查" not in tag_text:
+        raise AssertionError("L2 带关键词摘要应标注 actions 需自查：%s" % tag_text)
+    if len(tag_text) > 300:
+        raise AssertionError("L2 带关键词摘要应 ≤300：%d" % len(tag_text))
+
     huge = [{"id": "very-long-library-name-%02d" % i,
              "scope": ["**/*.x%d" % i]} for i in range(30)]
     (kd / "triggers.json").write_text(
@@ -1676,6 +1696,78 @@ def _():
          "tool_input": {"command": "git checkout -- agent/hook/gate.py"}},
         mode="build")
     eq(code, C.DENY, "受保护路径经 git 还原仍拒（%s）" % rule)
+
+
+@case("71 会话挂起账本：plan 可登记/list，resolve/drop 仅 build，上下文含原则与挂起摘要")
+def _():
+    pfile = TMP / pending.PENDING_NAME
+    if pfile.exists():
+        pfile.unlink()
+
+    allow_plan = (
+        "py -3 agent/hook/pending.py add --kind todo --text 后续补齐排序规则",
+        "py -3 agent/hook/pending.py list",
+    )
+    for cmd in allow_plan:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    for cmd in ("py -3 agent/hook/pending.py resolve P-001 --ref T-001",
+                "py -3 agent/hook/pending.py drop P-001 --reason 已人工验证"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "plan 下 %s 应拒" % cmd)
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "build 下 %s 应放行：%s" % (cmd, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "py -3 agent/hook/pending.py nuke"}}, mode="plan")
+    eq(code, C.DENY, "未知子命令应拒")
+
+    a = pending.add_item("placeholder", "中控预留实体编辑器入口", target="map-editor")
+    b = pending.add_item("blocked-check", "asset_gate 未执行", target="agent-workflow")
+    if not a["id"].startswith("P-") or a["id"] == b["id"]:
+        raise AssertionError("挂起项编号异常：%r / %r" % (a, b))
+    eq(len(pending.open_items()), 2, "open 数量")
+    pending.resolve_item(a["id"], ref="T-999")
+    eq([i["id"] for i in pending.open_items()], [b["id"]], "resolve 后剩余")
+    pending.drop_item(b["id"], reason="已人工验证")
+    eq(pending.open_items(), [], "drop 后为空")
+    try:
+        pending.add_item("bad-kind", "x")
+        raise AssertionError("非法 kind 应被拒绝")
+    except ValueError:
+        pass
+    try:
+        pending.add_item("todo", "x" * (pending.MAX_TEXT + 1))
+        raise AssertionError("超长 text 应被拒绝")
+    except ValueError:
+        pass
+
+    pending.add_item("todo", "后续补齐排序规则", target="tile-art")
+    for m in ("plan", "build"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            mode._emit_context(m, True)
+        ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
+        for need in ("根因", "重构", "可预见"):
+            if need not in ctx:
+                raise AssertionError("%s 上下文缺少原则词 %s：%s" % (m, need, ctx))
+        if "pending.py add" not in ctx:
+            raise AssertionError("%s 上下文缺少挂起项登记提示：%s" % (m, ctx))
+        if "挂起账本 1 项" not in ctx:
+            raise AssertionError("%s 上下文缺少挂起摘要：%s" % (m, ctx))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        mode._emit_context("plan", True)
+    pctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
+    if "问答确认≠授权" not in pctx:
+        raise AssertionError("plan 上下文缺少问答确认≠授权提醒：%s" % pctx)
+    if "blocked-check" not in pctx:
+        raise AssertionError("plan 上下文缺少 blocked-check 提示：%s" % pctx)
+    if pfile.exists():
+        pfile.unlink()
 
 
 def main() -> int:
