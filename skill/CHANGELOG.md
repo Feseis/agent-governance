@@ -15,6 +15,22 @@
 
 ---
 
+## 2026-12-20（文档可视化入口：export/index.html 与 docs.json 开放契约）
+
+改了什么：
+- `agent/docs/ai_doc.py`：`export` 一次生成 Markdown 镜像、`00-索引.md`、`docs.json`（开放数据契约，`schema_version: 1`，只读、按编号排序、无易变时间戳，含 stats 与 docs 完整字段，不含 check_result telemetry）与 `index.html`（单文件自包含查看页，内嵌 JSON 转义 `< > &` 与行分隔符，`file://` 直接打开，无 docs.db 也可看）；新增 `check` 的 R13 扩展校验 `docs.json` 与 `index.html`；`new/edit/set/link/import-md` 在 `export` 目录已存在时默认自动刷新阅读层（`--no-dump` 仍跳过），未启用 export 的项目不自动创建目录。
+- `agent/docs/view_template.html`：默认查看页模板（概览、待办/决策/规范/全部、状态筛选、关键词搜索、详情、锚点、verify、引用与被引用、替代链、修订记录，含深浅色适配），零外部依赖、零构建；下游可自行改模板样式（需保留数据占位符 `__AGENT_DOCS_DATA_JSON__`）或基于 `docs.json` 自建页面，`export/index.html` 不手改。
+- `tools/package.py`：docs 资产过滤加入 `view_template.html`，随打包与 `install.py` 进入目标仓库。
+- `agent/docs/selftest_docs.py`：13 → 15 组，新增 `docs.json`/`index.html` 生成、内嵌转义、R13 漂移与写入自动同步用例；`AGENTS.md`、`docs/使用说明书.md`、`skill/references/03`/`04`、`README.md`、`skill/SKILL.md` 同步命令、契约说明与计数。
+- `agent/docs` 新增 D-014（可视化自助入口与开放数据契约）；首版不设独立关系图页面，引用/被引用与替代链在详情页内以列表呈现。
+
+升级既有项目：
+1. 文档层从产物目录人工终端同步：`py -3 scripts/install.py --target <repo> --only docs --force --host none`（同步 `agent/docs/{ai_doc.py,selftest_docs.py,schema.sql,view_template.html}`）；
+2. 在目标仓库运行一次 `python agent/docs/ai_doc.py export` 生成 `docs.json` 与 `index.html` 并刷新 md 镜像；之后直接双击 `agent/docs/export/index.html` 即可自助查看（无 docs.db 的克隆也可看）；下游可读 `export/docs.json` 自建页面，或改 `agent/docs/view_template.html` 定制默认页；
+3. 验证：`python agent/docs/selftest_docs.py` 应为 15/15、`python agent/docs/ai_doc.py check` 0 项不通过、`py -3 "<产物目录>/scripts/verify.py" --target .` 20/20、源仓库 `py -3 tools/ci.py`。
+
+---
+
 ## 2026-12-20（fall 反馈：BrowserEvaluate 误判、控制流归因、升级同步与验证分层）
 
 改了什么：

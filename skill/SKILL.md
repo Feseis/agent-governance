@@ -110,7 +110,7 @@ python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
 - `使用说明书.md`：完整使用说明、快速开始、日常操作、维护与边界
 - `references/01-模型与边界.md`：三层结构、四条不变量、什么不该进 hook
 - `references/02-宿主接入.md`：Trae 配置详解，其他宿主照此改写
-- `references/03-文档资产.md`：编号、锚点、校验、dump 与 export；知识库 `agent/knowledge` 约定；任务收尾与知识沉淀边界
+- `references/03-文档资产.md`：编号、锚点、校验、dump 与 export；查看页 `export/index.html` 与开放数据契约 `export/docs.json`；知识库 `agent/knowledge` 约定；任务收尾与知识沉淀边界
 - `scripts/check_knowledge.py`：契约优先（索引头可声明 `条目映射`/`条目编号`）+ 推断兜底；校验索引引用的文件、章节号、条目编号与范围（逐号）、项目符号数字引用、条目头 `验证依据` 路径；反向检查未被索引引用的文件/条目与 `验证日期` 超期（告警，`--strict` 转失败）
 - `references/04-排障与验收.md`：审计字段、常见误判与处置
 - `references/05-Trae权限兜底.md`：DeleteFile 审批兜底与 DeferExecuteTool 探测记录

@@ -36,7 +36,7 @@ __pycache__/
 
 状态默认写进 `<repo>/.git/agent-kit/`，本身就不在版本库里；上面的 `agent/state/` 只是非 git 目录下的回落位置。
 
-`agent/docs/docs.dump.sql` **要提交**——它是用于重建的文本层；`agent/docs/export/*.md` 也**要提交**，它是给人和其他工具直接读的镜像，评审看 md、重建看 dump。
+`agent/docs/docs.dump.sql` **要提交**——它是用于重建的文本层；`agent/docs/export/` 也**要提交**，它是给人和其他工具直接读的阅读层：Markdown 镜像、`00-索引.md`、`docs.json` 开放数据契约，以及可直接双击打开的自助查看页 `index.html`（单文件自包含，不需要 Python、服务器或网络；待办/筛选/搜索/详情与引用关系，可替换或基于 `docs.json` 自建页面）。评审看 md、重建看 dump、自助查看用 `index.html`。
 
 ## 知识库（可选）
 
@@ -68,6 +68,7 @@ __pycache__/
 | 提权封堵 | plan / build 下调 `mode.py set` 或写 `agent/hook` | 均被拒 |
 | 宿主覆盖 | 逐个对写/删工具在 plan 下做无害探针并查 `audit.jsonl` | 被拒且有审计；未覆盖工具已禁用或标注 |
 | 文档规则 | `python agent/docs/ai_doc.py check`（`--verify` 人工终端/CI） | 0 项不通过 |
+| 查看页 | 直接打开 `agent/docs/export/index.html` | 概览、待办、筛选、搜索与详情可用 |
 | 锚点有效 | 给一条 doc 设 `--anchor` 后跑 check | 路径不存在即不通过 |
 | 可重建 | 删掉 docs.db，`ai_doc.py load --in agent/docs/docs.dump.sql` | 数据完整回来 |
 | 可移植 | AGENTS.md 里搜不到项目源码路径 | 只保留治理命令路径 |
@@ -113,7 +114,7 @@ python tools/package.py --to ../agent-kit-skill
 agent-kit/
 ├── AGENTS.md.template       ≤100 行根文件模板（含知识库章节）
 ├── agent/hook/              规则层（8 个脚本，含 doctor 与 selftest）
-├── agent/docs/              资产层（schema.sql + ai_doc.py + dump/export 镜像）
+├── agent/docs/              资产层（schema.sql + ai_doc.py + view_template.html + dump/export 阅读层）
 ├── agent/knowledge/         知识库骨架（README + _template，随安装复制到目标仓库）
 └── prompts/                 在新会话里做验收用的提示词
 ```

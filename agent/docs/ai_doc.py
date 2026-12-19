@@ -13,6 +13,7 @@ DB 是工作真源，dump 是 git 可见层，backup 是灾备快照。
   python agent/docs/ai_doc.py --read-only check  # 只读：不建库、不写库、不执行 verify
   python agent/docs/ai_doc.py --read-only brief  # 会话启动视图：待办/近期更新/入口
   python agent/docs/ai_doc.py dump
+  python agent/docs/ai_doc.py export             # md 镜像 + docs.json + index.html 阅读层
 """
 from __future__ import annotations
 
@@ -86,6 +87,11 @@ CREATE TABLE IF NOT EXISTS check_result (
 TABLES = ["doc", "section", "link", "rev"]   # check_result 是运行telemetry，不进 dump
 RO_CMDS = {"search", "get", "list", "graph", "check", "brief"}   # --read-only 允许的子命令
 EXPORT_INDEX = "00-索引.md"
+VIEW_JSON = "docs.json"
+VIEW_HTML = "index.html"
+VIEW_SCHEMA_VERSION = 1
+DATA_PLACEHOLDER = "__AGENT_DOCS_DATA_JSON__"
+TEMPLATE = Path(__file__).resolve().parent / "view_template.html"
 COLUMNS = {
     "doc": ["id", "kind", "title", "status", "seq", "created", "updated", "supersedes",
             "deleted_at", "anchor", "verify"],
@@ -379,6 +385,102 @@ def load_doc(conn, doc_id: str):
 
 # ------------------------------------------------------------------ 子命令
 
+def build_view_data(conn) -> dict:
+    """开放数据契约（docs.json 与查看页共用）：只读、确定性、不含易变时间戳。"""
+    docs = rows(conn, "SELECT * FROM doc ORDER BY id")
+    sections = defaultdict(list)
+    for s in rows(conn, "SELECT * FROM section ORDER BY doc_id,seq"):
+        sections[s["doc_id"]].append({
+            "seq": s["seq"], "kind": s["kind"],
+            "heading": s["heading"], "body": s["body"],
+        })
+    outgoing, incoming = defaultdict(list), defaultdict(list)
+    for l in rows(conn, "SELECT * FROM link ORDER BY from_id,to_id,rel"):
+        outgoing[l["from_id"]].append({"id": l["to_id"], "rel": l["rel"]})
+        incoming[l["to_id"]].append({"id": l["from_id"], "rel": l["rel"]})
+    revs = defaultdict(list)
+    for r in rows(conn, "SELECT doc_id,rev,ts,op FROM rev ORDER BY doc_id,rev"):
+        revs[r["doc_id"]].append({"rev": r["rev"], "ts": r["ts"], "op": r["op"]})
+    by_id = {d["id"]: d for d in docs}
+    items, counts_kind, counts_status = [], defaultdict(int), defaultdict(int)
+    for d in docs:
+        counts_kind[d["kind"]] += 1
+        counts_status[d["status"]] += 1
+        chain, seen, cur = [], set(), d.get("supersedes")
+        while cur and cur not in seen and len(chain) < 50:
+            chain.append(cur)
+            seen.add(cur)
+            nxt = by_id.get(cur)
+            cur = nxt.get("supersedes") if nxt else None
+        items.append({
+            "id": d["id"], "kind": d["kind"], "title": d["title"],
+            "status": d["status"], "seq": d["seq"],
+            "created": d["created"], "updated": d["updated"],
+            "supersedes": d.get("supersedes"), "deleted_at": d.get("deleted_at"),
+            "anchor": d.get("anchor") or "", "verify": d.get("verify") or "",
+            "sections": sections.get(d["id"], []),
+            "outgoing": outgoing.get(d["id"], []),
+            "incoming": incoming.get(d["id"], []),
+            "supersedes_chain": chain,
+            "revs": revs.get(d["id"], []),
+        })
+    stats = {
+        "total": len(docs),
+        "todos": sum(1 for d in docs if d["kind"] == "todo" and d["status"] == "待办"),
+        "held": sum(1 for d in docs if d["kind"] == "todo" and d["status"] == "搁置"),
+        "by_kind": dict(sorted(counts_kind.items())),
+        "by_status": dict(sorted(counts_status.items())),
+    }
+    return {"schema_version": VIEW_SCHEMA_VERSION, "stats": stats,
+            "docs": items}
+
+
+def render_view_json(conn) -> str:
+    return json.dumps(build_view_data(conn), ensure_ascii=False, indent=2) + "\n"
+
+
+def embed_json(data) -> str:
+    """内嵌 JSON 到 <script>：转义 < > & 与行分隔符，避免正文提前闭合标签。"""
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return (text.replace("&", "\\u0026").replace("<", "\\u003c")
+            .replace(">", "\\u003e").replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029"))
+
+
+def render_view_html(conn) -> str:
+    if not TEMPLATE.is_file():
+        raise FileNotFoundError("缺少查看页模板：agent/docs/%s" % TEMPLATE.name)
+    template = TEMPLATE.read_text(encoding="utf-8")
+    if DATA_PLACEHOLDER not in template:
+        raise ValueError("查看页模板缺少数据占位符：%s" % DATA_PLACEHOLDER)
+    return template.replace(DATA_PLACEHOLDER, embed_json(build_view_data(conn)))
+
+
+def export_all(conn, out_dir: Path = None) -> tuple:
+    """写出阅读层：md 镜像、00-索引.md、docs.json、index.html。"""
+    out = Path(out_dir) if out_dir else (DOCS / "export")
+    out.mkdir(parents=True, exist_ok=True)
+    docs = rows(conn, "SELECT id FROM doc ORDER BY id")
+    for d in docs:
+        doc, sections, links = load_doc(conn, d["id"])
+        write_text_lf(out / ("%s.md" % d["id"]), render_md(doc, sections, links))
+    write_text_lf(out / EXPORT_INDEX, render_index(conn))
+    write_text_lf(out / VIEW_JSON, render_view_json(conn))
+    write_text_lf(out / VIEW_HTML, render_view_html(conn))
+    return out, len(docs)
+
+
+def auto_sync_export(conn) -> None:
+    """写入命令：export 目录已启用时顺带刷新阅读层，避免网页与镜像过期。"""
+    if not (DOCS / "export").is_dir():
+        return
+    try:
+        export_all(conn)
+    except (OSError, ValueError) as exc:
+        print("提示：export 自动同步失败：%s（可手动运行 ai_doc.py export）" % exc,
+              file=sys.stderr)
+
+
 def cmd_new(args) -> int:
     with closing(connect()) as conn:
         kind = args.kind
@@ -401,6 +503,7 @@ def cmd_new(args) -> int:
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
+            auto_sync_export(conn)
     print(doc_id)
     return 0
 
@@ -513,6 +616,7 @@ def cmd_edit(args) -> int:
             conn.commit()
             if not args.no_dump:
                 dump_db(conn)
+                auto_sync_export(conn)
             print("已更新 %s / %s" % (doc["id"], args.section))
             return 0
         if not (create or after or before):
@@ -557,6 +661,7 @@ def cmd_edit(args) -> int:
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
+            auto_sync_export(conn)
         print("已新建 %s / %s" % (doc["id"], args.section))
         return 0
 
@@ -602,6 +707,7 @@ def cmd_set(args) -> int:
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
+            auto_sync_export(conn)
     print(json.dumps({"ok": True, "id": doc["id"], "changes": changes}, ensure_ascii=False))
     return 0
 
@@ -619,6 +725,7 @@ def cmd_link(args) -> int:
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
+            auto_sync_export(conn)
     print("%s -%s-> %s" % (src, args.rel, dst))
     return 0
 
@@ -845,6 +952,21 @@ def cmd_check(args) -> int:
         for extra in sorted(export_dir.glob("*.md")):
             if extra.name not in expected_mirrors:
                 fail("R13", extra.stem, "export 存在孤立镜像：%s" % extra.name)
+        json_path = export_dir / VIEW_JSON
+        if not json_path.exists():
+            fail("R13", VIEW_JSON, "export 视图数据缺失：运行 ai_doc.py export")
+        elif json_path.read_text(encoding="utf-8", errors="replace") != render_view_json(conn):
+            fail("R13", VIEW_JSON, "export 视图数据与 DB 不一致：运行 ai_doc.py export")
+        html_path = export_dir / VIEW_HTML
+        try:
+            expected_html = render_view_html(conn)
+        except (OSError, ValueError) as exc:
+            fail("R13", VIEW_HTML, "无法生成查看页：%s" % exc)
+        else:
+            if not html_path.exists():
+                fail("R13", VIEW_HTML, "export 查看页缺失：运行 ai_doc.py export")
+            elif html_path.read_text(encoding="utf-8", errors="replace") != expected_html:
+                fail("R13", VIEW_HTML, "export 查看页与 DB 不一致：运行 ai_doc.py export")
 
     pending = [d for d in docs if (d.get("verify") or "").strip()]
     verify_wanted = bool(getattr(args, "verify", False)) and not read_only
@@ -929,20 +1051,12 @@ def cmd_backup(args) -> int:
 
 
 def cmd_export(args) -> int:
-    """把每条文档渲染成 .md 镜像并生成 00-索引.md：只读工具可直接读，不必起脚本。"""
-    try:
-        with closing(open_read_conn(args)) as conn:
-            out_dir = Path(args.out) if args.out else (DOCS / "export")
-            out_dir.mkdir(parents=True, exist_ok=True)
-            docs = rows(conn, "SELECT id FROM doc ORDER BY id")
-            for d in docs:
-                doc, sections, links = load_doc(conn, d["id"])
-                write_text_lf(out_dir / ("%s.md" % d["id"]),
-                              render_md(doc, sections, links))
-            write_text_lf(out_dir / EXPORT_INDEX, render_index(conn))
-    except FileNotFoundError:
+    """生成阅读层：md 镜像、00-索引.md、docs.json（开放契约）与 index.html（查看页）。"""
+    if not DB.exists():
         return _no_db()
-    print("%d 篇 → %s" % (len(docs), out_dir))
+    with closing(open_read_conn(args)) as conn:
+        out_dir, count = export_all(conn, args.out)
+    print("%d 篇 → %s（md / %s / %s）" % (count, out_dir, VIEW_JSON, VIEW_HTML))
     return 0
 
 
@@ -992,6 +1106,7 @@ def cmd_import_md(args) -> int:
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
+            auto_sync_export(conn)
     print("导入 %d 篇，跳过 %d 个无编号文件" % (imported, skipped))
     for c in conflicts:
         print("  编号重复，未导入：%s" % c)
@@ -1096,7 +1211,7 @@ def build_parser() -> argparse.ArgumentParser:
     b = add("backup", help="快照当前数据库")
     b.set_defaults(func=cmd_backup)
 
-    ex = add("export", help="导出 markdown 镜像与 00-索引.md")
+    ex = add("export", help="导出阅读层：markdown 镜像、00-索引.md、docs.json、index.html")
     ex.add_argument("--out", default=None)
     ex.set_defaults(func=cmd_export)
 

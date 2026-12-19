@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent/docs 文档中心</title>
+<style>
+:root {
+  --bg: #f2f4f7;
+  --panel: #ffffff;
+  --panel-2: #f8fafc;
+  --text: #17212f;
+  --muted: #667085;
+  --border: #e2e6ec;
+  --accent: #1d4ed8;
+  --accent-soft: #eaf1ff;
+  --accent-line: #b9cdfb;
+  --ok: #18794e;
+  --ok-bg: #e7f6ed;
+  --todo: #a3560a;
+  --todo-bg: #fdf1df;
+  --held: #5b6472;
+  --held-bg: #edf0f4;
+  --bad: #b42318;
+  --bad-bg: #fdecea;
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.65 "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code {
+  background: #eef1f5;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font: 12.5px/1.5 Consolas, "SFMono-Regular", Menlo, monospace;
+  word-break: break-all;
+}
+mark { background: #ffe9a8; color: inherit; border-radius: 2px; padding: 0 1px; }
+.muted { color: var(--muted); }
+
+.app {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  height: 100vh;
+}
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+.side-head { padding: 16px 16px 8px; }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #17212f;
+  color: #fff;
+  font: 700 13px/1 Consolas, Menlo, monospace;
+  letter-spacing: 0.02em;
+}
+.brand-text { display: flex; flex-direction: column; line-height: 1.35; }
+.brand-text strong { font-size: 15px; }
+.brand-text small { color: var(--muted); font-size: 12px; }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 4px 14px 10px;
+}
+.stat {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  border-radius: 10px;
+  padding: 7px 4px 6px;
+  text-align: center;
+}
+.stat b { display: block; font-size: 18px; line-height: 1.25; }
+.stat span { display: block; color: var(--muted); font-size: 11px; }
+
+.search-row { display: flex; gap: 6px; padding: 0 14px 8px; }
+.search-row input, .search-row select {
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.search-row input { flex: 1; min-width: 0; padding: 0 10px; }
+.search-row select { width: 104px; padding: 0 6px; font-size: 12.5px; }
+.search-row input:focus, .search-row select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12); }
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 14px 8px;
+}
+.nav button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text);
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.nav button span { color: var(--muted); font-size: 11px; }
+.nav button:hover { border-color: var(--accent-line); }
+.nav button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+  font-weight: 600;
+}
+.nav button.active span { color: var(--accent); }
+
+.list-meta {
+  padding: 0 16px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 10px 14px;
+}
+.doc-item {
+  display: block;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+.doc-item:hover { background: var(--panel-2); border-color: var(--border); text-decoration: none; }
+.doc-item.active { background: var(--accent-soft); border-color: var(--accent-line); }
+.item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.doc-id {
+  font: 600 12px/1.4 Consolas, "SFMono-Regular", Menlo, monospace;
+  color: var(--muted);
+}
+.item-title { margin: 3px 0 4px; font-weight: 600; line-height: 1.45; word-break: break-word; }
+.item-foot { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; flex-wrap: wrap; }
+.age { color: var(--todo); }
+.age.stale { color: var(--bad); font-weight: 600; }
+.empty { padding: 24px 10px; color: var(--muted); text-align: center; }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.badge.ok { color: var(--ok); background: var(--ok-bg); }
+.badge.todo { color: var(--todo); background: var(--todo-bg); }
+.badge.held { color: var(--held); background: var(--held-bg); }
+.badge.deprecated, .badge.deleted { color: var(--bad); background: var(--bad-bg); }
+.kind-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  line-height: 20px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.rel-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 19px;
+  color: var(--held);
+  background: var(--held-bg);
+  white-space: nowrap;
+}
+
+.side-foot {
+  border-top: 1px solid var(--border);
+  padding: 8px 14px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+main {
+  min-width: 0;
+  overflow: auto;
+  padding: 24px 32px 60px;
+}
+.page { max-width: 960px; margin: 0 auto; }
+.page-head h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.3; }
+.page-head .sub { margin: 0 0 16px; color: var(--muted); }
+
+.notice {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.notice.ok { border-color: #b7e2c8; background: var(--ok-bg); color: #145c3a; }
+.notice.bad { border-color: #f3c1bb; background: var(--bad-bg); color: #8f1d14; }
+.notice ul { margin: 6px 0 0; padding-left: 18px; }
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 14px;
+  align-items: start;
+}
+.panel, .card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.panel h2, .card h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.panel h2 .count {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: 4px;
+}
+.row-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-top: 1px solid #f0f2f5;
+  color: inherit;
+  text-decoration: none;
+}
+.row-link:first-of-type { border-top: 0; }
+.row-link:hover { background: var(--panel-2); text-decoration: none; }
+.row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-date { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.kpi-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.kpi-chip {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.back-btn {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+.back-btn:hover { border-color: var(--accent-line); color: var(--accent); }
+.detail-head {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  margin-bottom: 14px;
+}
+.detail-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.doc-id.big { font-size: 14px; color: var(--accent); }
+.detail-head h1 { margin: 0 0 12px; font-size: 22px; line-height: 1.35; word-break: break-word; }
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 16px;
+  padding-top: 10px;
+  border-top: 1px solid #f0f2f5;
+}
+.meta-item { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.meta-label { color: var(--muted); font-size: 11.5px; }
+.meta-value { font-size: 13px; word-break: break-word; }
+
+.card .body { white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.75; }
+.ref {
+  font: 600 12.5px/1.4 Consolas, "SFMono-Regular", Menlo, monospace;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  text-decoration: none;
+}
+.ref:hover { text-decoration: underline; }
+.code-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.verify-cmd {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f6f8fa;
+  border: 1px solid var(--border);
+  white-space: pre-wrap;
+  word-break: break-all;
+  font: 12.5px/1.6 Consolas, "SFMono-Regular", Menlo, monospace;
+}
+.rel-group { margin-top: 10px; }
+.rel-group:first-of-type { margin-top: 0; }
+.rel-group h3 { margin: 0 0 6px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.rel-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid #f0f2f5;
+  color: inherit;
+  text-decoration: none;
+}
+.rel-link:first-of-type { border-top: 0; }
+.rel-link:hover { text-decoration: none; color: var(--accent); }
+.rel-link .doc-id { flex: none; }
+.arrow { color: var(--muted); }
+details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; outline: none; }
+.rev-list { margin: 10px 0 0; padding: 0; list-style: none; }
+.rev-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid #f0f2f5;
+  font-size: 12.5px;
+}
+.rev-list li:first-child { border-top: 0; }
+.rev-ts { font-family: Consolas, "SFMono-Regular", Menlo, monospace; color: var(--muted); }
+
+@media (max-width: 900px) {
+  .app { display: block; height: auto; }
+  .sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
+  .doc-list { max-height: 320px; }
+  main { padding: 18px 16px 48px; }
+  .overview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11151c;
+    --panel: #171c25;
+    --panel-2: #1d232e;
+    --text: #e6eaf0;
+    --muted: #98a2b3;
+    --border: #2a3240;
+    --accent: #7ea6ff;
+    --accent-soft: #1c2a45;
+    --accent-line: #35518a;
+    --ok: #6ee7a8;
+    --ok-bg: #143326;
+    --todo: #f5c177;
+    --todo-bg: #3a2a12;
+    --held: #aab4c3;
+    --held-bg: #252d3a;
+    --bad: #ff9b8f;
+    --bad-bg: #3b1a17;
+  }
+  .brand-mark { background: #e6eaf0; color: #11151c; }
+  .search-row input, .search-row select { background: #11161e; color: var(--text); }
+  .nav button, .back-btn { background: #11161e; color: var(--text); }
+  .verify-cmd { background: #11161e; }
+  .notice.ok { color: #a7f3c8; border-color: #245a41; }
+  .notice.bad { color: #ffc0b8; border-color: #6b2e27; }
+  .row-link, .rel-link, .rev-list li, .meta-grid, .nav button { border-color: #222a36; }
+  code { background: #222a36; }
+  mark { background: #5c4a12; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-head">
+      <button class="brand" id="brand" type="button" title="返回概览">
+        <span class="brand-mark">docs</span>
+        <span class="brand-text"><strong>agent/docs</strong><small>项目文档自助入口</small></span>
+      </button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="search-row">
+      <input id="search" type="search" placeholder="搜索编号 / 标题 / 正文" autocomplete="off" aria-label="搜索文档">
+      <select id="status-filter" aria-label="按状态筛选"></select>
+    </div>
+    <div class="nav" id="nav"></div>
+    <div class="list-meta" id="list-meta"></div>
+    <div class="doc-list" id="doc-list"></div>
+    <div class="side-foot">只读页面 · 由 <code>ai_doc.py export</code> 生成<br>数据契约：<code>export/docs.json</code>（schema v1）</div>
+  </aside>
+  <main id="main"></main>
+</div>
+<script id="doc-data" type="application/json">__AGENT_DOCS_DATA_JSON__</script>
+<script>
+(function () {
+  'use strict';
+  var data = {};
+  try {
+    data = JSON.parse(document.getElementById('doc-data').textContent || '{}');
+  } catch (err) {
+    data = {};
+  }
+  var docs = Array.isArray(data.docs) ? data.docs.slice() : [];
+  var stats = data.stats || {};
+  var byId = {};
+  docs.forEach(function (d) { byId[d.id] = d; });
+
+  var KIND_LABEL = { decision: '决策', todo: '待办', spec: '规范', manual: '手册', draft: '草稿', archive: '归档' };
+  var KIND_PREFIX = { decision: 'D', todo: 'T', spec: 'S', manual: 'M', draft: 'R', archive: 'A' };
+  var KIND_ORDER = ['todo', 'decision', 'spec', 'manual', 'draft', 'archive'];
+  var STATUS_CLASS = { '生效': 'ok', '待办': 'todo', '搁置': 'held', '已废弃': 'deprecated', '已删除': 'deleted' };
+  var REL_LABEL = { cites: '引用', supersedes: '替代', blocks: '阻塞', part_of: '属于', implements: '实现' };
+  var OP_LABEL = { create: '创建', update: '更新', status: '字段/状态', link: '关联', delete: '删除', restore: '恢复' };
+
+  var state = { kind: 'todo', status: '', query: '', selected: null };
+  var els = {
+    stats: document.getElementById('stats'),
+    search: document.getElementById('search'),
+    status: document.getElementById('status-filter'),
+    nav: document.getElementById('nav'),
+    meta: document.getElementById('list-meta'),
+    list: document.getElementById('doc-list'),
+    main: document.getElementById('main')
+  };
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function hl(text, q) {
+    var safe = esc(text);
+    if (!q) return safe;
+    var needle = esc(q);
+    try {
+      var re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig');
+      return safe.replace(re, function (m) { return '<mark>' + m + '</mark>'; });
+    } catch (err) {
+      return safe;
+    }
+  }
+
+  function ageDays(iso) {
+    var d = new Date(String(iso || '') + 'T00:00:00');
+    if (isNaN(d.getTime())) return 0;
+    var diff = Math.floor((Date.now() - d.getTime()) / 86400000);
+    return diff > 0 ? diff : 0;
+  }
+
+  function badge(status) {
+    return '<span class="badge ' + (STATUS_CLASS[status] || 'held') + '">' + esc(status) + '</span>';
+  }
+
+  function kindTag(kind) {
+    return '<span class="kind-tag">' + esc(KIND_LABEL[kind] || kind) + '</span>';
+  }
+
+  function linkify(escapedText) {
+    return escapedText.replace(/\b([DTSMRA])-(\d{3})\b/g, function (m, prefix, num) {
+      var id = prefix + '-' + num;
+      if (!byId[id]) return m;
+      return '<a class="ref" href="#/doc/' + id + '">' + id + '</a>';
+    });
+  }
+
+  function renderStats() {
+    var total = stats.total != null ? stats.total : docs.length;
+    var todos = stats.todos || 0;
+    var held = stats.held || 0;
+    var effective = (stats.by_status || {})['生效'] || 0;
+    var cells = [[total, '总数'], [todos, '待办'], [held, '搁置'], [effective, '生效']];
+    els.stats.innerHTML = cells.map(function (c) {
+      return '<div class="stat"><b>' + esc(String(c[0])) + '</b><span>' + esc(c[1]) + '</span></div>';
+    }).join('');
+  }
+
+  function renderNav() {
+    var buttons = [];
+    KIND_ORDER.forEach(function (kind) {
+      var count = (stats.by_kind || {})[kind] || 0;
+      if (kind !== 'todo' && kind !== 'decision' && kind !== 'spec' && !count) return;
+      buttons.push('<button type="button" data-kind="' + kind + '" class="' + (state.kind === kind ? 'active' : '') + '">' +
+        esc(KIND_LABEL[kind] || kind) + ' <span>' + esc(String(count)) + '</span></button>');
+    });
+    buttons.push('<button type="button" data-kind="all" class="' + (state.kind === 'all' ? 'active' : '') + '">全部 <span>' + esc(String(docs.length)) + '</span></button>');
+    els.nav.innerHTML = buttons.join('');
+  }
+
+  function renderStatusOptions() {
+    var statuses = ['生效', '待办', '搁置', '已废弃', '已删除'];
+    els.status.innerHTML = '<option value="">全部状态</option>' + statuses.map(function (s) {
+      var n = (stats.by_status || {})[s] || 0;
+      return '<option value="' + esc(s) + '">' + esc(s) + (n ? ' (' + n + ')' : '') + '</option>';
+    }).join('');
+    els.status.value = state.status;
+  }
+
+  function filterDocs() {
+    var q = state.query.trim().toLowerCase();
+    var list = docs.filter(function (d) {
+      if (state.kind !== 'all' && d.kind !== state.kind) return false;
+      if (state.status && d.status !== state.status) return false;
+      if (!q) return true;
+      var body = (d.sections || []).map(function (s) {
+        return (s.heading || '') + ' ' + (s.body || '');
+      }).join(' ');
+      var hay = [d.id, d.title, d.anchor || '', body].join(' ').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+    list.sort(function (a, b) {
+      if (state.kind === 'todo' && a.kind === 'todo' && b.kind === 'todo') {
+        return String(a.updated).localeCompare(String(b.updated)) || a.id.localeCompare(b.id);
+      }
+      return String(b.updated).localeCompare(String(a.updated)) || a.id.localeCompare(b.id);
+    });
+    return list;
+  }
+
+  function renderList() {
+    var list = filterDocs();
+    var q = state.query.trim();
+    if (q) els.meta.textContent = '匹配 ' + list.length + ' 条';
+    else if (state.kind === 'todo') els.meta.textContent = '待办 ' + list.length + ' 条（旧的在前）';
+    else els.meta.textContent = list.length + ' 条文档';
+    if (!list.length) {
+      els.list.innerHTML = '<div class="empty">没有匹配的文档</div>';
+      return;
+    }
+    els.list.innerHTML = list.map(function (d) {
+      var active = d.id === state.selected ? ' active' : '';
+      var age = '';
+      if (d.kind === 'todo' && d.status === '待办') {
+        var days = ageDays(d.updated);
+        age = '<span class="age' + (days > 90 ? ' stale' : '') + '">停留 ' + days + ' 天</span>';
+      }
+      return '<a class="doc-item' + active + '" href="#/doc/' + esc(d.id) + '">' +
+        '<div class="item-top"><span class="doc-id">' + esc(d.id) + '</span>' + badge(d.status) + '</div>' +
+        '<div class="item-title">' + hl(d.title, q) + '</div>' +
+        '<div class="item-foot"><span>' + esc(KIND_LABEL[d.kind] || d.kind) + '</span><span>' + esc(d.updated) + '</span>' + age + '</div>' +
+        '</a>';
+    }).join('');
+  }
+
+  function docRow(d) {
+    var age = '';
+    if (d.kind === 'todo' && d.status === '待办') {
+      var days = ageDays(d.updated);
+      age = '<span class="age' + (days > 90 ? ' stale' : '') + '">停留 ' + days + ' 天</span>';
+    }
+    return '<a class="row-link" href="#/doc/' + esc(d.id) + '">' +
+      '<span class="doc-id">' + esc(d.id) + '</span>' +
+      '<span class="row-title">' + esc(d.title) + '</span>' +
+      age + badge(d.status) +
+      '<span class="row-date">' + esc(d.updated) + '</span>' +
+      '</a>';
+  }
+
+  function renderOverview() {
+    var todos = docs.filter(function (d) { return d.kind === 'todo' && d.status === '待办'; })
+      .sort(function (a, b) { return String(a.updated).localeCompare(String(b.updated)) || a.id.localeCompare(b.id); });
+    var recent = docs.filter(function (d) { return d.status === '生效' || d.status === '待办'; })
+      .sort(function (a, b) { return String(b.updated).localeCompare(String(a.updated)) || a.id.localeCompare(b.id); })
+      .slice(0, 8);
+    var kindChips = Object.keys(stats.by_kind || {}).map(function (k) {
+      return '<span class="kpi-chip">' + esc(KIND_LABEL[k] || k) + ' ' + esc(String(stats.by_kind[k])) + '</span>';
+    }).join('');
+    var todoHtml = todos.length ? todos.map(docRow).join('') : '<div class="empty">暂无待办</div>';
+    var recentHtml = recent.length ? recent.map(docRow).join('') : '<div class="empty">暂无文档</div>';
+    var emptyNotice = docs.length ? '' : '<div class="notice bad">没有加载到文档数据。请确认本页由 <code>ai_doc.py export</code> 生成。</div>';
+    return '<div class="page">' +
+      '<header class="page-head"><h1>文档概览</h1>' +
+      '<p class="sub">agent/docs 的只读阅读层。改动文档后运行 <code>ai_doc.py export</code> 刷新本页；下游项目可读取 <code>export/docs.json</code> 自建页面。</p></header>' +
+      emptyNotice +
+      '<div class="overview-grid">' +
+        '<section class="panel"><h2>待办 <span class="count">' + todos.length + '</span></h2>' + todoHtml + '</section>' +
+        '<section class="panel"><h2>最近更新</h2>' + recentHtml + '</section>' +
+      '</div>' +
+      '<section class="panel"><h2>文档分布</h2><div class="kpi-row">' + (kindChips || '<span class="muted">暂无</span>') + '</div></section>' +
+      '</div>';
+  }
+
+  function metaItem(label, valueHtml) {
+    return '<div class="meta-item"><span class="meta-label">' + esc(label) + '</span><span class="meta-value">' + valueHtml + '</span></div>';
+  }
+
+  function relList(items) {
+    if (!items || !items.length) return '<span class="muted">无</span>';
+    return items.map(function (x) {
+      var title = byId[x.id] ? byId[x.id].title : '（条目不存在）';
+      return '<a class="rel-link" href="#/doc/' + esc(x.id) + '">' +
+        '<span class="rel-tag">' + esc(REL_LABEL[x.rel] || x.rel) + '</span>' +
+        '<span class="doc-id">' + esc(x.id) + '</span>' +
+        '<span class="row-title">' + esc(title) + '</span>' +
+        '</a>';
+    }).join('');
+  }
+
+  function renderDetail(d) {
+    var meta = [];
+    meta.push(metaItem('类型', esc((KIND_PREFIX[d.kind] || '') + ' · ' + (KIND_LABEL[d.kind] || d.kind))));
+    meta.push(metaItem('状态', esc(d.status)));
+    meta.push(metaItem('创建', esc(d.created)));
+    meta.push(metaItem('更新', esc(d.updated)));
+    if (d.kind === 'todo' && d.status === '待办') meta.push(metaItem('停留', esc(ageDays(d.updated) + ' 天')));
+    if (d.supersedes) meta.push(metaItem('替代', '<a class="ref" href="#/doc/' + esc(d.supersedes) + '">' + esc(d.supersedes) + '</a>'));
+    if (d.deleted_at) meta.push(metaItem('删除时间', esc(d.deleted_at)));
+
+    var sectionsHtml = (d.sections || []).map(function (s) {
+      return '<section class="card"><h2>' + esc(s.heading || s.kind || '正文') + '</h2>' +
+        '<div class="body">' + linkify(esc(s.body || '')) + '</div></section>';
+    }).join('') || '<section class="card"><div class="body muted">（无章节）</div></section>';
+
+    var anchors = String(d.anchor || '').split(/[;,]/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var anchorHtml = anchors.length
+      ? '<section class="card"><h2>锚点</h2><div class="code-list">' + anchors.map(function (p) { return '<code>' + esc(p) + '</code>'; }).join('') + '</div></section>'
+      : '';
+    var verifyHtml = d.verify
+      ? '<section class="card"><h2>校验命令</h2><pre class="verify-cmd">' + esc(d.verify) + '</pre></section>'
+      : '';
+    var chainHtml = (d.supersedes_chain && d.supersedes_chain.length)
+      ? d.supersedes_chain.map(function (id) { return '<a class="ref" href="#/doc/' + esc(id) + '">' + esc(id) + '</a>'; }).join(' <span class="arrow">&rarr;</span> ')
+      : '<span class="muted">无</span>';
+    var revHtml = (d.revs && d.revs.length)
+      ? '<details class="card"><summary>修订记录（' + d.revs.length + '）</summary><ol class="rev-list">' +
+        d.revs.slice().reverse().map(function (r) {
+          return '<li><span class="rev-ts">' + esc(r.ts) + '</span>' +
+            '<span class="rel-tag">' + esc(OP_LABEL[r.op] || r.op) + '</span>' +
+            '<span class="muted">rev ' + esc(String(r.rev)) + '</span></li>';
+        }).join('') + '</ol></details>'
+      : '';
+
+    return '<div class="page detail">' +
+      '<button type="button" class="back-btn" data-action="overview">&larr; 返回概览</button>' +
+      '<header class="detail-head">' +
+        '<div class="detail-badges"><span class="doc-id big">' + esc(d.id) + '</span>' + kindTag(d.kind) + badge(d.status) + '</div>' +
+        '<h1>' + esc(d.title) + '</h1>' +
+        '<div class="meta-grid">' + meta.join('') + '</div>' +
+      '</header>' +
+      sectionsHtml + anchorHtml + verifyHtml +
+      '<section class="card"><h2>关联</h2>' +
+        '<div class="rel-group"><h3>本条引用</h3>' + relList(d.outgoing) + '</div>' +
+        '<div class="rel-group"><h3>被引用</h3>' + relList(d.incoming) + '</div>' +
+        '<div class="rel-group"><h3>替代链</h3>' + chainHtml + '</div>' +
+      '</section>' +
+      revHtml +
+      '</div>';
+  }
+
+  function renderMain() {
+    var d = state.selected ? byId[state.selected] : null;
+    if (d) {
+      els.main.innerHTML = renderDetail(d);
+      document.title = d.id + ' ' + d.title + ' · agent/docs';
+      els.main.scrollTop = 0;
+    } else {
+      els.main.innerHTML = renderOverview();
+      document.title = 'agent/docs 文档中心';
+      els.main.scrollTop = 0;
+    }
+  }
+
+  function render() {
+    renderStats();
+    renderNav();
+    renderList();
+    renderMain();
+  }
+
+  function route() {
+    var hash = location.hash || '';
+    var m = hash.match(/^#\/doc\/([A-Z]-\d{3})$/);
+    if (m && byId[m[1]]) {
+      state.selected = m[1];
+      var doc = byId[m[1]];
+      if (state.kind !== 'all' && state.kind !== doc.kind) state.kind = doc.kind;
+    } else {
+      state.selected = null;
+    }
+    render();
+  }
+
+  els.nav.addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('button[data-kind]') : null;
+    if (!btn) return;
+    state.kind = btn.getAttribute('data-kind');
+    renderNav();
+    renderList();
+  });
+  els.search.addEventListener('input', function () {
+    state.query = els.search.value || '';
+    renderList();
+  });
+  els.status.addEventListener('change', function () {
+    state.status = els.status.value || '';
+    renderList();
+  });
+  document.getElementById('brand').addEventListener('click', function () {
+    state.selected = null;
+    if (location.hash && location.hash !== '#/overview') location.hash = '#/overview';
+    else render();
+  });
+  els.main.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('[data-action="overview"]') : null;
+    if (!t) return;
+    if (location.hash && location.hash !== '#/overview') location.hash = '#/overview';
+    else render();
+  });
+  document.addEventListener('keydown', function (e) {
+    var tag = (document.activeElement || {}).tagName || '';
+    if (e.key === '/' && !/^(INPUT|SELECT|TEXTAREA)$/.test(tag)) {
+      e.preventDefault();
+      els.search.focus();
+    }
+  });
+  window.addEventListener('hashchange', route);
+
+  renderStatusOptions();
+  route();
+})();
+</script>
+</body>
+</html>

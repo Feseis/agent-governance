@@ -14,7 +14,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 |---|---|---|
 | 编译 | `py -3 -m compileall -q agent tools skill/scripts` | 工作目录 仓库根目录 |
 | 规则层自测 | `py -3 agent/hook/selftest.py` | 期望 70/70 通过 |
-| 文档回归 | `py -3 agent/docs/selftest_docs.py` | 期望 13/13 通过 |
+| 文档回归 | `py -3 agent/docs/selftest_docs.py` | 期望 15/15 通过 |
 | 全量校验 | `py -3 tools/ci.py` | 自检 + AGENTS 形态 + 打包哈希 + 临时安装验证 |
 | 打包 | `py -3 tools/package.py --to ..\agent-kit-skill` | 覆盖式重建产物 |
 | 接线 | `py -3 agent/hook/doctor.py` | 确认 hook 被宿主调用 |
@@ -27,7 +27,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 | 路径 | 职责 |
 |---|---|
 | `agent/hook/` | 规则层：模式闸门、删除/下载/进程守卫与自检 |
-| `agent/docs/` | 资产层：`ai_doc.py`、schema、决策/规范/待办库与 export 镜像 |
+| `agent/docs/` | 资产层：`ai_doc.py`、`view_template.html`、schema、决策/规范/待办库与 export 阅读层 |
 | `agent/knowledge/` | 通用知识库骨架：`README.md` 与 `_template/` |
 | `skill/` | 分发的 SKILL.md、references、安装/校验脚本与模板素材 |
 | `tools/` | `package.py` 打包、`ci.py` 本地全量校验 |
@@ -38,7 +38,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 
 - 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`agent/hook`、`agent/state`）对 agent 只读，修改走人工维护流程。
 - 发布产物单向生成：先改源仓库，再运行 `tools/package.py`，不反向同步；产物在 `..\agent-kit-skill`。
-- 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 70；文档回归 13）。
+- 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 70；文档回归 15）。
 - 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么 / 升级动作 / 验证命令），随打包同步到产物与目标仓库 `agent/CHANGELOG.md`。
 - 模板、校验或文档资产改动先在已接入的真实项目（fall）试跑，再打包；规则见 `docs/使用说明书.md` §7.4。
 
@@ -64,8 +64,8 @@ def leak_words(text: str, words: tuple) -> list:
 
 ## 验证
 
-- 改规则层：跑 `py -3 agent/hook/selftest.py`（70/70）；改文档工具或规则：跑 `py -3 agent/docs/selftest_docs.py`（13/13），失败不得声称完成。
-- 改 `agent/docs` 库内容：跑 `py -3 agent/docs/ai_doc.py check`（结构校验）；`check --verify` 由人工终端/CI 执行；提交前同步 `dump` 与 `export`（含 `export/00-索引.md`）。
+- 改规则层：跑 `py -3 agent/hook/selftest.py`（70/70）；改文档工具或规则：跑 `py -3 agent/docs/selftest_docs.py`（15/15），失败不得声称完成。
+- 改 `agent/docs` 库内容：跑 `py -3 agent/docs/ai_doc.py check`（结构校验）；`check --verify` 由人工终端/CI 执行；提交前同步 `dump` 与 `export`（含 `export/00-索引.md`、`docs.json` 与 `index.html`）。
 - 改知识库条目或索引：跑 `py -3 skill/scripts/check_knowledge.py --target .`。
 - 收尾三问（按内容性质，与是否改代码/是否存在 build/是否 plan 无关）：事实/决策/规范→`agent/docs`；可复用经验/技法/踩坑（含外部教程/调研）→`agent/knowledge/<库>/` 并同步 `00-索引.md`，先读目标库索引与目录；未完成→todo（`ai_doc.py new --kind todo`）。无则各项写「无」；plan 不能落盘写「待写入 <目标>（需 do 授权）」；仍在讨论写「讨论中/待定」。
 - 收尾回执四行（禁只写无需沉淀）：docs：无 / D-xxx（已落盘|待写入）；knowledge：无 / <库>#主题（已落盘|待写入）；todo：无 / T-xxx（已落盘|待写入）；审查/场景：无 / <库>#<候选与结论>（已读 3–8 条；plan 只读标待写入）；未建章节或未分编号写主题，落盘后回填。
@@ -85,7 +85,7 @@ def leak_words(text: str, words: tuple) -> list:
 
 ## 文档
 
-- 真源为 `agent/docs`（`docs.db` 不入库，`docs.dump.sql` 与 `export/` 入库），用 `ai_doc.py` 读写：`search 关键词`、`get D-001 --format md`、`new` 分配编号（禁止手写）、`edit` 改已有正文（新建章节加 `--create` 或 `--after/--before`）、`set --status` 改状态、`--read-only brief` 做会话回溯；定型结论写回 `agent/docs`，提交前跑 `ai_doc.py dump` 与 `ai_doc.py export`；手册见 `docs/使用说明书.md` 与 `skill/references/`。
+- 真源为 `agent/docs`（`docs.db` 不入库，`docs.dump.sql` 与 `export/` 入库），用 `ai_doc.py` 读写：`search 关键词`、`get D-001 --format md`、`new` 分配编号（禁止手写）、`edit` 改已有正文（新建章节加 `--create` 或 `--after/--before`）、`set --status` 改状态、`--read-only brief` 做会话回溯；定型结论写回 `agent/docs`，提交前跑 `ai_doc.py dump` 与 `ai_doc.py export`（同时生成 md 镜像、`docs.json` 与 `index.html` 查看页，export 已启用时写命令自动同步）；手册见 `docs/使用说明书.md` 与 `skill/references/`。
 
 ## 知识库
 

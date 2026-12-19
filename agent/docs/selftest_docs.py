@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -44,6 +46,13 @@ def run(func, **kw):
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         code = func(argparse.Namespace(**kw))
     return code, out.getvalue()
+
+
+def reset_export():
+    """删除阅读层目录，模拟未启用 export 的项目。"""
+    export_dir = TMP / "export"
+    if export_dir.exists():
+        shutil.rmtree(export_dir)
 
 
 def seed(**over):
@@ -194,11 +203,7 @@ def _():
 
 @case("7 R10 多行正文 dump 后不误报")
 def _():
-    export_dir = TMP / "export"
-    if export_dir.exists():
-        for old in export_dir.glob("*.md"):
-            old.unlink()
-        export_dir.rmdir()
+    reset_export()
 
     seed()
     conn = A.connect()
@@ -442,14 +447,7 @@ def _():
 
 @case("13 edit --append 追加正文、边界拒绝与 verify 提示文案")
 def _():
-    export_dir = TMP / "export"
-    if export_dir.exists():
-        for old in export_dir.glob("*.md"):
-            old.unlink()
-        try:
-            export_dir.rmdir()
-        except OSError:
-            pass
+    reset_export()
     seed(verify="echo x")
 
     def body_of(name):
@@ -487,6 +485,98 @@ def _():
     eq(code, 0, out)
     if "人工终端/CI" not in out:
         raise AssertionError("check 应提示 verify 由人工终端/CI 执行：%s" % out)
+
+
+@case("14 export 生成 docs.json 与 index.html，转义正文并受 R13 校验")
+def _():
+    reset_export()
+    seed()
+    conn = A.connect()
+    conn.execute("UPDATE doc SET title=? WHERE id='D-001'",
+                 ("<script>alert(1)</script>标题",))
+    conn.execute("UPDATE section SET body=? WHERE doc_id='D-001' AND kind='背景'",
+                 ("正文 <img src=x onerror=alert(1)> & </script> 结束",))
+    A.add_rev(conn, "D-001", "update", {"section": "背景"})
+    conn.commit()
+    A.dump_db(conn)
+    conn.close()
+
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    export_dir = TMP / "export"
+    json_path, html_path = export_dir / A.VIEW_JSON, export_dir / A.VIEW_HTML
+    for path in (json_path, html_path):
+        if not path.is_file():
+            raise AssertionError("未生成 %s" % path.name)
+        if b"\r\n" in path.read_bytes():
+            raise AssertionError("应统一 LF：%s" % path.name)
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    eq(data["schema_version"], 1, "schema_version")
+    eq(data["stats"]["total"], 1, "stats.total")
+    doc = data["docs"][0]
+    eq(doc["id"], "D-001", "doc.id")
+    if "<img src=x onerror=alert(1)>" not in doc["sections"][0]["body"]:
+        raise AssertionError("docs.json 应保留原始正文：%r" % doc["sections"][0]["body"])
+
+    html = html_path.read_text(encoding="utf-8")
+    if A.DATA_PLACEHOLDER in html:
+        raise AssertionError("模板数据占位符未被替换")
+    if "<script>alert(1)</script>" in html or "<img src=x onerror=alert(1)>" in html:
+        raise AssertionError("正文中的原始标签不应直接出现在 HTML 中")
+    if "\\u003cscript\\u003ealert(1)\\u003c/script\\u003e" not in html:
+        raise AssertionError("内嵌 JSON 应转义 < 与 >")
+
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+
+    json_path.write_text(json_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 2, out)
+    if "R13" not in out or "docs.json" not in out:
+        raise AssertionError("docs.json 漂移应报 R13：%s" % out)
+
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    html_path.write_text(html_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 2, out)
+    if "R13" not in out or "index.html" not in out:
+        raise AssertionError("index.html 漂移应报 R13：%s" % out)
+
+
+@case("15 写入命令在 export 已启用时自动同步阅读层，未启用时不创建")
+def _():
+    reset_export()
+    seed()
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    export_dir = TMP / "export"
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="自动同步正文",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=False)
+    eq(code, 0, out)
+    data = json.loads((export_dir / A.VIEW_JSON).read_text(encoding="utf-8"))
+    body = data["docs"][0]["sections"][0]["body"]
+    if "自动同步正文" not in body:
+        raise AssertionError("edit 后 docs.json 应自动同步：%r" % body)
+    html = (export_dir / A.VIEW_HTML).read_text(encoding="utf-8")
+    if "自动同步正文" not in html:
+        raise AssertionError("edit 后 index.html 应自动同步")
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+
+    reset_export()
+    seed()
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="未启用也能写",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=False)
+    eq(code, 0, out)
+    if export_dir.exists():
+        raise AssertionError("未启用 export 的项目不应被自动创建阅读层")
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
 
 
 def main() -> int:
