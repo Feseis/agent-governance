@@ -15,6 +15,23 @@
 
 ---
 
+## 2026-12-19（fall 反馈：触发摘要无损降级、提示/强制措辞、知识库可执行检查约定）
+
+改了什么：
+- `agent/hook/mode.py`（补丁由人工终端应用）：重写 `_trigger_summary`——按 `id` 排序；完整格式 >300 字时改紧凑格式，仍超则输出**全部库 id + `agent/knowledge/triggers.json` 路径**；任何库 id 都不丢失、不再整串截断；`note` 明确仅人读不注入；`actions` 标“需自查，不自动判定”；尾句注明“仅提示，非强制拦截”。`selftest.py` 67/68 改为 5 库含 `note` 不注入、20 库/30 长 id 全库保底与注入链路不二次截断断言（用例总数仍 70）；`agent/hook/README.md` 同步。
+- 措辞统一：`AGENTS.md.template`、`skill/assets/example-AGENTS.md`（原位替换，仍 100 行）、根 `AGENTS.md`、`docs/使用说明书.md`、`skill/SKILL.md`、`README.md`、`agent/knowledge/README.md`、`references/03` 把“机器触发以…为准”改为“**机器可读触发清单（仅提示，不强制拦截）**”；明确 `note` 不注入、`actions` 需自查。
+- 知识库可执行检查：`_template/00-使用说明.md` 新增「可执行检查（可选，推荐）」段（检查项/对应条目/命令/退出码/覆盖范围/不覆盖/失败处理；无则写「无，仅提示」），`agent/knowledge/README.md`、`references/03`、`使用说明书.md`、`SKILL.md` 同步原则：检查来自真实返工证据、必须见过失败、优先挂生成/保存/交付链路；确定性检查只证明声明覆盖范围，部分通过不得当整体通过，禁止用缩略预览或可疑输出锁死期望值。
+- `AGENTS.md` 100 行上限维持不配置化；`references/03`、`SKILL.md` 明确库路由交给 `triggers.json`、场景入口只写任务域，满 100 行合并/替换不得新增行。
+- `tools/check_consistency.py`：新增 `仅提示`、`note 不注入`、`可执行检查` 必需关键词组，并把 `机器触发以`、`≤300 字的触发摘要` 列入过期短语。
+- `agent/docs` 新增 D-012（本轮裁决与拒绝项）与 T-008（Phase 2 宿主探针与设计）；未实现 PreToolUse 路径提醒、上下文压缩重注、子 Agent 自动继承、交付前阻塞、`checks` schema/`--run-checks`、100 行可配置——均明确留给 T-008 探针后再议。
+
+升级既有项目：
+1. 规则层从产物目录人工终端同步：`py -3 scripts/install.py --target <repo> --only hook --force --host none`（同步 `mode.py`/`selftest.py`/`README.md`），同步后 `selftest` 70/70；
+2. 更新项目 `AGENTS.md` 场景入口措辞为“机器可读触发清单（仅提示，不强制拦截）”，并在各库 `00-使用说明.md` 补「可执行检查」段（没有写「无，仅提示」）；
+3. 无 schema 变更，`triggers.json` 无需改；验证：`python agent/hook/selftest.py` 70/70、`python tools/check_consistency.py` PASS、`python scripts/verify.py --target <repo>` 20/20。
+
+---
+
 ## 2026-12-18（fall 反馈：验收偏好、首次提交整理、verify 版本落差、proc_guard 清理）
 
 改了什么：

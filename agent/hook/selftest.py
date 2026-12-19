@@ -1430,7 +1430,7 @@ def _():
         C.clear_modes()
 
 
-@case("67 triggers.json 摘要生成、截断与缺失静默")
+@case("67 triggers.json 摘要无损降级与缺失静默")
 def _():
     fake = TMP / "triggers-root"
     kd = fake / "agent" / "knowledge"
@@ -1441,7 +1441,8 @@ def _():
             {"id": "effective-java", "scope": ["**/*.java"],
              "entry": ["agent/knowledge/effective-java/00-使用说明.md",
                        "agent/knowledge/effective-java/00-索引.md"],
-             "actions": ["cross-module", "public-api"]},
+             "actions": ["cross-module", "public-api"],
+             "note": "NOTE-SHOULD-NOT-APPEAR"},
             {"id": "tile-art", "scope": ["**/*.png"],
              "entry": ["agent/knowledge/tile-art/00-索引.md"]},
         ],
@@ -1449,9 +1450,11 @@ def _():
     (kd / "triggers.json").write_text(
         json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     summary = mode._trigger_summary(fake)
-    for need in ("effective-java", "**/*.java", "tile-art", "3–8"):
+    for need in ("effective-java", "**/*.java", "tile-art", "3–8", "仅提示"):
         if need not in summary:
             raise AssertionError("触发摘要缺少 %s：%s" % (need, summary))
+    if "NOTE-SHOULD-NOT-APPEAR" in summary:
+        raise AssertionError("note 不应注入摘要：%s" % summary)
     if len(summary) > 300:
         raise AssertionError("摘要超长：%d" % len(summary))
 
@@ -1469,8 +1472,25 @@ def _():
         json.dumps({"version": 1, "libraries": long_libs}, ensure_ascii=False),
         encoding="utf-8")
     long_text = mode._trigger_summary(fake)
-    if len(long_text) > 300 or not long_text.endswith("…"):
-        raise AssertionError("超长截断异常：%d %s" % (len(long_text), long_text[-5:]))
+    for i in range(20):
+        if ("lib-%02d" % i) not in long_text:
+            raise AssertionError("降级摘要丢库 lib-%02d：%s" % (i, long_text))
+    if "triggers.json" not in long_text:
+        raise AssertionError("降级摘要缺少清单指引：%s" % long_text)
+    if len(long_text) > 300:
+        raise AssertionError("20 库降级摘要应 ≤300：%d" % len(long_text))
+
+    huge = [{"id": "very-long-library-name-%02d" % i,
+             "scope": ["**/*.x%d" % i]} for i in range(30)]
+    (kd / "triggers.json").write_text(
+        json.dumps({"version": 1, "libraries": huge}, ensure_ascii=False),
+        encoding="utf-8")
+    huge_text = mode._trigger_summary(fake)
+    for i in range(30):
+        if ("very-long-library-name-%02d" % i) not in huge_text:
+            raise AssertionError("极端长清单丢库 %02d" % i)
+    if "全部库" not in huge_text:
+        raise AssertionError("极端长清单应走全部库保底：%s" % huge_text[:80])
 
 
 @case("68 触发摘要每次用户消息注入，brief 仍只首轮")
@@ -1482,6 +1502,13 @@ def _():
     ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
     if "brief-line" not in ctx or "知识库触发（triggers.json）：示例" not in ctx:
         raise AssertionError("附加上下文缺少摘要：%s" % ctx)
+    long_trig = "知识库触发提示（triggers.json）：" + "x" * 400
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        mode._emit_context("build", True, "", long_trig)
+    ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
+    if long_trig not in ctx:
+        raise AssertionError("注入链路不应二次截断触发摘要：%d" % len(ctx))
 
     orig_brief, orig_trig = mode._brief_summary, mode._trigger_summary
     mode._brief_summary = lambda root=None: "新会话摘要：示例"

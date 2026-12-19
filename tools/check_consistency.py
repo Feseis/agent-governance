@@ -50,6 +50,15 @@ PASS_COUNT_RE = re.compile(r"(?<!\d)(\d+)/\1\s*通过")
 STALE_PHRASES = (
     "三行回执", "回执固定三行", "回执三行", "不主动 `commit`", "不主动 commit",
     "没有匹配就跳过", "68/68 通过", "66/66 通过", "65/65 通过",
+    "机器触发以", "≤300 字的触发摘要",
+)
+NOTE_FILES = (
+    "agent/knowledge/README.md", "skill/references/03-文档资产.md",
+    "docs/使用说明书.md",
+)
+EXEC_CHECK_FILES = (
+    "agent/knowledge/_template/00-使用说明.md", "agent/knowledge/README.md",
+    "skill/references/03-文档资产.md", "docs/使用说明书.md", "skill/SKILL.md",
 )
 
 
@@ -115,6 +124,22 @@ def check(root: Path) -> list:
             continue
         if "triggers.json" not in text:
             errors.append("%s 未提及 triggers.json 触发清单" % rel)
+        if "仅提示" not in text:
+            errors.append("%s 未标明触发清单「仅提示，不强制拦截」" % rel)
+
+    for rel in NOTE_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "note" not in text or "不注入" not in text:
+            errors.append("%s 未说明 note 仅人读、不注入摘要" % rel)
+
+    for rel in EXEC_CHECK_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "可执行检查" not in text:
+            errors.append("%s 缺少「可执行检查」约定" % rel)
 
     for rel in ACCEPT_FILES:
         text = require_file(root / rel)

@@ -90,7 +90,7 @@ def leak_words(text: str, words: tuple) -> list:
 ## 知识库
 
 - 通用/可复用原则库在 `agent/knowledge/<库名>/`；项目事实、决策、规范在 `agent/docs/`，两者不混放。
-- 使用前先对照 `agent/knowledge/triggers.json` 适用范围（无清单查 `AGENTS.md` 场景入口）；命中即读该库 `00-使用说明.md` 与 `00-索引.md`，按场景摘 3–8 条候选再读条目，不通读全量；确无匹配要明说依据，不得静默跳过。
+- 使用前先对照 `agent/knowledge/triggers.json` 适用范围（仅提示，不强制拦截；无清单查 `AGENTS.md` 场景入口）；命中即读该库 `00-使用说明.md` 与 `00-索引.md`，按场景摘 3–8 条候选再读条目，不通读全量；确无匹配要明说依据，不得静默跳过。
 - 与项目规范冲突时项目规范优先；新增或修改条目必须同步更新该库的 `00-索引.md`，库或入口变化同步 `agent/knowledge/triggers.json`。
 
 ## 未覆盖情形

@@ -17,7 +17,7 @@
 | 文件 | 职责 | 触发时机 |
 |---|---|---|
 | `_common.py` | 事件解析、受保护路径判定、状态读写、审计 | 被其他脚本 import |
-| `mode.py` | 末词判定、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`） | 用户消息到达时 |
+| `mode.py` | 末词判定、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；摘要按 id 排序、目标 ≤300 字，超限无损降级为紧凑格式或全部库 id + 清单路径，不丢库；`note` 不注入 | 用户消息到达时 |
 | `cmd_policy.py` | 命令分析：分段、去引号与重定向、动词 → 能力（read/write/delete/state/exec/eval/unknown）与写/删目标 | 被 gate / fs_guard import |
 | `gate.py` | 总闸：mode + 工具 + 命令能力 | 每次工具调用前 |
 | `fs_guard.py` | 删除红线：只允许显式点名具体文件（可一次多个，禁目录/通配/递归/受保护） | 被 gate 调用 |

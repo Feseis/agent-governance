@@ -153,8 +153,16 @@ def _brief_summary(root=None) -> str:
     return ("新会话摘要（来自 export/00-索引.md）：" + " | ".join(parts))[:400]
 
 
+TRIGGER_PREFIX = "知识库触发提示（triggers.json）："
+TRIGGER_TAIL = "；确无匹配写明依据，不得静默跳过（仅提示，非强制拦截）"
+
+
 def _trigger_summary(root=None) -> str:
-    """从 agent/knowledge/triggers.json 生成紧凑触发摘要（每次用户消息注入用）；缺失或异常返回空串。"""
+    """从 agent/knowledge/triggers.json 生成触发摘要（每次用户消息注入用）；缺失或异常返回空串。
+
+    无损降级：按 id 排序；完整格式 >300 字则改紧凑格式，仍超则输出全部库 id + 清单路径；
+    任何库 id 都不丢失，不再整串截断。note 仅人读，不注入。
+    """
     try:
         base = Path(root) if root else C.repo_root()
         path = base / "agent" / "knowledge" / "triggers.json"
@@ -168,7 +176,7 @@ def _trigger_summary(root=None) -> str:
             return ""
     except Exception:
         return ""
-    parts = []
+    entries = []
     for item in libs:
         if not isinstance(item, dict):
             continue
@@ -181,22 +189,48 @@ def _trigger_summary(root=None) -> str:
                    if isinstance(a, str) and a.strip()]
         entry = [Path(str(e).strip()).name for e in (item.get("entry") or [])
                  if isinstance(e, str) and e.strip()]
+        if not scopes and not actions:
+            continue
+        entries.append((lib_id, scopes, actions, entry))
+    if not entries:
+        return ""
+    entries.sort(key=lambda x: x[0])
+
+    # L0 完整格式
+    parts = []
+    for lib_id, scopes, actions, entry in entries:
         targets = []
         if scopes:
             targets.append("写 " + "、".join(scopes))
         if actions:
-            targets.append("动作 " + "/".join(actions))
-        if not targets:
-            continue
+            targets.append("动作 " + "/".join(actions) + "（需自查）")
         seg = "%s → %s" % ("；".join(targets), lib_id)
         if entry:
             seg += "（先读 " + "、".join(entry) + "，列 3–8 条候选）"
         parts.append(seg)
-    if not parts:
-        return ""
-    text = ("知识库触发（triggers.json）：" + "；".join(parts) +
-            "；确无匹配写明依据，不得静默跳过")
-    return text if len(text) <= 300 else (text[:299] + "…")
+    full = TRIGGER_PREFIX + "；".join(parts) + TRIGGER_TAIL
+    if len(full) <= 300:
+        return full
+
+    # L1 紧凑格式（去套话与入口文件名）
+    compact_parts = []
+    for lib_id, scopes, actions, entry in entries:
+        bits = []
+        if scopes:
+            bits.append(",".join(scopes))
+        if actions:
+            bits.append("动作:" + "/".join(actions))
+        compact_parts.append("%s[%s]" % (lib_id, ";".join(bits)))
+    compact = (TRIGGER_PREFIX + "；".join(compact_parts) +
+               "；命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" + TRIGGER_TAIL)
+    if len(compact) <= 300:
+        return compact
+
+    # L2 保底：全部库 id + 清单路径（id 列表本身超预算也全量输出，不丢库）
+    ids = "、".join(lib_id for lib_id, _, _, _ in entries)
+    return (TRIGGER_PREFIX + "全部库：" + ids +
+            "；详见 agent/knowledge/triggers.json，命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" +
+            TRIGGER_TAIL)
 
 
 def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "") -> None:
