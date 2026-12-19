@@ -175,6 +175,21 @@ def _():
     code, rule, _, _ = gate.decide({"tool": "mystery_tool"}, mode="plan")
     eq(code, C.DENY, "未知工具")
     eq(rule, "R-PLAN-UNKNOWN", "rule")
+    for m in ("plan", "build"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "BrowserEvaluate",
+             "tool_input": {"script": "return document.querySelectorAll('a').length > 0 && $x"}},
+            mode=m)
+        eq(code, C.ALLOW, "BrowserEvaluate @%s -> %s" % (m, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "CustomEval", "tool_input": {"script": "return $x > 1"}},
+        mode="build")
+    eq(code, C.ALLOW, "非 shell script 字段不按命令解析 -> %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "CustomEval", "tool_input": {"script": "return $x > 1"}},
+        mode="plan")
+    eq(code, C.DENY, "plan 下未知工具仍拒")
+    eq(rule, "R-PLAN-UNKNOWN", "rule")
 
 
 @case("15 plan 下改受保护路径 → deny（防自我提权）")
@@ -1106,13 +1121,21 @@ def _():
 
 @case("59 plan 控制流保持拒绝并提示，赋值与只读管道放行")
 def _():
-    code, rule, _, hint = gate.decide(
+    for cmd in (
+            "for f in a b; do cat \"$f\"; done",
+            'for f in agent/hook/mode.py agent/hook/selftest.py; do cmp -s "$f" agent/hook/mode.py; done'):
+        code, rule, _, hint = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "for 循环：%s" % cmd)
+        eq(rule, "R-PLAN-SHELL", "控制流归因不能误报 R-PLAN-PROTECTED：%s" % cmd)
+        if "控制流" not in hint:
+            raise AssertionError("提示应说明控制流不支持：%s" % hint)
+    code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "for f in a b; do cat \"$f\"; done"}}, mode="plan")
-    eq(code, C.DENY, "for 循环")
-    eq(rule, "R-PLAN-SHELL", "规则")
-    if "控制流" not in hint:
-        raise AssertionError("提示应说明控制流不支持：%s" % hint)
+         "tool_input": {"command": 'for f in agent/hook/mode.py; do cat "$f"; done'}},
+        mode="build")
+    eq(code, C.DENY, "build 控制流含受保护路径仍拒")
+    eq(rule, "R-PROTECTED", "build 控制流受保护路径兜底")
     for cmd in ('$skill = "src"; Get-ChildItem $skill', "cd . && ls",
                 "grep -o x f | sort -u"):
         code, rule, _, _ = gate.decide(
@@ -1293,6 +1316,29 @@ def _():
                 raise AssertionError("install parser 缺少 %s" % need)
         if parser.allow_abbrev:
             raise AssertionError("install parser 必须关闭缩写")
+
+        fake_assets = TMP / "install-assets"
+        (fake_assets / "agent" / "hook").mkdir(parents=True, exist_ok=True)
+        (fake_assets / "agent" / "CHANGELOG.md").write_text(
+            "new-changelog\n", encoding="utf-8")
+        (fake_assets / "agent" / "hook" / "mode.py").write_text(
+            "# new\n", encoding="utf-8")
+        fake_target = TMP / "install-target"
+        (fake_target / "agent" / "hook").mkdir(parents=True, exist_ok=True)
+        (fake_target / "agent" / "CHANGELOG.md").write_text(
+            "old-changelog\n", encoding="utf-8")
+        (fake_target / "agent" / "hook" / "mode.py").write_text(
+            "# old\n", encoding="utf-8")
+        orig_assets = mod.ASSETS
+        mod.ASSETS = fake_assets
+        try:
+            copied, _ = mod.copy_agent(fake_target, False, True, ["hook"])
+        finally:
+            mod.ASSETS = orig_assets
+        eq((fake_target / "agent" / "CHANGELOG.md").read_text(encoding="utf-8"),
+           "new-changelog\n", "--only hook --force 应同步 agent/CHANGELOG.md")
+        if "CHANGELOG.md" not in copied:
+            raise AssertionError("--only 复制清单缺少 CHANGELOG.md：%s" % copied)
 
 
 @case("64 -m 模块调用与脚本身份：规范模块生效，影子/仓库外同名脚本 fail-closed")
@@ -1479,6 +1525,27 @@ def _():
         raise AssertionError("降级摘要缺少清单指引：%s" % long_text)
     if len(long_text) > 300:
         raise AssertionError("20 库降级摘要应 ≤300：%d" % len(long_text))
+    if "需自查" not in long_text:
+        raise AssertionError("L2 降级摘要应标注 actions 需自查：%s" % long_text)
+
+    mid_libs = [
+        {"id": "mid-%s" % c,
+         "scope": ["*.%s" % c],
+         "entry": ["agent/knowledge/mid-%s/00-使用说明-long-entry-name-%s.md" % (c, c),
+                   "agent/knowledge/mid-%s/00-索引.md" % c],
+         "actions": ["review"]}
+        for c in "abcde"
+    ]
+    (kd / "triggers.json").write_text(
+        json.dumps({"version": 1, "libraries": mid_libs}, ensure_ascii=False),
+        encoding="utf-8")
+    mid_text = mode._trigger_summary(fake)
+    if "动作:review" not in mid_text:
+        raise AssertionError("5 库中等规模应走 L1 紧凑格式：%s" % mid_text)
+    if "需自查" not in mid_text:
+        raise AssertionError("L1 紧凑摘要应标注 actions 需自查：%s" % mid_text)
+    if len(mid_text) > 300:
+        raise AssertionError("L1 紧凑摘要应 ≤300：%d" % len(mid_text))
 
     huge = [{"id": "very-long-library-name-%02d" % i,
              "scope": ["**/*.x%d" % i]} for i in range(30)]

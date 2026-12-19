@@ -154,6 +154,7 @@ def _brief_summary(root=None) -> str:
 
 
 TRIGGER_PREFIX = "知识库触发提示（triggers.json）："
+TRIGGER_ACTIONS_NOTE = "；actions 需自查，不自动判定"
 TRIGGER_TAIL = "；确无匹配写明依据，不得静默跳过（仅提示，非强制拦截）"
 
 
@@ -222,7 +223,8 @@ def _trigger_summary(root=None) -> str:
             bits.append("动作:" + "/".join(actions))
         compact_parts.append("%s[%s]" % (lib_id, ";".join(bits)))
     compact = (TRIGGER_PREFIX + "；".join(compact_parts) +
-               "；命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" + TRIGGER_TAIL)
+               "；命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" +
+               TRIGGER_ACTIONS_NOTE + TRIGGER_TAIL)
     if len(compact) <= 300:
         return compact
 
@@ -230,7 +232,7 @@ def _trigger_summary(root=None) -> str:
     ids = "、".join(lib_id for lib_id, _, _, _ in entries)
     return (TRIGGER_PREFIX + "全部库：" + ids +
             "；详见 agent/knowledge/triggers.json，命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" +
-            TRIGGER_TAIL)
+            TRIGGER_ACTIONS_NOTE + TRIGGER_TAIL)
 
 
 def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "") -> None:

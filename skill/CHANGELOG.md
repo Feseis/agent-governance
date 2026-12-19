@@ -15,6 +15,26 @@
 
 ---
 
+## 2026-12-20（fall 反馈：BrowserEvaluate 误判、控制流归因、升级同步与验证分层）
+
+改了什么：
+- `agent/hook/_common.py`（补丁由人工终端应用）：`extract_command` 仅对 shell 类工具读取 `tool_input.script`，非 shell 工具的 JS/evaluate `script` 不再按 shell 命令解析（修复 4 次 `BrowserEvaluate` 只读 DOM 求值被误判 `R-UNRESOLVED-TARGET`）；`READ_TOOLS` 增加 `browserevaluate`（宿主约定只读页面检查，plan/build 均放行）。
+- `agent/hook/gate.py`：plan 模式下先判 `for/while/if` 控制流并返回 `R-PLAN-SHELL` 与拆条提示，不再因循环头/体里的 `agent/hook` 路径字样误报 `R-PLAN-PROTECTED`；不放宽控制流（仍拒、需拆条或 build），build 下保持受保护路径 token 兜底；单条 `diff/cmp` 只读放行不变。
+- `agent/hook/mode.py`：`_trigger_summary` 的 L1 紧凑格式与 L2 全部库保底格式补「actions 需自查，不自动判定」，≤300 字与全库不丢不变。
+- `agent/hook/selftest.py`（仍 70 组，扩展现有用例）：case 14 补非 shell `script` 字段与 `BrowserEvaluate` 只读放行；case 59 补 plan 只读控制流归因 `R-PLAN-SHELL` 与 build 受保护兜底；case 63 补 `install.py --only hook --force` 同步顶层 `CHANGELOG.md`；case 67 补 L1/L2 含「需自查」与长度断言。
+- `skill/scripts/install.py`：`--only` 模式随 `--force` 同步复制顶层 `assets/agent/CHANGELOG.md`（升级后目标仓库不再停留在旧条目）。
+- 路径与升级说明：`skill/SKILL.md`、`docs/使用说明书.md`、`skill/references/02`/`04`、`README.md` 统一说明 `scripts/*.py` 在打包产物目录执行、`--target` 指向目标仓库、目标仓库不含 `scripts/`；`AGENTS.md.template` 与 `skill/assets/example-AGENTS.md` 的知识库校验行改为 `{{AGENT_KIT_DIR}}/scripts/check_knowledge.py`（示例填实际产物路径）。
+- 验证力度按风险分层：写入 `skill/references/01`、`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、根 `AGENTS.md`、`docs/使用说明书.md`；低风险样式/文案一次目视或计算样式确认即可，不堆叠隔离实例+浏览器代理+全量校验，高风险不降级；`tools/check_consistency.py` 新增关键词组。
+- 知识库约定：`agent/knowledge/README.md`、`_template/00-使用说明.md`、`skill/references/03` 补充「可执行检查跑在 build/交付链路，plan 下自定义脚本被 `R-PLAN-SHELL` 拒属设计拒绝」与 `triggers.json` scope 变化反向同步各库适用范围；`skill/references/04` 补误判条目与 selftest 覆盖说明。
+- `agent/docs` 新增 D-013（本轮裁决）与 T-008 进展（fall 宿主能力观察）；未实现 Phase 2 探针/阻塞/自动检查执行。
+
+升级既有项目：
+1. 规则层从产物目录人工终端同步：`py -3 scripts/install.py --target <repo> --only hook --force --host none`（同步 `agent/hook` 与 `agent/CHANGELOG.md`），同步后 `selftest` 70/70；
+2. 按新条目更新项目 `AGENTS.md`（验证风险分层、知识库校验命令用产物目录路径），按需更新知识库 `00-使用说明.md`（`triggers.json` scope 双向一致）；
+3. 验证：`python agent/hook/selftest.py` 70/70、`python agent/hook/doctor.py` 通过、在目标仓库运行 `py -3 "<产物目录>/scripts/verify.py" --target .` 20/20。
+
+---
+
 ## 2026-12-19（fall 反馈：触发摘要无损降级、提示/强制措辞、知识库可执行检查约定）
 
 改了什么：

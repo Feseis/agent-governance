@@ -263,6 +263,10 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
                     return _with_stop((C.DENY, "R-UNRESOLVED-TARGET",
                                        "写目标含无法静态解析的变量、通配或命令替换：%s" % cmd[:120],
                                        "改用固定字面量路径，或让用户手动执行"))
+        if mode == "plan" and analysis.get("ok"):
+            segs = analysis.get("segments") or []
+            if any((s.get("verb") or "") in P.CONTROL_FLOW_WORDS for s in segs):
+                return _with_stop(_plan_shell_deny(analysis, cmd))
         hit = _protected_from_analysis(analysis, guards, inline=(mode != "plan"))
         if hit:
             rule = "R-PLAN-PROTECTED" if mode == "plan" else "R-PROTECTED"

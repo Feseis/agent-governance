@@ -31,7 +31,7 @@ python scripts/install.py --target <目标仓库>
 python scripts/install.py --target <目标仓库> --only hook --force
 ```
 
-`install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。
+`install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`scripts/*.py` 均在打包产物目录执行，`--target` 指向目标仓库；目标仓库只安装 `agent/`，不含 `scripts/`；`--only hook --force` 也会同步 `agent/CHANGELOG.md`。
 
 它会做四件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、写 `.trae/hooks.json`、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
 
@@ -58,7 +58,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 - 代码风格优先给 1 段真实正例片段，不写形容词；每条规则对应一次实际错误，同一问题出现两次再补规则。
 - 新增一条前先删或合并一条，目标 ≤90 行，给后续留余量；`verify.py` 只硬性要求 ≤100 行；已满 100 行时合并/替换场景行，库路由交给 `agent/knowledge/triggers.json`，不得新增行（上限不配置化）。
 
-模板另带固定的「知识库」与收尾规则：指向 `agent/knowledge/<库名>/00-索引.md`，写清先列 3–8 条候选再读条目、项目规范优先、改条目同步索引、仅跨项目可复用原则才回写模板/references；收尾规则见 `references/03-文档资产.md`「任务收尾与知识沉淀」。这两块无需手填。知识库可选配 `agent/knowledge/triggers.json` 结构化触发清单，`mode.py` 每次用户消息注入触发摘要（仅提示不强制；目标 ≤300 字，超限无损降级为全部库 id + 清单路径，不静默丢库；`note` 不注入），`check_knowledge.py` 与 `verify.py` 会校验其结构。库的 `00-使用说明.md` 推荐写「可执行检查」段（命令/退出码/覆盖/不覆盖/失败处理；无则写「无，仅提示」）。
+模板另带固定的「知识库」与收尾规则：指向 `agent/knowledge/<库名>/00-索引.md`，写清先列 3–8 条候选再读条目、项目规范优先、改条目同步索引、仅跨项目可复用原则才回写模板/references；收尾规则见 `references/03-文档资产.md`「任务收尾与知识沉淀」。这两块无需手填。知识库可选配 `agent/knowledge/triggers.json` 结构化触发清单，`mode.py` 每次用户消息注入触发摘要（仅提示不强制；目标 ≤300 字，超限无损降级为全部库 id + 清单路径，不静默丢库；`note` 不注入；各档摘要均标注 `actions` 需自查），`check_knowledge.py` 与 `verify.py` 会校验其结构。库的 `00-使用说明.md` 推荐写「可执行检查」段（命令/退出码/覆盖/不覆盖/失败处理；无则写「无，仅提示」）；检查命令通常挂在 build 授权轮/交付链路执行，plan 下自定义脚本被拒属设计拒绝，不要绕过。
 
 拿不准怎么写时，看 `assets/example-AGENTS.md`——那是一个填好的实例。
 

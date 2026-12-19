@@ -44,11 +44,11 @@ __pycache__/
 
 - 安装时自动复制骨架：`README.md`（总约定）与 `_template/`（新库模板）；
 - 每个库有 `00-使用说明.md`、`00-索引.md` 与主题文件，先查索引摘 3–8 条，不通读全量；确无匹配要说明依据，不静默跳过；
-- 可选 `agent/knowledge/triggers.json` 结构化触发清单声明各库适用范围（路径/文件类型）、入口与动作标签；`mode.py` 每次用户消息注入触发摘要（仅提示不强制；目标 ≤300 字，超限无损降级为全部库 id + 清单路径，不静默丢库；`note` 仅人读不注入），`check_knowledge.py` 校验结构与一致性；
-- 与项目规范冲突时项目规范优先；条目改动须同步更新索引，库/入口变化同步触发清单；
+- 可选 `agent/knowledge/triggers.json` 结构化触发清单声明各库适用范围（路径/文件类型）、入口与动作标签；`mode.py` 每次用户消息注入触发摘要（仅提示不强制；目标 ≤300 字，超限无损降级为全部库 id + 清单路径，不静默丢库；`note` 仅人读不注入；各档摘要均标注 `actions` 需自查），`check_knowledge.py` 校验结构与一致性；
+- 与项目规范冲突时项目规范优先；条目改动须同步更新索引，库/入口或 scope 变化时双向同步触发清单与各库 `00-使用说明.md` 适用范围；
 - 不在 `protected_paths`：plan 下只读，build 授权轮内 agent 可迭代更新。
 
-`scripts/verify.py` 会检查知识库骨架存在、每库具备使用说明与索引、`AGENTS.md` 含「知识库」章节，以及存在时的 `triggers.json` 结构、库目录与入口。
+`scripts/verify.py`（在打包产物目录执行，`--target` 指向目标仓库）会检查知识库骨架存在、每库具备使用说明与索引、`AGENTS.md` 含「知识库」章节，以及存在时的 `triggers.json` 结构、库目录与入口。
 
 ## 版本控制与提交
 
@@ -71,7 +71,7 @@ __pycache__/
 | 锚点有效 | 给一条 doc 设 `--anchor` 后跑 check | 路径不存在即不通过 |
 | 可重建 | 删掉 docs.db，`ai_doc.py load --in agent/docs/docs.dump.sql` | 数据完整回来 |
 | 可移植 | AGENTS.md 里搜不到项目源码路径 | 只保留治理命令路径 |
-| 知识库骨架 | `python scripts/verify.py --target <repo>` | `agent/knowledge/README.md` 存在、每库有 `00-使用说明.md` 与 `00-索引.md`、AGENTS.md 含知识库章节 |
+| 知识库骨架 | 在产物目录跑 `py -3 scripts/verify.py --target <repo>` | `agent/knowledge/README.md` 存在、每库有 `00-使用说明.md` 与 `00-索引.md`、AGENTS.md 含知识库章节 |
 
 ## 设计边界：什么不该进 hook
 
@@ -85,7 +85,7 @@ __pycache__/
 - 宿主若不提供用户消息事件，`mode.py` 只能由 agent 主动调用；漏调时状态不变，会一直沿用上一次判定（默认不按时间过期）。
 - plan 是单向门：治理文件（`agent/hook`、状态目录）在所有模式下对 agent 只读，agent 无法改 `mode.py`、`config.json` 或 hook 代码提权；出口只有用户下一条 `do`/`/do` 或人工终端执行。
 - 模式状态按会话分槽（`modes/`）：不同会话互不覆盖、互不继承；写入时清理超过 30 天未更新的槽，会话槽超过 100 个时清理最旧槽（保留 manual 与当前槽）。被清理会话下落回 plan，需要重发 `do`。
-- plan 模式只放行白名单内的只读命令，自定义脚本会被误伤——加进 `gate.READ_ONLY_CMDS` 并补用例。
+- plan 模式只放行白名单内的只读命令与只读工具，自定义脚本（含知识库「可执行检查」）会被拒（`R-PLAN-SHELL`），属设计拒绝；放到 build 授权轮/交付链路执行，不要绕过。
 - 没有影子模式（默认直接拦截）：误判只能改脚本，所以 `selftest.py` 是唯一安全网，改动规则后必须重跑。
 - `ai_doc.py` 的检索是 `LIKE`，数据量大时可升级为 FTS5（`schema.sql` 末尾有注释）。
 - `verify` 是会执行的命令，只写你自己信任的内容；它证明"结论仍成立"，不证明"结论正确"。

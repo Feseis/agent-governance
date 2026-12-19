@@ -36,6 +36,9 @@ def copy_agent(target: Path, dry: bool, force: bool, only=None) -> tuple:
     copied, skipped = [], []
     files = []
     if only:
+        top_changelog = src_root / "CHANGELOG.md"
+        if top_changelog.is_file():
+            files.append(top_changelog)          # 组件升级也同步更新日志
         for name in only:
             comp = src_root / name
             if comp.is_dir():
@@ -235,7 +238,8 @@ def main() -> int:
     if only:
         say("\n下一步：")
         say("  1. 更新 hook 后跑 python agent/hook/selftest.py 与 doctor.py 确认")
-        say("  2. 按 agent/CHANGELOG.md 当前条目完成 AGENTS.md 等手工同步")
+        say("  2. 按 agent/CHANGELOG.md 当前条目完成 AGENTS.md 等手工同步"
+            "（--force 时 CHANGELOG.md 已同步）")
         return 0
 
     say("\n下一步：")

@@ -60,6 +60,10 @@ EXEC_CHECK_FILES = (
     "agent/knowledge/_template/00-使用说明.md", "agent/knowledge/README.md",
     "skill/references/03-文档资产.md", "docs/使用说明书.md", "skill/SKILL.md",
 )
+VERIFY_RISK_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/references/01-模型与边界.md",
+)
 
 
 def count_cases(path: Path) -> int:
@@ -147,6 +151,13 @@ def check(root: Path) -> list:
             continue
         if ACCEPT_PHRASE not in text:
             errors.append("%s 缺少验收偏好口径（需含「%s」）" % (rel, ACCEPT_PHRASE))
+
+    for rel in VERIFY_RISK_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "风险分层" not in text:
+            errors.append("%s 缺少验证力度风险分层口径（需含「风险分层」）" % rel)
 
     for rel in COUNT_HOOK_FILES:
         text = require_file(root / rel)

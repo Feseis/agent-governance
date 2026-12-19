@@ -245,7 +245,8 @@ def clear_modes() -> None:
 
 TOOL_KEYS = ("tool", "tool_name", "name", "action")
 INPUT_KEYS = ("tool_input", "input", "arguments", "args", "params")
-CMD_KEYS = ("command", "cmd", "shell", "script")
+CMD_KEYS = ("command", "cmd", "shell")
+CMD_SCRIPT_KEYS = ("script",)       # 仅 shell 类工具读取；浏览器 evaluate 的 JS 不是命令
 MSG_KEYS = ("message", "user_message", "prompt", "text")
 
 
@@ -306,7 +307,11 @@ def tool_input(event: dict) -> dict:
 
 def extract_command(event: dict) -> str:
     inp = tool_input(event)
-    for k in CMD_KEYS:
+    tool = tool_name(event)
+    keys = list(CMD_KEYS)
+    if is_shell_tool(tool) or "script" in tool.lower():
+        keys += list(CMD_SCRIPT_KEYS)
+    for k in keys:
         for src in (inp, event):
             v = src.get(k) if isinstance(src, dict) else None
             if isinstance(v, str) and v.strip():
@@ -342,6 +347,7 @@ READ_TOOLS = {
     "grep", "search", "search_files", "glob", "list", "list_dir", "ls",
     "find", "stat", "diff", "get_file", "read_multiple_files",
     "websearch", "web_search", "webfetch", "web_fetch",
+    "browserevaluate", "browser_evaluate",   # 宿主约定只读页面检查
     "skill", "load_skill",
     # 非文件写类的安全工具：不碰仓库内容，plan 模式也应放行
     "askuserquestion", "new_context", "todowrite", "toolsearch",
