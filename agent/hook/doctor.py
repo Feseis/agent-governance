@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 import _common as C
+import pending as pending_store
 import proc_guard
 
 
@@ -43,14 +44,20 @@ def agents_issues(root: Path) -> list:
     return issues
 
 
-def audit_stats(sd: Path) -> int:
-    path = Path(sd) / C.AUDIT_NAME
+def _parse_since(text: str):
+    t = (text or "").strip().replace(" ", "T")
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(t, fmt).strftime("%Y-%m-%dT%H:%M:%S")
+        except ValueError:
+            continue
+    return None
+
+
+def _audit_records(path: Path, since: str = "", rules: str = "") -> list:
+    out = []
     if not path.exists():
-        print("还没有审计记录")
-        return 0
-    decisions = defaultdict(int)
-    rules = defaultdict(int)
-    total = 0
+        return out
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.strip():
             continue
@@ -58,32 +65,104 @@ def audit_stats(sd: Path) -> int:
             rec = json.loads(line)
         except Exception:
             continue
-        total += 1
+        if since and str(rec.get("ts") or "") < since:
+            continue
+        if rules and str(rec.get("rules") or "") != rules:
+            continue
+        out.append((line, rec))
+    return out
+
+
+def audit_stats(sd: Path, since: str = "", rules: str = "") -> int:
+    path = Path(sd) / C.AUDIT_NAME
+    if not path.exists():
+        print("还没有审计记录")
+        return 0
+    records = _audit_records(path, since, rules)
+    decisions = defaultdict(int)
+    by_rule = defaultdict(int)
+    by_rev = defaultdict(int)
+    for _raw, rec in records:
         d = rec.get("decision") or "unknown"
         decisions[d] += 1
         if d in ("deny", "error"):
-            rules[rec.get("rule") or "(无规则名)"] += 1
-    print("审计统计：%d 条" % total)
+            by_rule[rec.get("rule") or "(无规则名)"] += 1
+        by_rev[rec.get("rules") or "(无指纹/旧规则层)"] += 1
+    scope = []
+    if since:
+        scope.append("自 %s" % since)
+    if rules:
+        scope.append("指纹 %s" % rules)
+    print("审计统计：%d 条%s" % (
+        len(records), ("（%s）" % "，".join(scope)) if scope else ""))
     print("  放行 %d / 拒绝 %d / 异常 %d" % (
         decisions.get("allow", 0), decisions.get("deny", 0), decisions.get("error", 0)))
-    if rules:
+    if by_rule:
         print("按规则：")
-        for rule, n in sorted(rules.items(), key=lambda kv: (-kv[1], kv[0])):
+        for rule, n in sorted(by_rule.items(), key=lambda kv: (-kv[1], kv[0])):
             print("  %-24s %d" % (rule, n))
+    if by_rev:
+        current = C.rules_rev()
+        print("按规则指纹：")
+        for rev, n in sorted(by_rev.items(), key=lambda kv: (-kv[1], kv[0])):
+            tag = "（当前）" if rev == current else "（旧规则层）"
+            print("  %-24s %d%s" % (rev, n, tag))
+    return 0
+
+
+def audit_denies(sd: Path, since: str = "", rules: str = "", last: int = 20) -> int:
+    path = Path(sd) / C.AUDIT_NAME
+    if not path.exists():
+        print("还没有审计记录")
+        return 0
+    records = [(raw, rec) for raw, rec in _audit_records(path, since, rules)
+               if rec.get("decision") in ("deny", "error")]
+    if not records:
+        print("无拒绝/异常记录")
+        return 0
+    shown = records[-last:] if last > 0 else records
+    print("拒绝/异常记录：过滤后 %d 条，显示 %d 条" % (len(records), len(shown)))
+    for _raw, rec in shown:
+        print("  %s | %s | %s | mode=%s | rules=%s | cmd_len=%s" % (
+            rec.get("ts") or "-", rec.get("decision") or "-",
+            rec.get("rule") or "-", rec.get("mode") or "-",
+            rec.get("rules") or "(无指纹)", rec.get("cmd_len") or "-"))
+        if rec.get("reason"):
+            print("      reason: %s" % rec["reason"])
+        if rec.get("cmd"):
+            print("      cmd: %s" % rec["cmd"])
     return 0
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description="agent-kit doctor", allow_abbrev=False)
-    p.add_argument("--last", type=int, default=5, help="显示最近几条审计")
+    p.add_argument("--last", type=int, default=None, help="显示最近几条审计（默认 5；--denies 默认 20）")
     p.add_argument("--window", type=int, default=10,
                    help="审计新鲜度窗口（分钟），超过即判定 hook 未接线")
     p.add_argument("--stats", action="store_true",
-                   help="只输出审计统计（放行/拒绝/按规则计数）")
+                   help="只输出审计统计（放行/拒绝/按规则/按规则指纹计数）")
+    p.add_argument("--denies", action="store_true",
+                   help="列出拒绝/异常记录（可与 --stats/--since/--rules/--last 组合）")
+    p.add_argument("--since", default="",
+                   help="只看该时间之后的记录：YYYY-MM-DD[THH:MM[:SS]]")
+    p.add_argument("--rules", default="", help="只匹配该规则指纹（audit.rules）")
     args = p.parse_args()
 
-    if args.stats:
-        return audit_stats(C.state_dir(create=False))
+    since = ""
+    if args.since:
+        since = _parse_since(args.since)
+        if not since:
+            print("[doctor] --since 格式应为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]",
+                  file=sys.stderr)
+            return 2
+    if args.stats or args.denies:
+        sd_stats = C.state_dir(create=False)
+        if args.stats:
+            audit_stats(sd_stats, since=since, rules=args.rules)
+        if args.denies:
+            audit_denies(sd_stats, since=since, rules=args.rules,
+                         last=(20 if args.last is None else args.last))
+        return 0
 
     ok = True
 
@@ -95,6 +174,7 @@ def main() -> int:
 
     root = C.repo_root()
     _line("repo", str(root))
+    _line("规则指纹", C.rules_rev() or "未知")
 
     if (root / "AGENTS.md").exists():
         issues = agents_issues(root)
@@ -151,18 +231,42 @@ def main() -> int:
     if stale:
         _line("提示", "%d 个过期无 pid 登记已忽略；人工终端执行 py -3 agent/hook/proc_guard.py clear --stale 清理（下次登记长时进程时也会自动清理）" % len(stale))
 
+    pending_items = pending_store.open_items()
+    pending_stale = []
+    now_ts = time.time()
+    for it in pending_items:
+        try:
+            ts = datetime.strptime(it.get("ts") or "", "%Y-%m-%dT%H:%M:%S")
+            if now_ts - ts.timestamp() > pending_store.PENDING_STALE_DAYS * 86400:
+                pending_stale.append(it)
+        except Exception:
+            pass
+    if not pending_items:
+        _line("挂起项", "无")
+    else:
+        stale_ids = {it.get("id") for it in pending_stale}
+        _line("挂起项", "%d 项未关闭 / %d 项陈旧（>%d 天）" % (
+            len(pending_items), len(pending_stale), pending_store.PENDING_STALE_DAYS))
+        for it in pending_items[:5]:
+            mark = " [陈旧]" if it.get("id") in stale_ids else ""
+            _line("", "%s[%s]%s %s" % (
+                it.get("id"), it.get("kind"), mark, it.get("text") or ""))
+        if len(pending_items) > 5:
+            _line("", "其余 %d 项见 py -3 agent/hook/pending.py list" % (
+                len(pending_items) - 5))
+
     audit_path = sd / C.AUDIT_NAME
     if audit_path.exists():
-        lines = [ln for ln in audit_path.read_text(encoding="utf-8", errors="replace")
-                 .strip().splitlines() if ln.strip()]
-        _line("审计", "%d 条" % len(lines))
-        for line in lines[-args.last:]:
-            print("  " + line)
+        recs = _audit_records(audit_path, since, args.rules)
+        _line("审计", "%d 条%s" % (
+            len(recs), "（已按条件过滤）" if (since or args.rules) else ""))
+        display_last = 5 if args.last is None else max(1, args.last)
+        for raw, _rec in recs[-display_last:]:
+            print("  " + raw)
         newest = None
         newest_host = None
-        for line in lines:
+        for _raw, rec in recs:
             try:
-                rec = json.loads(line)
                 ts = datetime.strptime(rec.get("ts", ""), "%Y-%m-%dT%H:%M:%S")
             except Exception:
                 continue

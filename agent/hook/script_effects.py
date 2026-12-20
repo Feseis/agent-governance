@@ -16,6 +16,7 @@ import os
 import re
 
 import _common as C
+import shell_lex as L
 
 HELP_FLAGS = ("-h", "--help")
 VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
@@ -47,6 +48,7 @@ CANONICAL = {
     "agent/hook/pending.py": "_pending_spec",
     "agent/hook/proc_guard.py": "_proc_guard_spec",
     "agent/hook/doctor.py": "_plain_read",
+    "agent/hook/sqlite_ro.py": "_plain_read",
     "agent/hook/selftest.py": "_plain_read",
     "agent/docs/ai_doc.py": "_ai_doc_spec",
     "agent/docs/selftest_docs.py": "_plain_read",
@@ -65,6 +67,7 @@ MODULES = {
     "agent.hook.pending": "agent/hook/pending.py",
     "agent.hook.proc_guard": "agent/hook/proc_guard.py",
     "agent.hook.doctor": "agent/hook/doctor.py",
+    "agent.hook.sqlite_ro": "agent/hook/sqlite_ro.py",
     "agent.hook.selftest": "agent/hook/selftest.py",
     "agent.docs.ai_doc": "agent/docs/ai_doc.py",
     "agent.docs.selftest_docs": "agent/docs/selftest_docs.py",
@@ -80,6 +83,9 @@ MODULES = {
 # ---------------------------------------------------------------- 通用工具
 
 def strip_quotes(token: str) -> str:
+    """兼容入口：Word 已由 shell_lex 解码，原样返回（保留动态标记）；普通字符串维持旧行为。"""
+    if isinstance(token, L.Word):
+        return token
     t = str(token or "").strip()
     if len(t) >= 2 and t[0] == t[-1] and t[0] in ("'", '"'):
         t = t[1:-1]
@@ -88,11 +94,21 @@ def strip_quotes(token: str) -> str:
 
 def literal_value(text: str) -> bool:
     """同命令赋值只有纯字面量才参与静态传播；含动态展开/通配的不算。"""
-    return bool(text) and not re.search(r"[`*?$()<>]", text)
+    if isinstance(text, L.Word):
+        if text.is_dynamic():
+            return False
+    s = str(text or "")
+    return bool(s) and not re.search(r"[`*?$()<>]", s)
 
 
 def expand_target(text: str, env: dict = None) -> tuple:
-    """展开写/删目标里的静态变量；返回 (value, unresolved)。"""
+    """展开写/删目标里的静态变量；返回 (value, unresolved)。
+
+    Word 按词法层记录的模板/动态标记处理（引号内 `\\$`、单引号等是字面量，
+    不误判为变量；未转义变量/通配/命令替换仍 unresolved）；普通字符串走兼容扫描。
+    """
+    if isinstance(text, L.Word):
+        return text.expand(env)
     s = str(text or "")
     if not s:
         return s, False

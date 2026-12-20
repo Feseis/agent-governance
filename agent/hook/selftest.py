@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,7 @@ import net_guard
 import pending
 import proc_guard
 import script_effects as E
+import sqlite_ro
 
 CASES = []
 TMP = Path(tempfile.mkdtemp(prefix="agenthook-"))
@@ -1768,6 +1770,295 @@ def _():
         raise AssertionError("plan 上下文缺少 blocked-check 提示：%s" % pctx)
     if pfile.exists():
         pfile.unlink()
+
+
+@case("72 引号/转义词法：转义 $ 与引号内字面量、活跃语法边界")
+def _():
+    # 双引号内 \$ 是字面量 $，不再误判为变量展开（反馈 P-012）
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": 'rm -f "build/RootFixCheck\\$Rules.class"'}},
+        mode="build")
+    eq(code, C.ALLOW, "转义 $ 文件名应放行: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "rm -f 'build/RootFixCheck$Rules.class'"}},
+        mode="build")
+    eq(code, C.ALLOW, "单引号内 $ 字面量应放行: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": 'rm -f "build/RootFixCheck$UNKNOWN.class"'}},
+        mode="build")
+    eq(code, C.DENY, "未转义未知变量仍拒")
+    if rule not in ("R-FS-NOTARGET", "R-UNRESOLVED-TARGET"):
+        raise AssertionError("规则不符：%s" % rule)
+    # 双引号内 \\ 后跟变量仍是活跃展开；未知变量仍未解析
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": r'D=build/out && echo hi > "build/x-\\$D"'}},
+        mode="build")
+    eq(code, C.ALLOW, "转义反斜杠后变量应展开: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": r'echo hi > "build/x-\\$UNKNOWN"'}},
+        mode="build")
+    eq(code, C.DENY, "转义反斜杠后未知变量应拒")
+    eq(rule, "R-UNRESOLVED-TARGET", "规则")
+    # 引号内通配符是字面文件名；Windows 风格删除动词仍按保守通配拒绝
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "rm -f 'build/*.log'"}},
+        mode="build")
+    eq(code, C.ALLOW, "POSIX 单引号字面通配应放行: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": r"rm -f build/\*.log"}},
+        mode="build")
+    eq(code, C.ALLOW, "转义通配符字面量应放行: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": 'Remove-Item "build/*.log"'}},
+        mode="build")
+    eq(code, C.DENY, "Windows 删除动词保留保守通配拒绝")
+    eq(rule, "R-FS-WILDCARD", "规则")
+    # 引号内命令替换是字面量；引号外/双引号内仍是活跃 eval
+    for cmd in ("echo '$(whoami)'", "echo '`'"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "单引号内命令替换字面量放行：%s -> %s" % (cmd, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": 'echo "$(whoami)"'}},
+        mode="plan")
+    eq(code, C.DENY, "双引号内命令替换仍拒")
+    # 受保护路径经转义/引号写入仍拒
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": r'echo x > "agent/hook/\$x"'}},
+        mode="build")
+    eq(code, C.DENY, "转义 $ 的受保护路径仍拒")
+    eq(rule, "R-PROTECTED", "规则")
+    # 引号内重定向符不是重定向
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": 'echo "a > b"'}},
+        mode="plan")
+    eq(code, C.ALLOW, "引号内重定向符仍为字面量: %s" % rule)
+
+
+@case("73 只读诊断 netstat 管道放行，写重定向与未知命令仍拒")
+def _():
+    cmd = 'netstat -ano | grep LISTENING | grep -E ":8893|:8889" || echo "8893 free"'
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+    eq(code, C.ALLOW, "netstat 只读管道应放行: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "netstat -ano > out.txt"}},
+        mode="plan")
+    eq(code, C.DENY, "netstat 写重定向应拒")
+    eq(rule, "R-PLAN-SHELL", "规则")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "wmic os get caption"}},
+        mode="plan")
+    eq(code, C.DENY, "未知命令仍拒")
+    eq(rule, "R-PLAN-SHELL", "规则")
+
+
+@case("74 audit 记录规则指纹与 cmd_len，reason 也脱敏")
+def _():
+    audit_file = C.state_dir() / C.AUDIT_NAME
+    if audit_file.exists():
+        audit_file.unlink()
+    env = dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1")
+
+    def run_gate(command):
+        subprocess.run([sys.executable, str(HERE / "gate.py")],
+                       input=json.dumps({"tool": "Shell", "tool_input": {"command": command}}),
+                       capture_output=True, text=True, env=env)
+        return json.loads(audit_file.read_text(encoding="utf-8")
+                          .strip().splitlines()[-1])
+
+    long_cmd = "git status " + "a" * 260
+    rec = run_gate(long_cmd)
+    eq(rec.get("decision"), "allow", "长命令放行")
+    eq(len(rec.get("cmd") or ""), 200, "allow 的 cmd 仍截断 200")
+    eq(rec.get("cmd_len"), len(long_cmd), "cmd_len 记录原始长度")
+    rev = rec.get("rules") or ""
+    eq(len(rev), 12, "rules 为 12 位指纹")
+    eq(rev, C.rules_rev(), "rules 等于当前规则层指纹")
+
+    secret_cmd = "py -3 agent/docs/ai_doc.py search --token=SECRET123"
+    rec2 = run_gate(secret_cmd)
+    eq(rec2.get("decision"), "deny", "plan 下非只读 ai_doc 拒绝")
+    eq(rec2.get("rules"), C.rules_rev(), "deny 也带指纹")
+    eq(rec2.get("cmd_len"), len(secret_cmd), "deny 的 cmd_len")
+    if "SECRET123" in json.dumps(rec2, ensure_ascii=False):
+        raise AssertionError("审计 reason/cmd 未脱敏：%s" % rec2)
+
+
+@case("75 触发清单 hint：可注入短约束优先，note 仍不注入，预算内不丢库")
+def _():
+    fake = TMP / "triggers-hint-root"
+    kd = fake / "agent" / "knowledge"
+    kd.mkdir(parents=True, exist_ok=True)
+    libs = [
+        {"id": "effective-java", "scope": ["**/*.java"],
+         "entry": ["agent/knowledge/effective-java/00-使用说明.md"],
+         "actions": ["cross-module", "public-api"],
+         "hint": "跨模块/公共API/协议必读", "note": "NOTE-NOT-INJECT"},
+        {"id": "tile-art", "scope": ["src_assets/**", "assets/tile/**"],
+         "entry": ["agent/knowledge/tile-art/00-索引.md"],
+         "actions": ["pixel-art"], "hint": "像素绘制/动画/特效素材"},
+        {"id": "map-editor", "scope": [".ai/tools/map-editor.html"],
+         "entry": ["agent/knowledge/map-editor/00-索引.md"],
+         "actions": ["map-edit"], "hint": "地图/区块/光照数据"},
+        {"id": "asset-editor", "scope": [".ai/tools/asset-editor.html"],
+         "entry": ["agent/knowledge/asset-editor/00-索引.md"],
+         "actions": ["asset-editor"], "hint": "素材编辑器/保存链路"},
+        {"id": "effective-frontend", "scope": [".ai/tools/**/*.html", ".ai/tools/**/*.js"],
+         "entry": ["agent/knowledge/effective-frontend/00-索引.md"],
+         "actions": ["frontend-code"], "hint": "DOM/异步/存储/安全改必读"},
+    ]
+    (kd / "triggers.json").write_text(
+        json.dumps({"version": 1, "libraries": libs}, ensure_ascii=False),
+        encoding="utf-8")
+    text = mode._trigger_summary(fake)
+    if len(text) > 300:
+        raise AssertionError("带 hint 摘要超长：%d" % len(text))
+    for lib in libs:
+        if lib["id"] not in text:
+            raise AssertionError("摘要丢库 %s：%s" % (lib["id"], text))
+        if lib["hint"] not in text:
+            raise AssertionError("摘要缺 hint %s：%s" % (lib["hint"], text))
+    if "NOTE-NOT-INJECT" in text:
+        raise AssertionError("note 仍不应注入：%s" % text)
+    for need in ("需自查", "仅提示", "3–8"):
+        if need not in text:
+            raise AssertionError("摘要缺 %s：%s" % (need, text))
+
+
+@case("76 sqlite_ro 受控只读查询与 plan 白名单")
+def _():
+    db = TMP / "ro-test.db"
+    if db.exists():
+        db.unlink()
+    conn = sqlite3.connect(str(db))
+    conn.execute("CREATE TABLE t (id INTEGER, name TEXT)")
+    conn.executemany("INSERT INTO t VALUES (?, ?)", [(1, "a"), (2, "b"), (3, "c")])
+    conn.commit()
+    conn.close()
+    res = sqlite_ro.run_query(str(db), "SELECT id, name FROM t ORDER BY id", limit=10)
+    eq(res["columns"], ["id", "name"], "列")
+    eq(res["row_count"], 3, "行数")
+    eq(res["rows"][0], [1, "a"], "首行")
+    eq(res["truncated"], False, "未截断")
+    res2 = sqlite_ro.run_query(str(db), "SELECT id FROM t ORDER BY id", limit=2)
+    eq(res2["row_count"], 2, "limit 行数")
+    eq(res2["truncated"], True, "截断标记")
+    bad = (
+        "INSERT INTO t VALUES (9, 'z')",
+        "DELETE FROM t",
+        "DROP TABLE t",
+        "PRAGMA journal_mode=WAL",
+        "ATTACH DATABASE ':memory:' AS x",
+        "SELECT 1; DELETE FROM t",
+        ".shell echo hi",
+        "SELECT writefile('ro-evil.txt', 'x')",
+    )
+    for sql in bad:
+        try:
+            sqlite_ro.run_query(str(db), sql)
+            raise AssertionError("应拒绝 SQL：%s" % sql)
+        except sqlite_ro.ReadOnlyError:
+            pass
+    eq(sqlite_ro.run_query(str(db), "SELECT count(*) AS n FROM t")["rows"][0][0], 3,
+       "写语句不得生效")
+    for m in ("plan", "build"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand",
+             "tool_input": {"command": "py -3 agent/hook/sqlite_ro.py --db agent/docs/docs.db "
+                                      "--sql \"SELECT count(*) FROM doc\""}},
+            mode=m)
+        eq(code, C.ALLOW, "sqlite_ro 应放行 (%s)：%s" % (m, rule))
+    code, rule, _, hint = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "sqlite3 agent/docs/docs.db \"SELECT 1\""}},
+        mode="plan")
+    eq(code, C.DENY, "直接 sqlite3 plan 应拒")
+    eq(rule, "R-PLAN-SHELL", "规则")
+    if "sqlite_ro.py" not in hint:
+        raise AssertionError("应提示改用 sqlite_ro.py：%s" % hint)
+
+
+@case("77 doctor 过滤/指纹统计与挂起项展示，pending 摘要无损短标签")
+def _():
+    audit_file = C.state_dir() / C.AUDIT_NAME
+    if audit_file.exists():
+        audit_file.unlink()
+    recs = [
+        {"tool": "RunCommand", "mode": "plan", "decision": "allow", "rule": "",
+         "reason": "", "host": True, "session": "s", "cmd": "git status",
+         "cmd_len": 10, "rules": "oldrev000001", "ts": "2026-12-19T10:00:00"},
+        {"tool": "RunCommand", "mode": "plan", "decision": "deny",
+         "rule": "R-PLAN-SHELL", "reason": "旧拒绝", "host": True, "session": "s",
+         "cmd": "py -3 x", "cmd_len": 8, "rules": "oldrev000001",
+         "ts": "2026-12-19T11:00:00"},
+        {"tool": "RunCommand", "mode": "plan", "decision": "deny",
+         "rule": "R-PLAN-SHELL", "reason": "新拒绝", "host": True, "session": "s",
+         "cmd": "py -3 y --token=***", "cmd_len": 12, "rules": C.rules_rev(),
+         "ts": "2026-12-20T10:00:00"},
+    ]
+    audit_file.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in recs) + "\n",
+        encoding="utf-8")
+    env = dict(os.environ, AGENT_KIT_STATE=str(TMP), PYTHONUTF8="1",
+               PYTHONIOENCODING="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(HERE / "doctor.py"), "--stats", "--since", "2026-12-20",
+         "--denies", "--last", "5"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    out = proc.stdout or ""
+    if proc.returncode != 0:
+        raise AssertionError("doctor --stats --denies 失败：%s %s" % (out, proc.stderr))
+    for need in ("审计统计：1 条", "拒绝 1", "规则指纹", C.rules_rev(),
+                 "新拒绝", "R-PLAN-SHELL"):
+        if need not in out:
+            raise AssertionError("doctor 过滤输出缺 %s：%s" % (need, out))
+    if "旧拒绝" in out or "oldrev000001" in out:
+        raise AssertionError("--since 应过滤旧记录：%s" % out)
+
+    proc2 = subprocess.run([sys.executable, str(HERE / "doctor.py"), "--stats"],
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=env)
+    out2 = proc2.stdout or ""
+    for need in ("3 条", "oldrev000001", "（旧规则层）", "（当前）"):
+        if need not in out2:
+            raise AssertionError("doctor 指纹统计缺 %s：%s" % (need, out2))
+
+    pfile = TMP / pending.PENDING_NAME
+    if pfile.exists():
+        pfile.unlink()
+    ids = []
+    for i in range(5):
+        item = pending.add_item("todo", "遗留事项编号 %d 的较长说明文字用于占位" % i,
+                                target="lib-x")
+        ids.append(item["id"])
+    sm = pending.summary()
+    if len(sm) > 220:
+        raise AssertionError("摘要超预算：%d %s" % (len(sm), sm))
+    for pid in ids:
+        if pid not in sm:
+            raise AssertionError("摘要丢编号 %s：%s" % (pid, sm))
+    if "等共" in sm and all(pid in sm for pid in ids):
+        raise AssertionError("全部短标签已放下时不应再报等共：%s" % sm)
+
+    entries = [json.loads(ln) for ln in pfile.read_text(encoding="utf-8").splitlines()
+               if ln.strip()]
+    for e in entries:
+        if e.get("id") == ids[0]:
+            e["ts"] = "2026-12-01T00:00:00"
+    pfile.write_text("\n".join(json.dumps(e, ensure_ascii=False) for e in entries) + "\n",
+                     encoding="utf-8")
+    proc3 = subprocess.run([sys.executable, str(HERE / "doctor.py")],
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=env)
+    out3 = proc3.stdout or ""
+    for need in ("挂起项", "5 项未关闭", "陈旧", ids[0], "[陈旧]"):
+        if need not in out3:
+            raise AssertionError("doctor 挂起项输出缺 %s：%s" % (need, out3))
 
 
 def main() -> int:

@@ -172,29 +172,62 @@ def drop_item(pid: str, reason: str) -> dict:
     return _close(pid, "drop", reason=reason)
 
 
+PENDING_STALE_DAYS = 7
+
+
 def summary(limit: int = 3, max_chars: int = 220) -> str:
-    """给 mode.py 注入用的紧凑摘要；有预算截断展示条数但报出总数。"""
+    """给 mode.py 注入用的紧凑摘要：预算内无损列项，放不下才截短并报总数。
+
+    顺序：全部全文（放得下）→ 全部「P-xxx[kind]」短标签（不丢编号）→ 前缀 + 等共 N 项。
+    """
     items = open_items()
     if not items:
         return ""
-    parts = []
-    used = 0
-    for item in items[:limit]:
+    total = len(items)
+    tail = "（完整：py -3 agent/hook/pending.py list）"
+    prefix = "挂起账本 %d 项：" % total
+
+    def full_label(item):
         label = "%s[%s] %s" % (item["id"], item["kind"], item["text"])
         if item.get("target"):
             label += "→" + item["target"]
-        if used + len(label) + 1 > max_chars:
-            if not parts:
-                label = label[:max(20, max_chars - 10)] + "…"
-            else:
-                break
+        return label
+
+    full_body = "；".join(full_label(i) for i in items)
+    if len(prefix + full_body + tail) <= max_chars:
+        return prefix + full_body + tail
+    compact = ["%s[%s]" % (i["id"], i["kind"]) for i in items]
+    compact_body = "、".join(compact)
+    if len(prefix + compact_body + tail) <= max_chars:
+        return prefix + compact_body + tail
+
+    if total <= limit:
+        parts, used = [], 0
+        for item in items:
+            label = full_label(item)
+            if used + len(label) + 1 > max_chars:
+                if not parts:
+                    label = label[:max(20, max_chars - 20)] + "…"
+                else:
+                    break
+            parts.append(label)
+            used += len(label) + 1
+        body = "；".join(parts)
+        if len(parts) < total:
+            body += "；等共 %d 项" % total
+        return prefix + body + tail
+
+    room = max(20, max_chars - len(prefix) - len(tail) - 8)
+    parts, used = [], 0
+    for label in compact:
+        if used + len(label) + 1 > room:
+            break
         parts.append(label)
         used += len(label) + 1
-    body = "；".join(parts)
-    if len(parts) < len(items):
-        body += "；等共 %d 项" % len(items)
-    return "挂起账本 %d 项：%s（完整：py -3 agent/hook/pending.py list）" % (
-        len(items), body)
+    body = "、".join(parts) if parts else compact[0][:room]
+    if len(parts) < total:
+        body += "…等共 %d 项" % total
+    return prefix + body + tail
 
 
 def build_parser() -> argparse.ArgumentParser:

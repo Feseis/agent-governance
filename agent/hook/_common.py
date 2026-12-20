@@ -573,14 +573,44 @@ _REDACT_RULES = [
 ]
 
 CMD_AUDIT_MAX = 200
+REASON_AUDIT_MAX = 300
+_RULES_REV = None
 
 
-def redact_cmd(cmd: str) -> str:
-    """审计用命令摘要：先脱敏 token/密码/Auth 等敏感值，再截断。"""
-    text = str(cmd or "")
+def redact_text(text: str) -> str:
+    """审计用脱敏：token/密码/Auth 等敏感值替换为 ***。"""
+    text = str(text or "")
     for pattern, repl in _REDACT_RULES:
         text = pattern.sub(repl, text)
-    return text[:CMD_AUDIT_MAX]
+    return text
+
+
+def redact_cmd(cmd: str, limit: int = CMD_AUDIT_MAX) -> str:
+    """审计用命令摘要：先脱敏 token/密码/Auth 等敏感值，再按上限截断。"""
+    return redact_text(cmd)[:limit]
+
+
+def rules_rev() -> str:
+    """当前规则层指纹：agent/hook/*.py（不含 selftest.py）内容哈希前 12 位。
+
+    audit 每条记录写入该指纹，用于区分升级前旧规则层历史记录与当前规则层缺陷。
+    """
+    global _RULES_REV
+    if _RULES_REV is not None:
+        return _RULES_REV
+    here = Path(__file__).resolve().parent
+    h = hashlib.sha256()
+    try:
+        files = sorted(p for p in here.glob("*.py") if p.name != "selftest.py")
+        for p in files:
+            h.update(p.name.encode("utf-8"))
+            h.update(b"\0")
+            h.update(p.read_bytes())
+            h.update(b"\0")
+    except Exception:
+        return ""
+    _RULES_REV = h.hexdigest()[:12]
+    return _RULES_REV
 
 
 def audit(record: dict) -> None:
@@ -610,12 +640,14 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
         "mode": mode,
         "decision": "deny" if code == DENY else ("allow" if code == ALLOW else "error"),
         "rule": rule,
-        "reason": reason,
+        "reason": redact_text(reason)[:REASON_AUDIT_MAX],
         "host": os.environ.get("AGENT_KIT_HOST") == "1",   # 区分宿主调用与手工调用
         "session": sha12(sid) if sid else "",              # 会话指纹，便于按会话复盘
+        "rules": rules_rev(),                              # 规则层指纹，区分升级前后记录
     }
     if cmd:
-        record["cmd"] = redact_cmd(cmd)                    # 脱敏后的命令摘要
+        record["cmd"] = redact_cmd(cmd)                    # 脱敏后的命令摘要（≤200）
+        record["cmd_len"] = len(cmd)                       # 原始长度，判断是否截断
     audit(record)
 
     if code == ALLOW and not explain:

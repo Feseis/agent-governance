@@ -85,9 +85,21 @@ BLOCKED_CHECK_FILES = (
 FEEDBACK_PROMPT = "prompts/06-反馈.md"
 FEEDBACK_PROMPT_WORDS = (
     "只读", "A 使用概况", "G 建议与总评", "未使用/未遇到",
-    "证据缺口", "pending.py add --kind defect",
+    "证据缺口", "pending.py add --kind defect", "规则指纹", "升级前", "占位",
 )
 FEEDBACK_SYNC_FILES = ("AGENTS.md", "skill/references/03-文档资产.md")
+AUDIT_EVIDENCE_FILES = (
+    "agent/hook/README.md", "skill/references/04-排障与验收.md",
+    "docs/使用说明书.md",
+)
+HINT_FILES = (
+    "agent/knowledge/README.md", "skill/references/03-文档资产.md",
+    "docs/使用说明书.md", "skill/SKILL.md",
+)
+TOOL_DOC_FILES = (
+    "agent/hook/README.md", "skill/references/04-排障与验收.md",
+    "docs/使用说明书.md",
+)
 
 
 def count_cases(path: Path) -> int:
@@ -234,6 +246,28 @@ def check(root: Path) -> list:
             continue
         if "06-反馈.md" not in text:
             errors.append("%s 未登记下游反馈提示词同步约定（需含「06-反馈.md」）" % rel)
+
+    for rel in AUDIT_EVIDENCE_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("规则指纹", "cmd_len"):
+            if word not in text:
+                errors.append("%s 缺少规则层审计证据口径（需含「%s」）" % (rel, word))
+
+    for rel in HINT_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "hint" not in text:
+            errors.append("%s 缺少触发清单 hint 口径" % rel)
+    for rel in TOOL_DOC_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("sqlite_ro.py", "--since", "--denies"):
+            if word not in text:
+                errors.append("%s 缺少只读查询/doctor 过滤口径（需含「%s」）" % (rel, word))
     for rel in COUNT_DOCS_FILES:
         text = require_file(root / rel)
         if text is None:

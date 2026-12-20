@@ -192,8 +192,9 @@ def _short_scope(scope: str) -> str:
 def _trigger_summary(root=None) -> str:
     """从 agent/knowledge/triggers.json 生成触发摘要（每次用户消息注入用）；缺失或异常返回空串。
 
-    无损降级：按 id 排序；完整格式 >300 字则改紧凑格式；仍超则尽量输出全部库 id + 每库短 scope 关键词；
-    再放不下则去关键词，只保留全部库 id + 清单路径。任何库 id 都不丢失，不整串截断。note 仅人读，不注入。
+    无损降级：按 id 排序；完整格式 >300 字则改紧凑格式；仍超则优先全部库 id + 每库短 hint（无 hint 用短 scope 关键词）；
+    再放不下退回短 scope 关键词，最后只保留全部库 id + 清单路径。任何库 id 都不丢失，不整串截断。
+    `hint` 是可注入的结构化短约束；`note` 仅人读、不注入。
     """
     try:
         base = Path(root) if root else C.repo_root()
@@ -221,24 +222,33 @@ def _trigger_summary(root=None) -> str:
                    if isinstance(a, str) and a.strip()]
         entry = [Path(str(e).strip()).name for e in (item.get("entry") or [])
                  if isinstance(e, str) and e.strip()]
+        raw_hint = item.get("hint")
+        hint = ""
+        if isinstance(raw_hint, str):
+            hint = re.sub(r"\s+", " ", raw_hint).strip()[:60]
         if not scopes and not actions:
             continue
-        entries.append((lib_id, scopes, actions, entry))
+        entries.append((lib_id, scopes, actions, entry, hint))
     if not entries:
         return ""
     entries.sort(key=lambda x: x[0])
 
     # L0 完整格式
     parts = []
-    for lib_id, scopes, actions, entry in entries:
+    for lib_id, scopes, actions, entry, hint in entries:
         targets = []
         if scopes:
             targets.append("写 " + "、".join(scopes))
         if actions:
             targets.append("动作 " + "/".join(actions) + "（需自查）")
         seg = "%s → %s" % ("；".join(targets), lib_id)
+        suffix = []
         if entry:
-            seg += "（先读 " + "、".join(entry) + "，列 3–8 条候选）"
+            suffix.append("先读 " + "、".join(entry) + "，列 3–8 条候选")
+        if hint:
+            suffix.append("约束：" + hint)
+        if suffix:
+            seg += "（" + "；".join(suffix) + "）"
         parts.append(seg)
     full = TRIGGER_PREFIX + "；".join(parts) + TRIGGER_TAIL
     if len(full) <= 300:
@@ -246,12 +256,14 @@ def _trigger_summary(root=None) -> str:
 
     # L1 紧凑格式（去套话与入口文件名）
     compact_parts = []
-    for lib_id, scopes, actions, entry in entries:
+    for lib_id, scopes, actions, entry, hint in entries:
         bits = []
         if scopes:
             bits.append(",".join(scopes))
         if actions:
             bits.append("动作:" + "/".join(actions))
+        if hint:
+            bits.append("约束:" + hint)
         compact_parts.append("%s[%s]" % (lib_id, ";".join(bits)))
     compact = (TRIGGER_PREFIX + "；".join(compact_parts) +
                "；命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" +
@@ -259,31 +271,38 @@ def _trigger_summary(root=None) -> str:
     if len(compact) <= 300:
         return compact
 
-    # L2 保底：全部库 id + 每库短 scope 关键词（优先全部关键词，其次每库最短一个，最后只留 id）
+    # L2 保底：优先全部库 id + 每库 hint（无 hint 用短 scope 关键词），再退回短 scope 关键词，最后只留 id
     base_tail = ("；详见 agent/knowledge/triggers.json，命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" +
                  TRIGGER_ACTIONS_NOTE + TRIGGER_TAIL)
 
-    def _tagged(one_only: bool) -> str:
+    def _tagged(one_only: bool, use_hint: bool = False) -> str:
         pieces = []
-        for lib_id, scopes, actions, _entry in entries:
+        for lib_id, scopes, actions, _entry, hint in entries:
             tags = []
-            for s in scopes:
-                kw = _short_scope(s)
-                if kw and kw not in tags:
-                    tags.append(kw)
-            if not tags and actions:
-                tags = ["动作:" + "/".join(actions)]
-            if one_only and len(tags) > 1:
-                tags = [min(tags, key=lambda x: (len(x), x))]
+            if use_hint and hint:
+                tags = [hint]
+            else:
+                for s in scopes:
+                    kw = _short_scope(s)
+                    if kw and kw not in tags:
+                        tags.append(kw)
+                if not tags and actions:
+                    tags = ["动作:" + "/".join(actions)]
+                if one_only and len(tags) > 1:
+                    tags = [min(tags, key=lambda x: (len(x), x))]
             pieces.append("%s[%s]" % (lib_id, ",".join(tags)) if tags else lib_id)
         return TRIGGER_PREFIX + "全部库：" + "、".join(pieces) + base_tail
 
-    for one_only in (False, True):
-        cand = _tagged(one_only)
+    tiers = []
+    if any(item[4] for item in entries):
+        tiers.extend([(False, True), (True, True)])
+    tiers.extend([(False, False), (True, False)])
+    for one_only, use_hint in tiers:
+        cand = _tagged(one_only, use_hint)
         if len(cand) <= 300:
             return cand
 
-    ids = "、".join(lib_id for lib_id, _, _, _ in entries)
+    ids = "、".join(lib_id for lib_id, _, _, _, _ in entries)
     return TRIGGER_PREFIX + "全部库：" + ids + base_tail
 
 

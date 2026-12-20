@@ -59,14 +59,14 @@ python scripts/install.py --target <目标仓库> --only hook --force
 - 代码风格优先给 1 段真实正例片段，不写形容词；每条规则对应一次实际错误，同一问题出现两次再补规则。
 - 新增一条前先删或合并一条，目标 ≤90 行，给后续留余量；`verify.py` 只硬性要求 ≤100 行；已满 100 行时合并/替换场景行，库路由交给 `agent/knowledge/triggers.json`，不得新增行（上限不配置化）。
 
-模板另带固定的「知识库」与收尾规则：指向 `agent/knowledge/<库名>/00-索引.md`，写清先列 3–8 条候选再读条目、项目规范优先、改条目同步索引、仅跨项目可复用原则才回写模板/references；收尾规则见 `references/03-文档资产.md`「任务收尾与知识沉淀」。这两块无需手填。知识库可选配 `agent/knowledge/triggers.json` 结构化触发清单，`mode.py` 每次用户消息注入触发摘要（仅提示不强制；目标 ≤300 字，超限依次无损降级为紧凑格式、全部库 id + 每库短 scope 关键词、全部库 id + 清单路径，不静默丢库；`note` 不注入；各档摘要均标注 `actions` 需自查；每次命中含后续轮/小改都列候选），`check_knowledge.py` 与 `verify.py` 会校验其结构。库的 `00-使用说明.md` 推荐写「可执行检查」段（命令/退出码/覆盖/不覆盖/失败处理；无则写「无，仅提示」）；检查命令通常挂在 build 授权轮/交付链路执行，plan 下自定义脚本被拒属设计拒绝，不要绕过，未执行记 `blocked-check`。
+模板另带固定的「知识库」与收尾规则：指向 `agent/knowledge/<库名>/00-索引.md`，写清先列 3–8 条候选再读条目、项目规范优先、改条目同步索引、仅跨项目可复用原则才回写模板/references；收尾规则见 `references/03-文档资产.md`「任务收尾与知识沉淀」。这两块无需手填。知识库可选配 `agent/knowledge/triggers.json` 结构化触发清单，`mode.py` 每次用户消息注入触发摘要（仅提示不强制；目标 ≤300 字，超限依次无损降级为紧凑格式、全部库 id + 每库短 `hint`（无 hint 用短 scope 关键词）、短 scope 关键词、全部库 id + 清单路径，不静默丢库；`hint` 是可注入短约束（单行 ≤60 字），`note` 仅人读不注入；各档摘要均标注 `actions` 需自查；每次命中含后续轮/小改都列候选），`check_knowledge.py` 与 `verify.py` 会校验其结构。库的 `00-使用说明.md` 推荐写「可执行检查」段（命令/退出码/覆盖/不覆盖/失败处理；无则写「无，仅提示」）；检查命令通常挂在 build 授权轮/交付链路执行，plan 下自定义脚本被拒属设计拒绝，不要绕过，未执行记 `blocked-check`。
 
 拿不准怎么写时，看 `assets/example-AGENTS.md`——那是一个填好的实例。
 
 ## 3 验收（缺一不可）
 
 ```bash
-python agent/hook/selftest.py              # 71/71 通过
+python agent/hook/selftest.py              # 77/77 通过
 python agent/hook/doctor.py                # 判定通过，最近 10 分钟有宿主调用记录
 python agent/docs/ai_doc.py check          # 0 项不通过（结构校验）
 python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
@@ -113,7 +113,7 @@ python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
 - `references/01-模型与边界.md`：三层结构、四条不变量、什么不该进 hook
 - `references/02-宿主接入.md`：Trae 配置详解，其他宿主照此改写
 - `references/03-文档资产.md`：编号、锚点、校验、dump 与 export；查看页 `export/index.html` 与开放数据契约 `export/docs.json`；知识库 `agent/knowledge` 约定；任务收尾与知识沉淀边界
-- `scripts/check_knowledge.py`：契约优先（索引头可声明 `条目映射`/`条目编号`）+ 推断兜底；校验索引引用的文件、章节号、条目编号与范围（逐号）、项目符号数字引用、条目头 `验证依据` 路径；反向检查未被索引引用的文件/条目与 `验证日期` 超期（告警，`--strict` 转失败）
+- `scripts/check_knowledge.py`：契约优先（索引头可声明 `条目映射`/`条目编号`/`检查豁免：条目级反向`）+ 推断兜底；校验索引引用的文件、章节号、条目编号与范围（逐号）、项目符号数字引用、条目头 `验证依据` 路径；反向检查未被索引引用的文件/条目与 `验证日期` 超期（告警，`--strict` 转失败）；章节/文件映射库的条目级反向跳过在汇总列名，`--strict` 下未声明检查豁免视为未覆盖失败；`triggers.json` 额外校验 `hint` 单行 ≤60 字
 - `references/04-排障与验收.md`：审计字段、常见误判与处置
 - `references/05-Trae权限兜底.md`：DeleteFile 审批兜底与 DeferExecuteTool 探测记录
 - `references/06-版本控制与提交.md`：默认自动本地 commit、最小验证、push/remote/整仓还原归用户、git worktree 与资产入库边界

@@ -20,6 +20,7 @@ import re
 
 import _common as C
 import script_effects as E
+import shell_lex as L
 from script_effects import expand_target, literal_value, resolve_targets, strip_quotes
 
 READ_SIMPLE = {
@@ -34,7 +35,7 @@ READ_SIMPLE = {
     "test-path", "resolve-path", "get-filehash", "get-command", "get-process",
     "select-object", "sort-object", "where-object", "measure-object",
     "format-table", "format-list", "convertto-json",
-    "date", "get-date",
+    "date", "get-date", "netstat",
     "true", "false", ":",
 }
 
@@ -55,13 +56,6 @@ EXEC_VERBS = {"python", "python3", "py", "node", "ruby", "perl", "php",
 GIT_READ_SUBCMDS = {"status", "log", "diff", "show", "describe", "rev-parse",
                     "ls-files", "blame"}
 
-SHELL_EVAL_PATTERNS = [
-    r"\$\(",
-    r"`",
-    r"<\(",
-    r">\(",
-]
-
 CONTROL_FLOW_WORDS = {
     "for", "while", "until", "if", "case", "select", "function",
     "do", "done", "then", "fi", "elif", "else", "esac",
@@ -79,131 +73,14 @@ def _is_null_target(path: str) -> bool:
 
 
 def split_segments(cmd: str):
-    """引号感知地按 ; | & && || 换行 拆分；引号未闭合返回 None。"""
-    segs, cur = [], []
-    quote = None
-    text = cmd or ""
-    i, n = 0, len(text)
-    while i < n:
-        ch = text[i]
-        if quote:
-            cur.append(ch)
-            if ch == "\\" and quote == '"' and i + 1 < n:
-                cur.append(text[i + 1])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            cur.append(ch)
-            i += 1
-            continue
-        if ch == "\\" and i + 1 < n:
-            cur.append(ch)
-            cur.append(text[i + 1])
-            i += 2
-            continue
-        if ch == "&" and cur and cur[-1] == ">":
-            cur.append(ch)                   # 2>&1 不是命令分隔符
-            i += 1
-            continue
-        if ch in ("\n", ";", "|", "&"):
-            flush = "".join(cur).strip()
-            if flush:
-                segs.append(flush)
-            cur = []
-            if ch in ("|", "&") and i + 1 < n and text[i + 1] == ch:
-                i += 2                       # 跳过 || / &&
-            else:
-                i += 1                       # 单 | / 单 & 也作为分隔符
-            continue
-        cur.append(ch)
-        i += 1
-    if quote:
-        return None
-    flush = "".join(cur).strip()
-    if flush:
-        segs.append(flush)
-    return segs
+    """兼容入口：委托 shell_lex（引号/转义感知分段）；引号未闭合返回 None。"""
+    return L.split_segments(cmd)
 
 
 def tokenize(seg: str) -> tuple:
-    """把一段命令拆成 (tokens, write_targets)。
-
-    引号内的符号不拆；重定向目标单独收集，写往空设备（/dev/null、nul）的不计。
-    """
-    tokens, writes = [], []
-    cur, quote = [], None
-    i, n = 0, len(seg)
-
-    def flush():
-        if cur:
-            tokens.append(strip_quotes("".join(cur)))
-            cur.clear()
-
-    while i < n:
-        ch = seg[i]
-        if quote:
-            cur.append(ch)
-            if ch == "\\" and quote == '"' and i + 1 < n:
-                cur.append(seg[i + 1])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            cur.append(ch)
-            i += 1
-            continue
-        if ch.isspace():
-            flush()
-            i += 1
-            continue
-        if ch in (">", "<"):
-            flush()
-            op = ch
-            if i + 1 < n and seg[i + 1] in (">", "|", "&"):
-                op += seg[i + 1]
-                i += 2
-            else:
-                i += 1
-            if tokens and op.startswith(">") and tokens[-1].isdigit():
-                tokens.pop()                 # 2> 的文件描述符前缀
-            while i < n and seg[i].isspace():
-                i += 1
-            target = []
-            q2 = None
-            while i < n:
-                c2 = seg[i]
-                if q2:
-                    target.append(c2)
-                    if c2 == q2:
-                        q2 = None
-                    i += 1
-                    continue
-                if c2 in ("'", '"'):
-                    q2 = c2
-                    target.append(c2)
-                    i += 1
-                    continue
-                if c2.isspace() or c2 in (";", "|", "&", ">"):
-                    break
-                target.append(c2)
-                i += 1
-            tgt = strip_quotes("".join(target))
-            if op in (">", ">>", ">|") and tgt and not _is_null_target(tgt):
-                writes.append(tgt)
-            continue
-        cur.append(ch)
-        i += 1
-    flush()
-    return tokens, writes
+    """兼容入口：返回 (tokens, writes)；词为 shell_lex.Word（str 子类，带动态标记）。"""
+    parsed = L.parse_segment(seg)
+    return parsed["tokens"], parsed["writes"]
 
 
 def verb_of(token: str) -> str:
@@ -221,11 +98,21 @@ def _extract_assignments(tokens: list) -> tuple:
     """剥离开头的赋值语句，返回 (剩余 tokens, 字面量赋值表)。
 
     支持 shell `NAME=value`、`NAME="a b"` 与 PowerShell `$name=value` / `$name = value`。
+    Word 词携带引号/转义语义；只有纯字面量才进入静态传播表。
     """
     toks = list(tokens)
     assigns = {}
     while toks:
         t = toks[0]
+        if isinstance(t, L.Word):
+            res = t.assignment()
+            if res is not None:
+                name, value, literal = res
+                if literal:
+                    assigns[name] = value
+                toks.pop(0)
+                continue
+            break
         if ASSIGN_RE.match(t) and "=" in t:
             name, value = t.split("=", 1)
             if literal_value(value):
@@ -240,11 +127,11 @@ def _extract_assignments(tokens: list) -> tuple:
             continue
         break
     if (len(toks) >= 3
-            and re.match(r"^\$[A-Za-z_][A-Za-z0-9_]*$", toks[0])
+            and re.match(r"^\$[A-Za-z_][A-Za-z0-9_]*$", str(toks[0]))
             and toks[1] == "="):
-        name, value = toks[0][1:], toks[2]
+        name, value = str(toks[0])[1:], toks[2]
         if literal_value(value):
-            assigns[name.lower()] = value
+            assigns[name.lower()] = str(value)
         toks = toks[3:]
     return toks, assigns
 
@@ -497,19 +384,24 @@ def _finalize_targets(info: dict, env: dict) -> None:
         raw_targets.extend(_operands(args))
     final = []
     unresolved = bool(info.get("unresolved_writes"))
+    unresolved_raw = []
     for t in raw_targets:
         if not str(t or "").strip():
             continue
         val, unres = expand_target(t, env)
         if unres:
             unresolved = True
+            unresolved_raw.append(str(t))
         final.append(val)
     info["targets"] = final
     info["unresolved_writes"] = unresolved
+    info["unresolved_raw"] = unresolved_raw
 
 
 def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
-    tokens, writes = tokenize(seg)
+    parsed = L.parse_segment(seg)
+    tokens = parsed["tokens"]
+    writes = parsed["writes"]
     raw_tokens = list(tokens)
     env = dict(env or {})
     tokens, assigns = _extract_assignments(tokens)
@@ -529,9 +421,13 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         "declared_targets": [],
         "targets": [],
         "unresolved_writes": False,
+        "unresolved_raw": [],
         "env": env,
     }
-    if any(re.search(p, seg) for p in SHELL_EVAL_PATTERNS):
+    if not parsed.get("ok"):
+        info["cap"] = "exec"
+        return info
+    if parsed.get("has_cmd_sub"):
         info["cap"] = "eval"
         return info
     if not tokens:

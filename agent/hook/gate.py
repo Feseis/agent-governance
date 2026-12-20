@@ -205,6 +205,7 @@ def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
                 "plan 不支持控制流（for/while/if 等），请拆成单条只读命令")
     bad = next((s for s in segments if s["cap"] != "read"), None)
     cap = bad["cap"] if bad else "unknown"
+    shown = (bad.get("raw") if bad else cmd) or cmd
     ai_doc_hint = ("ai_doc.py 在 plan 下须用 --read-only 形式，"
                    "如 ai_doc.py --read-only search 关键词；普通模式会建库/写库，需 build 授权")
     if cap in ("exec", "eval"):
@@ -213,16 +214,19 @@ def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
         if "ai_doc.py" in cmd and "--read-only" not in cmd:
             hint = ai_doc_hint
         return (C.DENY, "R-PLAN-SHELL",
-                "plan 模式下只允许只读命令：%s" % cmd[:80], hint)
+                "plan 模式下只允许只读命令（非只读段：%s）" % shown[:120], hint)
     if cap == "unknown":
         hint = "未识别命令不在只读白名单；改用只读工具/白名单命令，或让用户以 do 授权"
+        if "sqlite3" in cmd:
+            hint = ("直接 sqlite3 无法静态保证只读；改用 "
+                    "py -3 agent/hook/sqlite_ro.py --db <库> --sql \"SELECT ...\"")
         return (C.DENY, "R-PLAN-SHELL",
-                "plan 模式下只允许只读命令：%s" % cmd[:80], hint)
+                "plan 模式下只允许只读命令（非只读段：%s）" % shown[:120], hint)
     hint = "写/删操作请让用户以 do 授权进入 build，或改为只读操作"
     if "ai_doc.py" in cmd and "--read-only" not in cmd:
         hint = ai_doc_hint
     return (C.DENY, "R-PLAN-SHELL",
-            "plan 模式下只允许只读命令（含写/删操作）：%s" % cmd[:80], hint)
+            "plan 模式下只允许只读命令（含写/删操作；非只读段：%s）" % shown[:120], hint)
 
 
 def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
@@ -260,8 +264,11 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
         if analysis.get("ok"):
             for seg in analysis.get("segments") or []:
                 if seg.get("cap") == "write" and seg.get("unresolved_writes"):
+                    detail = "：%s" % cmd[:120]
+                    if seg.get("unresolved_raw"):
+                        detail = "：%s" % str(seg["unresolved_raw"][0])[:120]
                     return _with_stop((C.DENY, "R-UNRESOLVED-TARGET",
-                                       "写目标含无法静态解析的变量、通配或命令替换：%s" % cmd[:120],
+                                       "写目标含无法静态解析的变量、通配或命令替换%s" % detail,
                                        "改用固定字面量路径，或让用户手动执行"))
         if mode == "plan" and analysis.get("ok"):
             segs = analysis.get("segments") or []

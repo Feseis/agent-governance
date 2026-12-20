@@ -10,9 +10,22 @@ import os
 
 import _common as C
 import cmd_policy as P
+import shell_lex as L
 
 DELETE_TOOL_HINTS = ("delete", "remove", "unlink", "rmdir", "trash")
 WILDCARDS = ("*", "?")
+# Windows 风格删除动词本身会展开引号内的通配符，按最保守处理
+WINDOWS_GLOB_VERBS = {"remove-item", "ri", "del", "erase", "rd", "rmdir"}
+
+
+def _has_wildcard(target, verb: str) -> bool:
+    if isinstance(target, L.Word):
+        if target.has_glob:
+            return True
+        if verb in WINDOWS_GLOB_VERBS and any(ch in str(target) for ch in WILDCARDS):
+            return True
+        return False
+    return any(ch in str(target or "") for ch in WILDCARDS)
 
 
 def _is_delete_tool(event: dict) -> bool:
@@ -27,8 +40,6 @@ def _check_paths(paths: list, guards: list, base: str = None) -> tuple:
         p = str(raw).strip().strip('"').strip("'")
         if not p:
             continue
-        if any(ch in p for ch in WILDCARDS):
-            return (C.DENY, "R-FS-WILDCARD", "删除目标含通配符: %s" % p, "列出具体文件名")
         target = p if os.path.isabs(p) else os.path.normpath(os.path.join(work, p))
         if os.path.isdir(target):
             return (C.DENY, "R-FS-DIR", "删除目标是目录: %s" % p, "禁止删除目录")
@@ -48,6 +59,11 @@ def check(event: dict) -> tuple:
         paths = C.extract_paths(event)
         if not paths:
             return (C.DENY, "R-FS-NOTARGET", "无法确认删除目标是具体文件", "显式给出文件路径")
+        for raw in paths:
+            p = str(raw).strip().strip('"').strip("'")
+            if p and any(ch in p for ch in WILDCARDS):
+                return (C.DENY, "R-FS-WILDCARD", "删除目标含通配符: %s" % p,
+                        "列出具体文件名")
         res = _check_paths(paths, guards)
         return None if res[0] == C.ALLOW else res
 
@@ -82,12 +98,20 @@ def check(event: dict) -> tuple:
         if not raw_targets:
             return (C.DENY, "R-FS-NOTARGET", "无法确认删除目标是具体文件", "显式给出文件路径")
         for t in raw_targets:
-            if any(ch in str(t) for ch in WILDCARDS):
+            if _has_wildcard(t, verb):
                 return (C.DENY, "R-FS-WILDCARD", "删除目标含通配符: %s" % t, "列出具体文件名")
         targets, unresolved = P.resolve_targets(raw_targets, seg.get("env") or {})
         if unresolved:
-            return (C.DENY, "R-FS-NOTARGET",
-                    "删除目标无法静态解析（含变量或命令替换）", "显式点名具体文件")
+            bad = ""
+            for t in raw_targets:
+                _val, unres = P.expand_target(t, seg.get("env") or {})
+                if unres:
+                    bad = str(t)
+                    break
+            reason = "删除目标无法静态解析（含变量或命令替换）"
+            if bad:
+                reason += "：%s" % bad[:80]
+            return (C.DENY, "R-FS-NOTARGET", reason, "显式点名具体文件")
         res = _check_paths(targets, guards, base=base)
         if res[0] != C.ALLOW:
             return res

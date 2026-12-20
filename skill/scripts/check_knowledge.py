@@ -3,11 +3,12 @@
 
 用法：
   python scripts/check_knowledge.py --target <repo> [--stale-days 180] [--strict]
-退出码：0 全过（可带告警；--strict 时告警也算失败）/ 1 有校验失败
+退出码：0 全过（可带告警；--strict 时告警与未声明跳过也算失败）/ 1 有校验失败或未覆盖
 
 索引契约（可选，写在 00-索引.md 头部、第一个 `## ` 之前）：
   - 条目映射：编号|章节    显式声明映射方式；不写则自动推断
   - 条目编号：1–90        显式声明条目编号全集（支持范围与逗号）
+  - 检查豁免：条目级反向   章节/文件映射库显式声明该覆盖缺口；不声明时 --strict 视为未覆盖
 检查项（仅针对 `_` 开头目录之外的正式库）：
  正向（失败，退出码 1）：
   1. 00-索引.md 存在；
@@ -18,11 +19,13 @@
   5. 条目头 `验证依据：<路径>[; <路径>...]` 中的路径存在（相对仓库根）。
  反向（告警，不阻断；--strict 时阻断）：
   6. 主题文件未被 00-索引.md 引用；
-  7. 条目编号未被索引引用（仅条目映射模式；纯章节/文件映射跳过并输出 note）；
+  7. 条目编号未被索引引用（仅条目映射模式；纯章节/文件映射跳过，输出 note 并计入覆盖汇总；
+     --strict 下未声明 `检查豁免：条目级反向` 视为未覆盖失败）；
   8. 条目头 `验证日期：YYYY-MM-DD` 距今天数超过阈值（默认 180 天）。
 触发清单（`agent/knowledge/triggers.json`，可选；缺失跳过）：
   9. 失败：JSON/version 非法、id 缺失/重复/目录不存在、entry 缺失或文件不存在、
-     scope/exclude 非法 glob、scope 与 actions 同时为空、actions 标签非法；
+     scope/exclude 非法 glob、scope 与 actions 同时为空、actions 标签非法、
+     hint 非字符串/为空/含换行/超过 60 字；
   10. 告警：scope 过宽（`**`/`**/*`/`*`）、scope 重复、exclude 过宽、
       正式库未在清单声明、AGENTS.md 引用不存在的库或未提及已声明库。
 解析不到目标的引用跳过并提示，不判失败，避免误报。
@@ -47,6 +50,7 @@ BULLET_REF_RE = re.compile(
     r"|\d+\s*[–—\-~]\s*\d+")
 MAP_RE = re.compile(r"^\s*[-*]\s*条目映射\s*[:：]\s*(编号|章节)\s*$")
 IDS_RE = re.compile(r"^\s*[-*]\s*条目编号\s*[:：]\s*(.+?)\s*$")
+EXEMPT_RE = re.compile(r"^\s*[-*]\s*检查豁免\s*[:：]\s*(.+?)\s*$")
 BASIS_RE = re.compile(r"^\s*[-*]?\s*验证依据\s*[:：]\s*(.+)$")
 VDATE_RE = re.compile(r"^\s*[-*]?\s*验证日期\s*[:：]\s*(.+)$")
 MAX_RANGE_SPAN = 1000
@@ -283,6 +287,15 @@ def check_triggers(target: Path) -> tuple:
         if not scopes and not actions:
             issues.append("%s scope 与 actions 不能同时为空" % tag)
 
+        hint = item.get("hint")
+        if hint is not None:
+            if not isinstance(hint, str) or not hint.strip():
+                issues.append("%s hint 必须是非空字符串" % tag)
+            elif "\n" in hint or "\r" in hint:
+                issues.append("%s hint 必须单行" % tag)
+            elif len(hint.strip()) > 60:
+                issues.append("%s hint 超过 60 字（当前 %d 字）" % (tag, len(hint.strip())))
+
     missing = sorted(formal - seen)
     if missing:
         warns.append("正式知识库未在 triggers.json 声明：%s" % "、".join(missing))
@@ -304,12 +317,16 @@ def check_triggers(target: Path) -> tuple:
 
 
 def check_lib(target: Path, lib_dir: Path, stale_days: int = 180) -> tuple:
-    """返回 (issues, warns, notes, checked_count)。"""
+    """返回 (issues, warns, notes, checked_count, coverage)。
+
+    coverage = {"skipped": bool, "exempt": bool}：是否跳过条目级反向检查及是否显式声明豁免。
+    """
     issues, warns, notes = [], [], []
+    empty_cov = {"skipped": False, "exempt": False}
     idx = lib_dir / "00-索引.md"
     if not idx.is_file():
         issues.append("缺少 00-索引.md")
-        return issues, warns, notes, 0
+        return issues, warns, notes, 0, empty_cov
     text = read(idx)
     fallback = default_target(lib_dir, text)
     checked = 0
@@ -333,6 +350,7 @@ def check_lib(target: Path, lib_dir: Path, stale_days: int = 180) -> tuple:
     # 头部契约
     mapping_mode = None
     ids_raw, ids_lineno = None, 0
+    entry_reverse_exempt = False
     for lineno, line in enumerate(text.splitlines(), 1):
         if line.lstrip().startswith("## "):
             break
@@ -343,6 +361,12 @@ def check_lib(target: Path, lib_dir: Path, stale_days: int = 180) -> tuple:
         m = IDS_RE.match(line)
         if m:
             ids_raw, ids_lineno = m.group(1), lineno
+            continue
+        m = EXEMPT_RE.match(line)
+        if m:
+            tokens = [x.strip() for x in re.split(r"[,，、;；\s]+", m.group(1)) if x.strip()]
+            if "条目级反向" in tokens:
+                entry_reverse_exempt = True
             continue
 
     def check_token(tok: str, lineno: int):
@@ -455,13 +479,19 @@ def check_lib(target: Path, lib_dir: Path, stale_days: int = 180) -> tuple:
         entry_mode = True
     else:
         entry_mode = has_entry_mapping
+    coverage = {"skipped": False, "exempt": False}
     if entry_mode:
         for p in topic_files:
             for num, _block in entry_blocks(p):
                 if not _num_covered(num, referenced_nums):
                     warns.append("%s 条目 %s 未被 00-索引.md 引用" % (p.name, num))
     else:
-        notes.append("索引按章节/文件映射，跳过条目级反向检查（严格检查可在头部声明 条目映射：编号 与 条目编号）")
+        coverage = {"skipped": True, "exempt": entry_reverse_exempt}
+        if entry_reverse_exempt:
+            notes.append("索引按章节/文件映射，已声明检查豁免：条目级反向，跳过条目级反向检查")
+        else:
+            notes.append("索引按章节/文件映射，跳过条目级反向检查"
+                         "（可在头部声明 条目映射：编号 或 检查豁免：条目级反向；--strict 视为未覆盖）")
 
     # 元数据
     meta_issues, meta_warns = check_metadata(target, lib_dir, topic_files, stale_days)
@@ -470,7 +500,7 @@ def check_lib(target: Path, lib_dir: Path, stale_days: int = 180) -> tuple:
 
     if skipped:
         notes.append("跳过 %d 处无法定位目标文档的章节引用" % skipped)
-    return issues, warns, notes, checked
+    return issues, warns, notes, checked, coverage
 
 
 def main() -> int:
@@ -479,7 +509,8 @@ def main() -> int:
     p.add_argument("--target", required=True, help="目标仓库根目录")
     p.add_argument("--stale-days", type=int, default=180,
                    help="验证日期超期告警阈值（天，默认 180）")
-    p.add_argument("--strict", action="store_true", help="把告警也视为失败（退出码 1）")
+    p.add_argument("--strict", action="store_true",
+                   help="把告警与未声明豁免的条目级反向跳过也视为失败（退出码 1）")
     args = p.parse_args()
 
     target = Path(args.target).expanduser().resolve()
@@ -517,9 +548,15 @@ def main() -> int:
             print("\n全部通过（%d 条告警，请人工复核）" % total_warns)
         return 0
 
+    skipped_libs = []
+    undeclared_skips = []
     for lib in libs:
-        issues, warns, notes, checked = check_lib(target, lib, args.stale_days)
+        issues, warns, notes, checked, coverage = check_lib(target, lib, args.stale_days)
         total_warns += len(warns)
+        if coverage.get("skipped"):
+            skipped_libs.append(lib.name)
+            if not coverage.get("exempt"):
+                undeclared_skips.append(lib.name)
         if issues:
             total_issues += len(issues)
             print("FAIL  %s" % lib.name)
@@ -532,15 +569,29 @@ def main() -> int:
         for w in warns:
             print("      ! %s" % w)
 
+    coverage_txt = ""
+    if skipped_libs:
+        coverage_txt = "；条目级反向未覆盖：%s" % "、".join(skipped_libs)
+        if undeclared_skips:
+            coverage_txt += "（未声明豁免：%s）" % "、".join(undeclared_skips)
     if total_issues:
         print("\n%d 处校验失败，请修正 00-索引.md、triggers.json、补齐条目或更新验证依据"
               % total_issues)
         return 1
-    if total_warns and args.strict:
+    if args.strict and total_warns:
         print("\n%d 条告警（--strict 视为失败）" % total_warns)
+        if undeclared_skips:
+            print("未覆盖失败：以下库按章节/文件映射跳过条目级反向检查且未声明 检查豁免：条目级反向：%s"
+                  % "、".join(undeclared_skips))
+        return 1
+    if args.strict and undeclared_skips:
+        print("\n未覆盖失败：以下库按章节/文件映射跳过条目级反向检查且未声明 检查豁免：条目级反向：%s"
+              % "、".join(undeclared_skips))
         return 1
     if total_warns:
-        print("\n全部通过（%d 条告警，请人工复核）" % total_warns)
+        print("\n全部通过（%d 条告警，请人工复核%s）" % (total_warns, coverage_txt))
+    elif coverage_txt:
+        print("\n全部通过%s" % coverage_txt)
     else:
         print("\n全部通过")
     return 0

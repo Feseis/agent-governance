@@ -6,12 +6,46 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 71/71）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 77/77）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
 
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
+
+---
+
+## 2026-12-20（fall #3 补充：触发 hint 注入、受控 sqlite_ro、doctor 过滤与挂起摘要）
+
+改了什么（规则层补丁与上一条同批，由人工终端一次应用）：
+- 触发清单 `triggers.json` 新增可选 `hint`（单行 ≤60 字的可注入短约束）；`note` 维持仅人读不注入。`mode.py` 摘要按「全部库 id → 短 hint（无 hint 用短 scope 关键词）→ 短 scope 关键词 → 仅 id + 清单路径」无损降级，预算仍 ≤300 字；`check_knowledge.py` 校验 `hint` 非空/单行/≤60 字；README/references/使用说明书/SKILL 同步。
+- 新增 `agent/hook/sqlite_ro.py`（受控只读 sqlite 查询，plan/build 放行）：URI `mode=ro`、`PRAGMA query_only=ON`、`temp_store=MEMORY`、authorizer 仅允许 SELECT/READ/FUNCTION/RECURSIVE、拒绝写函数/PRAGMA/ATTACH/事务/点命令/多语句；`--db/--sql/--limit(≤1000)/--json`，行数默认 100；直接 `sqlite3` 仍不在只读表，plan 拒绝并提示改用该脚本。
+- `pending.py` 摘要改为预算内无损列项：全部全文放得下就全列，否则列全部 `P-xxx[kind]` 短标签（不丢编号），仍超才截前缀并报总数；`doctor.py` 增 `--since`/`--rules`/`--denies`（`--stats` 增按规则指纹分布，`--denies` 列出拒绝/异常的时间/规则/指纹/`cmd_len`/reason/cmd），默认输出挂起项数量、陈旧项（>7 天）与前 5 条。
+- `prompts/06-反馈.md` 明确占位默认值（当前仓库根；最近规则层同步至今或今日 00:00 至今；CHANGELOG 顶部能力）与报告开头注明假设；`tools/check_consistency.py` 增 `hint` 与 `sqlite_ro.py`/`--since`/`--denies` 文档守卫。
+- `selftest.py` 74→77（新增触发 hint、sqlite_ro、doctor/pending 用例）；`agent/docs` 新增 D-018 并关闭 P-002/P-003/P-004。
+
+升级既有项目：
+1. 规则层沿用上一条的升级步骤（产物目录人工终端 `scripts/install.py --target <repo> --only hook --force --host none`），同步后 `selftest` 应为 **77/77**（含上一条未同步的 74 组改动）；旧规则层会被 `verify.py` 基线拦住；
+2. 触发清单需要模型看到约束时，把必读短句写进 `triggers.json` 的 `hint`（≤60 字单行），`note` 继续只作人读；无需修改旧清单也能运行；
+3. 计划模式只读取数改用 `py -3 agent/hook/sqlite_ro.py --db <库> --sql "SELECT ..."`；复盘用 `py -3 agent/hook/doctor.py --stats --since <时间>` / `--denies`；
+4. 验证：`py -3 tools/check_consistency.py`、`py -3 tools/ci.py` 全过并重新打包；selftest 77/77、selftest_docs 15/15。
+
+---
+
+## 2026-12-20（fall #3 反馈：词法层统一、netstat 只读、审计证据与 strict 覆盖显式化）
+
+改了什么：
+- 新增 `agent/hook/shell_lex.py`（规则层补丁，由人工终端应用）：引号/转义感知词法层（`Word` 模板/动态标记、重定向目标、fd/空设备）；`cmd_policy`/`script_effects`/`fs_guard` 接入。修复双引号内 `\$` 文件名被当变量（反馈 P-012）、单引号内 `$`/`*`/`?`/反引号/`$(` 被误判动态、引号内通配误拒；`\\$VAR` 仍展开，Windows 风格删除动词对引号内通配保守拒绝；未解析/裸通配/活跃替换仍 fail-closed。
+- `cmd_policy.py` 只读表登记 `netstat`（本机只读诊断）；`gate.py` 拒绝原因带决定性目标/非只读段；`_common.py` 增 `cmd_len`、`reason` 脱敏、`rules` 12 位规则层指纹（`agent/hook/*.py` 哈希），`doctor.py` 输出当前规则指纹；`selftest.py` 71→74（新增引号转义、netstat、审计指纹 3 组用例）。
+- `skill/scripts/check_knowledge.py`：汇总行始终列出条目级反向未覆盖库；`--strict` 对章节/文件映射库未声明 `检查豁免：条目级反向` 判未覆盖失败；模板/README/SKILL/references/使用说明书同步；不加 `--json`。
+- `prompts/06-反馈.md`：占位未替换先索取或写明默认假设、规则层同步时间与规则指纹、deny 按规则指纹区分升级前后（旧记录只作对照）；M-001 步骤同步；`tools/check_consistency.py` 增提示词关键词组与审计证据文件组（`规则指纹`/`cmd_len`）。
+- `agent/docs` 新增 D-017（本轮裁决）；P-011 经核对属旧规则层历史记录（4 次 deny 早于 fall 同步提交 `a3ea809`），源码无需再改，建议下游 drop。
+
+升级既有项目：
+1. 规则层从产物目录人工终端同步：`py -3 scripts/install.py --target <repo> --only hook --force --host none`（同步 `agent/hook` 含新增 `shell_lex.py` 与 `agent/CHANGELOG.md`），同步后 `selftest` 应为 74/74；旧规则层会被 `verify.py` 基线拦住；
+2. 知识库：章节/文件映射库可在 `00-索引.md` 头部声明 `- 检查豁免：条目级反向`，否则 `--strict` 报未覆盖（非 strict 仍通过但汇总列出未覆盖库）；
+3. 反馈提示词取源仓库 `prompts/06-反馈.md`（不随产物打包）；
+4. 验证：`py -3 tools/check_consistency.py`、`py -3 tools/ci.py` 全过并重新打包；selftest 74/74、selftest_docs 15/15。
 
 ---
 
