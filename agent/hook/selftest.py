@@ -29,6 +29,7 @@ import pending
 import proc_guard
 import script_effects as E
 import sqlite_ro
+import trigger_digest as TD
 
 CASES = []
 TMP = Path(tempfile.mkdtemp(prefix="agenthook-"))
@@ -2059,6 +2060,122 @@ def _():
     for need in ("挂起项", "5 项未关闭", "陈旧", ids[0], "[陈旧]"):
         if need not in out3:
             raise AssertionError("doctor 挂起项输出缺 %s：%s" % (need, out3))
+
+
+@case("78 触发摘要统一预算渲染：多库长 hint 不静默丢弃，矩阵边界不丢库")
+def _():
+    libs = [
+        {"id": "effective-java", "scope": ["**/*.java"], "actions": ["cross-module", "public-api"],
+         "entry": ["agent/knowledge/effective-java/00-使用说明.md", "agent/knowledge/effective-java/00-索引.md"],
+         "hint": "跨模块/公共API/协议/资源生命周期必读"},
+        {"id": "effective-frontend", "scope": [".ai/tools/**/*.html", ".ai/tools/**/*.js"],
+         "actions": ["frontend-code", "pre-commit"],
+         "entry": ["agent/knowledge/effective-frontend/00-索引.md"],
+         "hint": "DOM/异步/存储/安全/Canvas 改动必读"},
+        {"id": "tile-art", "scope": ["src_assets/**", "assets/tile/**"], "actions": ["pixel-art"],
+         "entry": ["agent/knowledge/tile-art/00-索引.md"],
+         "hint": "像素绘制/动画/特效素材改动必查"},
+        {"id": "map-editor", "scope": [".ai/tools/map-editor.html", ".ai/脚本/**"],
+         "actions": ["map-edit"], "entry": ["agent/knowledge/map-editor/00-索引.md"],
+         "hint": "地图/区块/光照数据与编辑器改动必查"},
+        {"id": "asset-editor", "scope": [".ai/tools/asset-editor.html", "editor/**/asset/**"],
+         "actions": ["asset-editor", "preview"],
+         "entry": ["agent/knowledge/asset-editor/00-索引.md"],
+         "hint": "素材编辑器/保存链路/预览改动必查"},
+        {"id": "entity-editor", "scope": [".ai/tools/entity-editor.html", "data/**/V12*"],
+         "actions": ["entity-editor"], "entry": ["agent/knowledge/entity-editor/00-索引.md"],
+         "hint": "实体/刷怪器/连击规则配置改动必查"},
+    ]
+    data = {"version": 1, "libraries": libs}
+    info = TD.render_manifest(data)
+    text = info["text"]
+    if len(text) > 300:
+        raise AssertionError("6 库摘要超预算：%d %s" % (len(text), text))
+    for lib in libs:
+        if lib["id"] not in text:
+            raise AssertionError("摘要丢库 %s：%s" % (lib["id"], text))
+    if info["hint_total"] != 6:
+        raise AssertionError("hint_total 应为 6：%r" % info)
+    if info["hint_omitted"] != 0:
+        raise AssertionError("6 库短预算内不应整体省略 hint：%r" % info)
+    if info["hint_full"] + info["hint_truncated"] != 6:
+        raise AssertionError("hint 覆盖计数不一致：%r" % info)
+    if info["hint_truncated"] < 1:
+        raise AssertionError("长 hint 场景应体现截断而非假装全部放下：%r" % info)
+    for lib in libs:
+        hint = lib["hint"]
+        if lib["id"] in info["hint_truncated_ids"]:
+            if "…" not in text or hint[:4] not in text:
+                raise AssertionError("截断 hint 缺少前缀/省略标记 %s：%s" % (lib["id"], text))
+        elif hint not in text:
+            raise AssertionError("未截断 hint 应完整在摘要中 %s：%s" % (lib["id"], text))
+
+    # 同一份 manifest 通过 mode 入口保持一致
+    fake = TMP / "digest-root"
+    kd = fake / "agent" / "knowledge"
+    kd.mkdir(parents=True, exist_ok=True)
+    (kd / "triggers.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    minfo = mode.trigger_summary_info(fake)
+    eq(minfo["text"], text, "mode 与 trigger_digest 输出一致")
+
+    # 矩阵：库数 × hint 长度；总长不超预算（骨架自身超长时显式 over_budget），所有库 id 必在
+    for nlibs in (1, 3, 6, 10, 20):
+        for hlen in (0, 4, 16, 26, 40, 60):
+            entries = []
+            for i in range(nlibs):
+                item = {"id": "lib-%02d" % i, "scope": ["src/mod-%02d/**/*.py" % i],
+                        "actions": ["review"], "entry": ["agent/knowledge/lib-%02d/00-索引.md" % i]}
+                if hlen:
+                    item["hint"] = ("约束文字%02d" % i + "必" * 60)[:hlen]
+                entries.append(item)
+            inf = TD.render_manifest({"version": 1, "libraries": entries})
+            t = inf["text"]
+            if not inf["over_budget"] and len(t) > 300:
+                raise AssertionError("矩阵超预算：libs=%d hlen=%d len=%d" % (nlibs, hlen, len(t)))
+            if inf["over_budget"] and len(t) < 300:
+                raise AssertionError("over_budget 标记与长度不符：libs=%d hlen=%d" % (nlibs, hlen))
+            for i in range(nlibs):
+                if ("lib-%02d" % i) not in t:
+                    raise AssertionError("矩阵丢库：libs=%d hlen=%d" % (nlibs, hlen))
+            want_hints = nlibs if hlen else 0
+            if inf["hint_total"] != want_hints:
+                raise AssertionError("矩阵 hint_total 不符：libs=%d hlen=%d %r" % (
+                    nlibs, hlen, inf))
+            if inf["hint_full"] + inf["hint_truncated"] + inf["hint_omitted"] != want_hints:
+                raise AssertionError("矩阵 hint 计数不守恒：libs=%d hlen=%d %r" % (
+                    nlibs, hlen, inf))
+            if inf["hint_truncated"]:
+                if "…" not in t:
+                    raise AssertionError("矩阵截断缺省略号：libs=%d hlen=%d" % (nlibs, hlen))
+            # 极端长 id：其余字段全略但元数据显式报告，不静默
+            huge = [{"id": "very-long-library-name-%02d" % i,
+                     "scope": ["**/*.x%d" % i], "hint": "必读约束"} for i in range(30)]
+            if nlibs == 20 and hlen == 60:
+                hinfo = TD.render_manifest({"version": 1, "libraries": huge})
+                if not hinfo["over_budget"] or hinfo["hint_omitted"] != 30:
+                    raise AssertionError("极端骨架应标记 over_budget 且显式省略 hint：%r" % hinfo)
+                for i in range(30):
+                    if ("very-long-library-name-%02d" % i) not in hinfo["text"]:
+                        raise AssertionError("极端骨架丢库 %02d" % i)
+
+
+@case("79 改动判定协议注入：触发条件、结构判定四格与边界矩阵提醒")
+def _():
+    for m in ("plan", "build"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            mode._emit_context(m, True)
+        ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
+        for need in ("根因", "重构", "可预见", "结构判定", "边界矩阵", "不重构理由", "补救"):
+            if need not in ctx:
+                raise AssertionError("%s 上下文缺少改动判定词 %s：%s" % (m, need, ctx))
+        if "新增/改字段" not in ctx:
+            raise AssertionError("%s 上下文缺少触发条件：%s" % (m, ctx))
+        if m == "plan" and "问答确认≠授权" not in ctx:
+            raise AssertionError("plan 上下文缺少问答确认≠授权：%s" % ctx)
+        if m == "build":
+            if "happy path" not in ctx:
+                raise AssertionError("build 上下文缺少交付前边界矩阵提醒：%s" % ctx)
 
 
 def main() -> int:

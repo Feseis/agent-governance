@@ -18,6 +18,7 @@ from pathlib import Path
 import _common as C
 import pending as pending_store
 import proc_guard
+import trigger_digest as TD
 
 
 def _line(label: str, value: str) -> None:
@@ -175,6 +176,19 @@ def main() -> int:
     root = C.repo_root()
     _line("repo", str(root))
     _line("规则指纹", C.rules_rev() or "未知")
+    trig = TD.render_root(root)
+    if trig.get("text"):
+        _line("触发摘要", "档位 %s；%d/%d 字；hint 完整 %d / 截断 %d / 省略 %d（共 %d）" % (
+            trig.get("detail"), trig.get("length", 0), trig.get("budget", 0),
+            trig.get("hint_full", 0), trig.get("hint_truncated", 0),
+            trig.get("hint_omitted", 0), trig.get("hint_total", 0)))
+        if trig.get("hint_truncated_ids") or trig.get("hint_omitted_ids"):
+            _line("", "hint 未完整：截断 %s；省略 %s" % (
+                "、".join(trig.get("hint_truncated_ids") or []) or "无",
+                "、".join(trig.get("hint_omitted_ids") or []) or "无"))
+        _line("", trig["text"])
+    else:
+        _line("触发摘要", "未配置 triggers.json（无注入；原因：%s）" % trig.get("detail"))
 
     if (root / "AGENTS.md").exists():
         issues = agents_issues(root)

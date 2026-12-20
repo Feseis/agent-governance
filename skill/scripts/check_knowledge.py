@@ -33,6 +33,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
@@ -186,6 +187,20 @@ def _glob_error(pattern) -> str:
     return ""
 
 
+def _probe_hint_digest(target: Path, data: dict):
+    """用目标规则层同一份 trigger_digest.py 渲染，判断 hint 是否真正进入摘要。"""
+    path = target / "agent" / "hook" / "trigger_digest.py"
+    if not path.is_file():
+        return None, "目标规则层缺少 agent/hook/trigger_digest.py（旧规则层），无法确认 hint 实际注入，请同步 agent/hook"
+    try:
+        spec = importlib.util.spec_from_file_location("_ak_trigger_digest_probe", str(path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.render_manifest(data), ""
+    except Exception as exc:
+        return None, "无法评估 hint 注入：%s" % exc
+
+
 def check_triggers(target: Path) -> tuple:
     """校验 agent/knowledge/triggers.json。返回 (issues, warns, notes, lib_count)。"""
     issues, warns, notes = [], [], []
@@ -313,6 +328,32 @@ def check_triggers(target: Path) -> tuple:
         if unmentioned:
             warns.append("triggers.json 已声明但 AGENTS.md 未提及的库：%s"
                          % "、".join(unmentioned))
+
+    has_hint = any(
+        isinstance(item, dict) and isinstance(item.get("hint"), str)
+        and item.get("hint").strip() for item in libs)
+    if has_hint:
+        info, err = _probe_hint_digest(target, data)
+        if err:
+            warns.append("triggers.json 含 hint：%s" % err)
+        else:
+            total = info.get("hint_total", 0)
+            full = info.get("hint_full", 0)
+            trunc = info.get("hint_truncated", 0)
+            omitted = info.get("hint_omitted", 0)
+            if total and full < total:
+                parts = []
+                if info.get("hint_truncated_ids"):
+                    parts.append("截断 " + "、".join(info["hint_truncated_ids"]))
+                if info.get("hint_omitted_ids"):
+                    parts.append("省略 " + "、".join(info["hint_omitted_ids"]))
+                warns.append(
+                    "triggers.json 的 hint 未完整进入 %d 字触发摘要"
+                    "（完整 %d / 截断 %d / 省略 %d；%s）；缩短 hint 或减少库数"
+                    % (info.get("budget", 300), full, trunc, omitted, "；".join(parts)))
+            if info.get("over_budget"):
+                warns.append("触发摘要库 id 骨架本身超过 %d 字预算（%d 字），摘要将超长"
+                             % (info.get("budget", 300), info.get("length", 0)))
     return issues, warns, notes, len(seen)
 
 

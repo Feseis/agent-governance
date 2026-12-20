@@ -156,12 +156,13 @@ def main() -> int:
               "" if has_sediment else
               "建议补充：收尾三问与四行回执（docs/knowledge/todo/审查，无则写无，plan 写待写入，见 references/03）")
         has_restate = ("复述" in text and "确认" in text)
-        has_root = ("根因" in text and "重构" in text and "可预见" in text)
+        has_root = ("根因" in text and "重构" in text and "可预见" in text
+                    and "结构判定" in text and "边界矩阵" in text)
         missing_advice = []
         if not has_restate:
             missing_advice.append("接到需求先复述理解与边界，确认后再动手（见 references/01）")
         if not has_root:
-            missing_advice.append("问题处理先查根因，能从结构或机制解决就整体重构并覆盖可预见情形（见 references/01）")
+            missing_advice.append("改动先写结构判定（根因/影响面/落点与不重构理由/边界矩阵），按触发条件整体重构或局部修改（见 references/01）")
         check("AGENTS.md 含复述对齐与根因重构原则（建议）", True,
               ("建议补充：" + "；".join(missing_advice)) if missing_advice else "")
 

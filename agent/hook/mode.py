@@ -19,6 +19,7 @@ from pathlib import Path
 
 import _common as C
 import pending as pending_store
+import trigger_digest as TD
 
 TRAILING = "\u3000\t\r\n"
 NEGATIONS = {
@@ -154,156 +155,29 @@ def _brief_summary(root=None) -> str:
     return ("新会话摘要（来自 export/00-索引.md）：" + " | ".join(parts))[:400]
 
 
-TRIGGER_PREFIX = "知识库触发提示（triggers.json）："
-TRIGGER_ACTIONS_NOTE = "；actions 需自查，不自动判定"
-TRIGGER_TAIL = "；确无匹配写明依据，不得静默跳过（仅提示，非强制拦截）"
-
-CONTRACT_PRINCIPLE = "问题处理：先查根因；能从结构或机制上解决就整体重构，并覆盖可预见情形，不做逐条补救式修改。"
+CONTRACT_PRINCIPLE = ("改动判定：先查根因与同类结构影响面；能从结构/机制解决就整体重构并覆盖可预见边界，不做逐条补救。"
+                      "触发：新增/改字段、分支/档位/兜底、误拒漏拒、跨文件协议；"
+                      "方案先写「结构判定：根因/影响面/落点与不重构理由/边界矩阵」。")
 CONTRACT_PLAN = "问答确认≠授权；项目测试/构建/自定义检查留授权轮，被拒记 blocked-check 挂起项。"
+CONTRACT_BUILD = "交付前逐项核对边界矩阵（空/多/长/旧数据/兼容），不只测 happy path。"
 PENDING_HINT = ("挂起项登记：py -3 agent/hook/pending.py add --kind "
                 "todo|deferred|placeholder|limit|defect|blocked-check --text \"…\""
                 "（list 查看；build 落盘后 resolve --ref <编号>）。")
 
 
-def _short_scope(scope: str) -> str:
-    """把 scope glob 压缩成用于 L2 保底的短关键词。"""
-    s = str(scope or "").replace("\\", "/").strip().strip("/")
-    changed = True
-    while changed:
-        changed = False
-        for pre in ("**/", "*/"):
-            if s.startswith(pre):
-                s = s[len(pre):]
-                changed = True
-    changed = True
-    while changed:
-        changed = False
-        for suf in ("/**", "/*"):
-            if s.endswith(suf):
-                s = s[:-len(suf)]
-                changed = True
-    if not s or s in ("*", "**"):
-        return ""
-    if "/" in s:
-        s = s.rsplit("/", 1)[-1]
-    return s
+def trigger_summary_info(root=None) -> dict:
+    """触发摘要的单一渲染结果（text + 档位/hint 覆盖元数据）；缺失/非法时 text 为空。"""
+    try:
+        return TD.render_root(root if root is not None else C.repo_root())
+    except Exception as exc:
+        info = TD._empty_result(TD.BUDGET_DEFAULT, "error")
+        info["error"] = str(exc)
+        return info
 
 
 def _trigger_summary(root=None) -> str:
-    """从 agent/knowledge/triggers.json 生成触发摘要（每次用户消息注入用）；缺失或异常返回空串。
-
-    无损降级：按 id 排序；完整格式 >300 字则改紧凑格式；仍超则优先全部库 id + 每库短 hint（无 hint 用短 scope 关键词）；
-    再放不下退回短 scope 关键词，最后只保留全部库 id + 清单路径。任何库 id 都不丢失，不整串截断。
-    `hint` 是可注入的结构化短约束；`note` 仅人读、不注入。
-    """
-    try:
-        base = Path(root) if root else C.repo_root()
-        path = base / "agent" / "knowledge" / "triggers.json"
-        if not path.is_file():
-            return ""
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or data.get("version") != 1:
-            return ""
-        libs = data.get("libraries")
-        if not isinstance(libs, list):
-            return ""
-    except Exception:
-        return ""
-    entries = []
-    for item in libs:
-        if not isinstance(item, dict):
-            continue
-        lib_id = str(item.get("id") or "").strip()
-        if not lib_id:
-            continue
-        scopes = [str(s).strip() for s in (item.get("scope") or [])
-                  if isinstance(s, str) and s.strip()]
-        actions = [str(a).strip() for a in (item.get("actions") or [])
-                   if isinstance(a, str) and a.strip()]
-        entry = [Path(str(e).strip()).name for e in (item.get("entry") or [])
-                 if isinstance(e, str) and e.strip()]
-        raw_hint = item.get("hint")
-        hint = ""
-        if isinstance(raw_hint, str):
-            hint = re.sub(r"\s+", " ", raw_hint).strip()[:60]
-        if not scopes and not actions:
-            continue
-        entries.append((lib_id, scopes, actions, entry, hint))
-    if not entries:
-        return ""
-    entries.sort(key=lambda x: x[0])
-
-    # L0 完整格式
-    parts = []
-    for lib_id, scopes, actions, entry, hint in entries:
-        targets = []
-        if scopes:
-            targets.append("写 " + "、".join(scopes))
-        if actions:
-            targets.append("动作 " + "/".join(actions) + "（需自查）")
-        seg = "%s → %s" % ("；".join(targets), lib_id)
-        suffix = []
-        if entry:
-            suffix.append("先读 " + "、".join(entry) + "，列 3–8 条候选")
-        if hint:
-            suffix.append("约束：" + hint)
-        if suffix:
-            seg += "（" + "；".join(suffix) + "）"
-        parts.append(seg)
-    full = TRIGGER_PREFIX + "；".join(parts) + TRIGGER_TAIL
-    if len(full) <= 300:
-        return full
-
-    # L1 紧凑格式（去套话与入口文件名）
-    compact_parts = []
-    for lib_id, scopes, actions, entry, hint in entries:
-        bits = []
-        if scopes:
-            bits.append(",".join(scopes))
-        if actions:
-            bits.append("动作:" + "/".join(actions))
-        if hint:
-            bits.append("约束:" + hint)
-        compact_parts.append("%s[%s]" % (lib_id, ";".join(bits)))
-    compact = (TRIGGER_PREFIX + "；".join(compact_parts) +
-               "；命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" +
-               TRIGGER_ACTIONS_NOTE + TRIGGER_TAIL)
-    if len(compact) <= 300:
-        return compact
-
-    # L2 保底：优先全部库 id + 每库 hint（无 hint 用短 scope 关键词），再退回短 scope 关键词，最后只留 id
-    base_tail = ("；详见 agent/knowledge/triggers.json，命中先读 00-使用说明.md 与 00-索引.md，列 3–8 条候选" +
-                 TRIGGER_ACTIONS_NOTE + TRIGGER_TAIL)
-
-    def _tagged(one_only: bool, use_hint: bool = False) -> str:
-        pieces = []
-        for lib_id, scopes, actions, _entry, hint in entries:
-            tags = []
-            if use_hint and hint:
-                tags = [hint]
-            else:
-                for s in scopes:
-                    kw = _short_scope(s)
-                    if kw and kw not in tags:
-                        tags.append(kw)
-                if not tags and actions:
-                    tags = ["动作:" + "/".join(actions)]
-                if one_only and len(tags) > 1:
-                    tags = [min(tags, key=lambda x: (len(x), x))]
-            pieces.append("%s[%s]" % (lib_id, ",".join(tags)) if tags else lib_id)
-        return TRIGGER_PREFIX + "全部库：" + "、".join(pieces) + base_tail
-
-    tiers = []
-    if any(item[4] for item in entries):
-        tiers.extend([(False, True), (True, True)])
-    tiers.extend([(False, False), (True, False)])
-    for one_only, use_hint in tiers:
-        cand = _tagged(one_only, use_hint)
-        if len(cand) <= 300:
-            return cand
-
-    ids = "、".join(lib_id for lib_id, _, _, _, _ in entries)
-    return TRIGGER_PREFIX + "全部库：" + ids + base_tail
+    """兼容入口：返回 trigger_digest 渲染的注入文本。"""
+    return trigger_summary_info(root).get("text", "")
 
 
 def _pending_summary() -> str:
@@ -322,6 +196,8 @@ def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "
         ctx = "agent-kit 判定：%s（%s）\n%s" % (mode, state_line, CONTRACT_PRINCIPLE)
         if mode == "plan":
             ctx += "\n" + CONTRACT_PLAN
+        else:
+            ctx += "\n" + CONTRACT_BUILD
         ctx += "\n" + PENDING_HINT
         pending_text = _pending_summary()
         if pending_text:

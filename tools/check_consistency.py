@@ -100,6 +100,10 @@ TOOL_DOC_FILES = (
     "agent/hook/README.md", "skill/references/04-排障与验收.md",
     "docs/使用说明书.md",
 )
+DIGEST_DOC_FILES = (
+    "agent/hook/README.md", "skill/references/03-文档资产.md",
+    "docs/使用说明书.md",
+)
 
 
 def count_cases(path: Path) -> int:
@@ -199,7 +203,7 @@ def check(root: Path) -> list:
         text = require_file(root / rel)
         if text is None:
             continue
-        for word in ("根因", "重构", "可预见"):
+        for word in ("根因", "重构", "可预见", "结构判定", "边界矩阵", "补救"):
             if word not in text:
                 errors.append("%s 缺少根因/重构/预判原则（需含「%s」）" % (rel, word))
 
@@ -268,6 +272,12 @@ def check(root: Path) -> list:
         for word in ("sqlite_ro.py", "--since", "--denies"):
             if word not in text:
                 errors.append("%s 缺少只读查询/doctor 过滤口径（需含「%s」）" % (rel, word))
+    for rel in DIGEST_DOC_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "trigger_digest.py" not in text:
+            errors.append("%s 缺少触发摘要单一渲染器口径（需含「trigger_digest.py」）" % rel)
     for rel in COUNT_DOCS_FILES:
         text = require_file(root / rel)
         if text is None:

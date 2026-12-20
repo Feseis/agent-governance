@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
   "stats": {
-    "total": 28,
+    "total": 30,
     "todos": 8,
     "held": 0,
     "by_kind": {
-      "decision": 18,
+      "decision": 20,
       "manual": 1,
       "spec": 1,
       "todo": 8
     },
     "by_status": {
       "待办": 8,
-      "生效": 20
+      "生效": 22
     }
   },
   "docs": [
@@ -942,6 +942,122 @@
         {
           "rev": 4,
           "ts": "2026-12-20T14:37:10",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "D-019",
+      "kind": "decision",
+      "title": "fall #3 再反馈：触发摘要统一预算渲染器与可观测",
+      "status": "生效",
+      "seq": 19,
+      "created": "2026-12-20",
+      "updated": "2026-12-20",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/trigger_digest.py;agent/hook/mode.py;agent/hook/doctor.py;skill/scripts/check_knowledge.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "fall #3 反馈：在 6 个库各写 16–26 字 `hint` 后，`check_knowledge --strict` 通过、`verify` 20/20、selftest 77/77 均通过，但实际注入摘要仍为纯 scope 关键词档，所有 `hint` 被整档丢弃且无任何告警。根因：`mode.py` 的 L0/L1/L2 三套固定模板各自做 300 字判断，`hint` 是追加在旧模板上的“全有/全无”档位，6 库长 hint 整串超预算即退回关键词档；`check_knowledge` 只做单条 <=60 字静态校验，不调用运行时渲染；`doctor` 不打印实际摘要与档位；测试只覆盖 5 个短 hint 的 happy path。这是此前 `hint` 特性补救式实现的暴露，需按内容模型 + 单一预算渲染器重构。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1. 新增 `agent/hook/trigger_digest.py` 作为触发摘要唯一实现（mode/doctor/check_knowledge 共用）：固定骨架（前缀 + 全部库 id + 精简尾注，保留 `triggers.json`/`说明/索引`/`3–8`/`无匹配写明依据`/`actions 需自查`/`仅提示`）后，用单一预算分配器按组件优先级填充——`hint`（`约束:` 前缀）先做均衡水位分配，超长截断并带 `…`，预算低于最小阈值时显式省略并记录；剩余预算依次填 scope（全量 glob 优先、整批放不下改短关键词）、actions、entry。返回 `text/length/budget/detail/over_budget` 与 `hint_total/hint_full/hint_truncated/hint_omitted` 及对应库 id 列表，任何库 id 必保留、不静默丢 hint；仅当库 id 骨架本身超预算时标记 `over_budget`。\n2. `mode.py` 删除旧三档摘要逻辑，`trigger_summary_info(root)` 委托 `trigger_digest.render_root`，`_trigger_summary` 兼容返回 `text`；`doctor.py` 默认输出触发摘要档位/长度/hint 覆盖/未完整 hint 库名与实际文本（只读）。\n3. `check_knowledge.py` 发现 `hint` 时动态加载目标 `agent/hook/trigger_digest.py` 预演摘要：hint 未完整注入（截断或省略）或 `over_budget` 均告警（`--strict` 失败）；目标规则层缺少该模块时告警提示同步 hook；不再自行估算预算。\n4. 回归改为矩阵不变量：selftest 新增 case 78（6 库 16–26 字长 hint 不省略、至少部分截断带 `…`、元数据守恒；库数 1/3/6/10/20 × hint 长度 0/4/16/26/40/60 矩阵总长与不丢库；极端长 id 标记 over_budget 并显式省略 hint；mode 与 module 输出一致）；文档补充“单条 ≤60 字不等于多库一定放得下，以 doctor/check_knowledge 为准，完整注入需缩短 hint 或减少库数”。\n5. 不做：继续给旧档位加分支、单靠放宽 300 字预算掩盖分配问题、在 check_knowledge 中另写一套长度估算。"
+        },
+        {
+          "seq": 3,
+          "kind": "影响",
+          "heading": "影响",
+          "body": "无授权/状态 schema 变化；`trigger_digest.py` 随 `agent/hook` 打包进入目标仓库；旧 `triggers.json` 与无 hint 清单继续可用，摘要格式统一为 `id[约束:...;...]`（doctor 显示实际文本）；含 hint 的项目若在 300 字内无法完整注入，`check_knowledge` 普通模式告警、`--strict` 失败，下游需缩短 hint 或减少库；旧规则层缺 `trigger_digest.py` 时 check 告警、verify 基线（79 组）拦住升级。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-20T15:13:50",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-20T15:13:57",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-20T15:13:58",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-20T15:13:59",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "D-020",
+      "kind": "decision",
+      "title": "根因/重构原则稳定触发协议",
+      "status": "生效",
+      "seq": 20,
+      "created": "2026-12-20",
+      "updated": "2026-12-20",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/mode.py;AGENTS.md.template;skill/assets/example-AGENTS.md;AGENTS.md;skill/references/01-模型与边界.md;skill/scripts/verify.py;tools/check_consistency.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "D-015 已将“先查根因/能重构就整体重构/覆盖可预见情形/不做逐条补救”写入 `mode.py` 每轮注入、项目 AGENTS 模板、references、使用说明与 verify 建议项，但本轮 `hint` 仍以“给旧三档模板追加 all-or-nothing 分支”的补救方式实现，直到下游反馈才暴露。核查原因：1) 原注入句以“问题处理”开头，被理解为只约束修 bug，新增字段/能力没有被触发；2) 原则只是口号，plan/build 没有必须产出的结构判定与边界矩阵，无法被审查拦截；3) 文档没有具体补救反例，“在固定档位/分支模板上追加字段、运行时与校验各算一套口径、只测 happy path”未被识别；4) 缺少失败信号，字段校验/doctor 不验证运行结果，测试只覆盖短 hint happy path；5) Trae 无 PreToolUse 上下文注入（T-008），每轮一段常驻文字在长任务中易被稀释。语义质量无法由 hook 机械判定，需通过触发条件、必写产出物、反例、守卫与运行结果反馈闭环来稳定触发。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1. `mode.py` 注入协议操作化：`CONTRACT_PRINCIPLE` 改为“改动判定：先查根因与同类结构影响面；能从结构/机制解决就整体重构并覆盖可预见边界，不做逐条补救。触发：新增/改字段、分支/档位/兜底、误拒漏拒、跨文件协议；方案先写「结构判定：根因/影响面/落点与不重构理由/边界矩阵」”；plan 仍注入问答确认≠授权与 blocked-check；build 注入交付提醒“交付前逐项核对边界矩阵（空/多/长/旧数据/兼容），不只测 happy path”。\n2. 文档同步并写具体反例：`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、根 `AGENTS.md`、`skill/references/01-模型与边界.md`、`docs/使用说明书.md`、`skill/SKILL.md` 写入同一触发条件与结构判定四格；references/01 增加补救式反例（固定档位模板追加字段/特判、同一预算多处各算、只测 happy path、白名单逐条加特例）。\n3. 防漂移与回归：`tools/check_consistency.py` 的 PRINCIPLE_FILES 关键词增加 `结构判定/边界矩阵/补救`；`skill/scripts/verify.py` 的 AGENTS 建议项检查新协议词（仅建议，不改变 20 项判定）；`selftest` 新增 case 79 断言 plan/build 注入包含触发条件、结构判定、边界矩阵、不重构理由、补救与 build 的边界矩阵/happy path 提醒；计数 77→79。\n4. 诚实边界：语义是否真的重构不能靠 hook 布尔判定，不假装硬拦截；稳定触发依赖五点闭环——每轮具体触发条件 + 方案必写结构判定四格 + 交付前边界矩阵 + 测试/一致性守卫 + doctor/check 运行结果反馈；任一缺失视为未完成。\n5. 不做：只把原则重复更多遍、把语义判断塞进 hook 制造假阳性、为旧项目强制失败（verify 仅建议升级）。"
+        },
+        {
+          "seq": 3,
+          "kind": "影响",
+          "heading": "影响",
+          "body": "无状态 schema 与授权语义变化；`mode.py` 每轮注入文本变长（新增触发条件与结构判定四格/交付提醒），selftest/一致性守卫固定其关键词防漂移；旧项目 `verify.py` 只给 AGENTS 升级建议、不失败；模板与示例行数不变（≤100）；文档计数更新为 79；P-006 以本决策关闭。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-20T15:13:51",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-20T15:14:00",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-20T15:14:01",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-20T15:14:02",
           "op": "update"
         }
       ]

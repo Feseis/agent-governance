@@ -6,12 +6,28 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 77/77）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 79/79）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
 
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
+
+---
+
+## 2026-12-20（fall #3 再反馈：触发摘要统一预算渲染 + 根因原则稳定触发协议）
+
+改了什么（规则层补丁与上两条同批，由人工终端一次应用）：
+- 新增 `agent/hook/trigger_digest.py`（单一预算渲染器，mode/doctor/check_knowledge 共用）：固定骨架（前缀 + 全部库 id + 精简尾注）后按组件优先级分配预算——`hint`（`约束:` 前缀）均衡水位分配、超出截断带 `…`、预算过小时显式省略并记录元数据；剩余预算再填 scope（全量 glob 优先、整批放不下改短关键词）/actions/entry；返回 `text/length/budget/detail/over_budget` 与 hint 完整/截断/省略计数及库 id 列表，任何库 id 必保留，不静默丢 hint；仅库 id 骨架本身超预算时 `over_budget`。
+- `mode.py` 删除旧 L0/L1/L2 三档模板，`trigger_summary_info(root)` 委托 `trigger_digest.render_root`，`_trigger_summary` 兼容返回 text；`doctor.py` 默认输出实际触发摘要档位/长度/hint 覆盖/未完整 hint 库名与文本；`check_knowledge.py` 用目标规则层同一份 `trigger_digest.py` 预演摘要，hint 未完整注入或 `over_budget` 告警（`--strict` 失败），旧规则层缺该模块也告警。
+- 根因/重构原则稳定触发：`mode.py` 注入改为触发条件（新增/改字段、分支/档位/兜底、误拒漏拒、跨文件协议）+ 必写「结构判定：根因/同类结构影响面/落点与不重构理由/边界矩阵」+ build 交付前边界矩阵/happy path 提醒；模板/示例/根 AGENTS/references/01（补补救式反例）/使用说明书/SKILL 同步；`tools/check_consistency.py` 关键词增加结构判定/边界矩阵/补救，`verify.py` AGENTS 建议项检查新协议词（不改变 20 项判定）。
+- `selftest.py` 77→79（新增触发摘要统一预算渲染矩阵（6 库 16–26 字 hint、库数×长度矩阵、极端骨架 over_budget）与改动判定协议注入）；`agent/docs` 新增 D-019（摘要渲染重构）与 D-020（原则稳定触发），关闭 P-005/P-006；文档补充单条 hint ≤60 字≠多库必能完整注入、以 doctor/check_knowledge 为准。
+
+升级既有项目：
+1. 规则层沿用上一条升级步骤（产物目录人工终端 `scripts/install.py --target <repo> --only hook --force --host none`），同步后 `selftest` 应为 **79/79**；旧规则层会被 `verify.py` 基线拦住；
+2. 更新目标仓库 `AGENTS.md` 的改动判定/结构判定与边界矩阵语句（`verify.py` 会给出建议，不阻断）；
+3. 含 `triggers.json` hint 的项目：升级后跑 `doctor.py` 看实际触发摘要档位与 hint 完整/截断/省略；`check_knowledge.py --strict` 对未完整注入的 hint 会失败，按提示缩短 hint（建议 6 库场景控制每条短句）或减少库数；
+4. 验证：`py -3 tools/check_consistency.py`、`py -3 tools/ci.py` 全过并重新打包；selftest 79/79、selftest_docs 15/15。
 
 ---
 
