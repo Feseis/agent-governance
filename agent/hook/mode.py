@@ -158,8 +158,10 @@ def _brief_summary(root=None) -> str:
 CONTRACT_PRINCIPLE = ("改动判定：先查根因与同类结构影响面；能从结构/机制解决就整体重构并覆盖可预见边界，不做逐条补救。"
                       "触发：新增/改字段、分支/档位/兜底、误拒漏拒、跨文件协议；"
                       "方案先写「结构判定：根因/影响面/落点与不重构理由/边界矩阵」。")
-CONTRACT_PLAN = "问答确认≠授权；项目测试/构建/自定义检查留授权轮，被拒记 blocked-check 挂起项。"
-CONTRACT_BUILD = "交付前逐项核对边界矩阵（空/多/长/旧数据/兼容），不只测 happy path。"
+CONTRACT_PLAN = ("问答确认≠授权；项目测试/构建/自定义检查留授权轮，被拒记 blocked-check 挂起项；"
+                 "方案写验证档（D/T0–T3）与停止条件。")
+CONTRACT_BUILD = ("交付前核对边界矩阵（空/多/长/旧数据/兼容），不只测 happy path；"
+                  "先定验证档，按档通过即停，失败先分产品缺陷/测试脚本/环境，不靠堆重型验收补信任。")
 PENDING_HINT = ("挂起项登记：py -3 agent/hook/pending.py add --kind "
                 "todo|deferred|placeholder|limit|defect|blocked-check --text \"…\""
                 "（list 查看；build 落盘后 resolve --ref <编号>）。")

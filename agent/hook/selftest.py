@@ -2192,6 +2192,22 @@ def _():
                 raise AssertionError("%s 上下文缺少外搜提醒词 %s" % (m, need))
 
 
+@case("81 验证分级与停止条件注入：plan/build 含验证档与失败归类")
+def _():
+    for m in ("plan", "build"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            mode._emit_context(m, True)
+        ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
+        for need in ("验证档", "停止条件" if m == "plan" else "通过即停"):
+            if need not in ctx:
+                raise AssertionError("%s 上下文缺少验证分级词 %s" % (m, need))
+        if m == "build":
+            for need in ("产品缺陷", "测试脚本", "环境", "happy path"):
+                if need not in ctx:
+                    raise AssertionError("build 上下文缺少失败归类/边界提醒词 %s" % need)
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:

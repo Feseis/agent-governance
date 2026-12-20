@@ -13,7 +13,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 | 用途 | 命令 | 说明 |
 |---|---|---|
 | 编译 | `py -3 -m compileall -q agent tools skill/scripts` | 工作目录 仓库根目录 |
-| 规则层自测 | `py -3 agent/hook/selftest.py` | 期望 80/80 通过 |
+| 规则层自测 | `py -3 agent/hook/selftest.py` | 期望 81/81 通过 |
 | 文档回归 | `py -3 agent/docs/selftest_docs.py` | 期望 15/15 通过 |
 | 全量校验 | `py -3 tools/ci.py` | 自检 + AGENTS 形态 + 打包哈希 + 临时安装验证 |
 | 打包 | `py -3 tools/package.py --to ..\agent-kit-skill` | 覆盖式重建产物 |
@@ -64,14 +64,14 @@ def leak_words(text: str, words: tuple) -> list:
 
 ## 验证
 
-- 改规则层：跑 `py -3 agent/hook/selftest.py`（80/80）；改文档工具或规则：跑 `py -3 agent/docs/selftest_docs.py`（15/15），失败不得声称完成。
+- 改规则层：跑 `py -3 agent/hook/selftest.py`（81/81）；改文档工具或规则：跑 `py -3 agent/docs/selftest_docs.py`（15/15），失败不得声称完成。
 - 改 `agent/docs` 库内容：跑 `py -3 agent/docs/ai_doc.py check`（结构校验）；`check --verify` 由人工终端/CI 执行；提交前同步 `dump` 与 `export`（含 `export/00-索引.md`、`docs.json` 与 `index.html`）。
 - 改知识库条目或索引：跑 `py -3 skill/scripts/check_knowledge.py --target .`。
 - 收尾三问（按内容性质，与是否改代码/是否存在 build/是否 plan 无关）：事实/决策/规范→`agent/docs`；可复用经验/技法/踩坑（含外部教程/调研）→`agent/knowledge/<库>/` 并同步 `00-索引.md`，先读目标库索引与目录；遗留项/后续动作（占位或未实现入口、延后取舍、已知限制/缺陷、框架缺陷、用户说以后做、被 plan 拒的检查 blocked-check）→挂起账本 `pending.py add`（plan 可用）或 `ai_doc.py new --kind todo`，发现即记，不得只写进决策后果/知识库/回复。无则各项写「无」；plan 不能落盘写「待写入 <目标>（需 do 授权）」；下次授权轮开工/交付前先 drain 挂起账本（转 T-xxx/D-/知识库或带理由 drop）；仍在讨论写「讨论中/待定」；正文出现未来/占位/后续/限制而 todo 写「无」须括注理由。
 - 收尾回执四行（禁只写无需沉淀）：docs：无 / D-xxx（已落盘|待写入）；knowledge：无 / <库>#主题（已落盘|待写入）；todo：无 / P-xxx（挂起，待 do）或 T-xxx（已落盘|待写入）；审查/场景：无 / <库>#<候选与结论>（已读 3–8 条；plan 只读标待写入）；未建章节或未分编号写主题，落盘后回填。
 - 改回执/提交/计数/触发等跨文档协议：按 `skill/references/03-文档资产.md`「协议同步清单」同步，并跑 `py -3 tools/check_consistency.py`（`tools/ci.py` 已含，不通过不得提交）。
 - 打包前 `py -3 tools/ci.py` 必须全过；产物核对 `assets/SNAPSHOT.txt` 与临时安装验证。
-- 需要运行才能确认的行为：写明执行了什么、看到什么；验证力度按风险分层（纯样式/文案一次目视或计算样式确认即可，不堆隔离实例+浏览器代理+全量校验；核心逻辑/数据/权限/协议不降级）。交付后默认视为验收通过（有异议用户会主动提出），不追问验收确认；但验收命令/矩阵仍须实际执行并写明结果；项目自定义检查脚本在 plan 下被拒属设计拒绝，留到授权轮/人工终端执行并写明未执行，不得绕过或当作漏验证。
+- 需要运行才能确认的行为：动代码前先定验证档（D 仅文档只跑对应校验；T0 编译/构建+受影响测试；T1 最小行为脚本覆盖成功路径+2–3 关键边界且隔离实例 ≤1；T2 轻量 UI 冒烟默认 ≤1 次；T3 仅跨模块协议/核心状态机/高风险迁移经验收矩阵显式触发），按风险分层、同档通过即停；失败先分产品缺陷/测试脚本或夹具/环境，脚本或环境问题修后重跑不升级验证档，不靠堆重型验收补信任；结果写明验证档、命令与归类；不因代码看似质量高降档。交付后默认视为验收通过（有异议用户会主动提出），不追问验收确认；但验收命令/矩阵仍须实际执行并写明结果；项目自定义检查脚本在 plan 下被拒属设计拒绝，留到授权轮/人工终端执行并写明未执行，不得绕过或当作漏验证。
 
 ## 边界
 

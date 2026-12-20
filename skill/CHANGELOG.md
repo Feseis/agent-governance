@@ -6,12 +6,28 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 80/80）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 81/81）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
 
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
+
+---
+
+## 2026-12-20（验证分级与停止条件：按档验证、通过即停、失败分流）
+
+改了什么：
+- 新增「验证分级与停止条件」单一真源（`skill/references/01-模型与边界.md`）：动代码前先定验证档 `D`（仅文档/知识库，只跑对应校验）/`T0`（编译/构建+受影响测试）/`T1`（最小行为脚本覆盖成功路径+2–3 关键边界，隔离实例 ≤1）/`T2`（轻量 UI 冒烟默认 ≤1 次）/`T3`（跨模块协议/核心状态机/高风险迁移经验收矩阵显式触发）；同档通过即停；同一失败修复重试 ≤2；一次性脚本超 30 行或修两次不可复用须沉淀测试入口或挂起；首次失败先分产品缺陷/测试脚本或夹具/环境，后两类修后重跑不升级验证档；结果写明验证档、命令与归类，不改四行回执；不因代码看似质量高降档。
+- `AGENTS.md.template`、`skill/assets/example-AGENTS.md`、根 `AGENTS.md` 原位改写验证段（不新增行）；`docs/使用说明书.md`、`skill/SKILL.md`、`skill/references/03` 协议同步清单、`prompts/06-反馈.md` F 成本维度（验证档/耗时/实例与浏览器次数/脚本失败占比/产品缺陷归类/一次性 harness/无关门禁）同步；`tools/check_consistency.py` 增加 `验证档`/`通过即停`/`测试脚本` 关键词守卫。
+- 规则层补丁（受保护路径，需人工终端应用）：`agent/hook/mode.py` 的 `CONTRACT_PLAN` 补验证档与停止条件，`CONTRACT_BUILD` 改为验证档/按档通过即停/失败先分产品缺陷/测试脚本/环境（保留 `happy path` 边界提醒）；`agent/hook/selftest.py` 新增 case 81，用例数 80→81；`agent/hook/README.md` 同步职责与 81 组计数；全部文档计数同步。
+- `agent/docs` 新增 D-022（验证分级与停止条件决策）与 T-011（fall 减负试点与度量，待有环境执行）。
+
+升级既有项目：
+1. 规则层从产物目录人工终端同步：`py -3 scripts/install.py --target <repo> --only hook --force --host none`，同步后 `selftest` 应为 **81/81**；
+2. 目标仓库 `AGENTS.md` 验证段按新口径原位改写（验证档/通过即停/失败归类，无自动化测试优先最小可复用入口，不新增行，保持 ≤100 行）；
+3. 无需改 `agent/docs` 数据结构；已有知识库条目不受影响；
+4. 验证：`py -3 tools/check_consistency.py`、`py -3 tools/ci.py` 全过；`selftest` 81/81、`selftest_docs` 15/15。
 
 ---
 

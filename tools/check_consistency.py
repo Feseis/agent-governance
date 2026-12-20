@@ -64,6 +64,7 @@ VERIFY_RISK_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
     "docs/使用说明书.md", "skill/references/01-模型与边界.md",
 )
+VERIFY_TIER_WORDS = ("验证档", "通过即停", "测试脚本")
 PRINCIPLE_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
     "docs/使用说明书.md", "skill/references/01-模型与边界.md", "skill/SKILL.md",
@@ -204,6 +205,9 @@ def check(root: Path) -> list:
             continue
         if "风险分层" not in text:
             errors.append("%s 缺少验证力度风险分层口径（需含「风险分层」）" % rel)
+        for word in VERIFY_TIER_WORDS:
+            if word not in text:
+                errors.append("%s 缺少验证分级/停止条件口径（需含「%s」）" % (rel, word))
 
     for rel in PRINCIPLE_FILES:
         text = require_file(root / rel)

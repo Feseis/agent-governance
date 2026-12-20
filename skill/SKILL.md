@@ -66,7 +66,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 ## 3 验收（缺一不可）
 
 ```bash
-python agent/hook/selftest.py              # 80/80 通过
+python agent/hook/selftest.py              # 81/81 通过
 python agent/hook/doctor.py                # 判定通过，最近 10 分钟有宿主调用记录
 python agent/docs/ai_doc.py check          # 0 项不通过（结构校验）
 python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
@@ -91,6 +91,7 @@ python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
 - 它不提升任务成功率。社区实测：上下文文件类手段不提升解决率、还会增加约 20% 成本；本模型只做反向的事——把约束从提示词搬进代码。
 - 知识库是可选的通用原则层：`agent/knowledge` 不在受保护路径，plan 下只读、build 授权轮内可迭代更新；它不替代 `agent/docs` 的项目事实与决策。
 - 改动判定协议（触发条件+结构判定四格+边界矩阵）与挂起账本随模板与 `mode.py` 每条消息注入进入项目，并纳入 selftest/一致性守卫；问答工具确认≠授权，项目自定义检查脚本在 plan 被拒属设计拒绝（留授权轮/人工终端，未执行记 `blocked-check`）；详见 `references/01`、`references/03`。
+- 验证分级：动代码前先定验证档（D/T0–T3），按档通过即停；失败先分产品缺陷/测试脚本或夹具/环境，不靠一次性重型 harness 补信任；完整协议见 `references/01-模型与边界.md`「验证分级与停止条件」，`mode.py` 在 plan/build 契约中每轮注入简短提醒。
 - 版本控制：任务/决策完成自动本地提交（commit）作小步检查点，提交前跑最小确定性验证；push 归用户，`git push`/远端变更/整仓还原由规则层拦截（`R-GIT-PUSH`/`R-GIT-REMOTE`/`R-GIT-REWRITE`）；详见 `references/06-版本控制与提交.md`。
 
 ## 6 打包约定（单向）
