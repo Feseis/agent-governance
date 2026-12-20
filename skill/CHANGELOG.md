@@ -15,6 +15,20 @@
 
 ---
 
+## 2026-12-20（下游反馈提示词与更新同步机制）
+
+改了什么：
+- 新增 `prompts/06-反馈.md`：由用户转发给下游项目 agent 的只读反馈提示词（按 M-001 A–G 分节、只读约束、先确认现状、约 1200 字、允许 `pending.py add --kind defect` 登记上游框架缺陷、末尾列证据缺口待追问），附「看什么」验收点；提示词随能力/命令/模式注入/收尾协议变更同步修订。
+- 同步机制：`skill/references/03-文档资产.md` 协议同步清单增加「下游反馈提示词」一行；根 `AGENTS.md` 非常规约定补「更新能力、命令、模式注入或收尾协议时同步修订 `prompts/06-反馈.md`」；`tools/check_consistency.py` 增加提示词关键词组（只读、A 使用概况、G 建议与总评、未使用/未遇到、证据缺口、`pending.py add --kind defect`）与同步文件检查；`README.md` prompts 目录说明改为验收与下游反馈。
+- `agent/docs` 新增 D-016（下游反馈提示词与更新同步机制）；M-001 步骤 2 指向 `prompts/06-反馈.md`，步骤 4 只读约束补「仅允许 `pending.py add --kind defect` 登记上游框架缺陷」例外。
+
+升级既有项目：
+1. 仅源仓库提示词与文档同步，无规则层行为变化，无需同步 `agent/hook`；`prompts/06-反馈.md` 不进入 skill 产物；
+2. 下游反馈轮直接取 `prompts/06-反馈.md` 的提示词块替换占位（不带 do）转发给项目侧会话；
+3. 验证：`py -3 tools/check_consistency.py` 通过、`py -3 tools/ci.py` 全过并重新打包；selftest 71/71、selftest_docs 15/15 不变。
+
+---
+
 ## 2026-12-20（fall #2 结构重构：挂起账本、模式契约、根因/重构原则全项目固化）
 
 改了什么：

@@ -82,6 +82,12 @@ BLOCKED_CHECK_FILES = (
     "skill/references/03-文档资产.md", "skill/SKILL.md",
     "agent/knowledge/README.md", "agent/knowledge/_template/00-使用说明.md",
 )
+FEEDBACK_PROMPT = "prompts/06-反馈.md"
+FEEDBACK_PROMPT_WORDS = (
+    "只读", "A 使用概况", "G 建议与总评", "未使用/未遇到",
+    "证据缺口", "pending.py add --kind defect",
+)
+FEEDBACK_SYNC_FILES = ("AGENTS.md", "skill/references/03-文档资产.md")
 
 
 def count_cases(path: Path) -> int:
@@ -215,6 +221,19 @@ def check(root: Path) -> list:
         if hook_nn not in text:
             errors.append("%s 缺少当前 selftest 计数 %s（实际 @case 数 %d）" % (
                 rel, hook_nn, hook_n))
+
+    prompt_text = require_file(root / FEEDBACK_PROMPT)
+    if prompt_text is not None:
+        for word in FEEDBACK_PROMPT_WORDS:
+            if word not in prompt_text:
+                errors.append("%s 缺少下游反馈提示词必备口径「%s」" % (
+                    FEEDBACK_PROMPT, word))
+    for rel in FEEDBACK_SYNC_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "06-反馈.md" not in text:
+            errors.append("%s 未登记下游反馈提示词同步约定（需含「06-反馈.md」）" % rel)
     for rel in COUNT_DOCS_FILES:
         text = require_file(root / rel)
         if text is None:

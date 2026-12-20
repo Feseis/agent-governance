@@ -39,7 +39,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 - 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`agent/hook`、`agent/state`）对 agent 只读，修改走人工维护流程。
 - 发布产物单向生成：先改源仓库，再运行 `tools/package.py`，不反向同步；产物在 `..\agent-kit-skill`。
 - 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 71；文档回归 15）。
-- 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么 / 升级动作 / 验证命令），随打包同步到产物与目标仓库 `agent/CHANGELOG.md`。
+- 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么 / 升级动作 / 验证命令），随打包同步到产物与目标仓库 `agent/CHANGELOG.md`；更新能力、命令、模式注入或收尾协议时同步修订下游反馈提示词 `prompts/06-反馈.md`。
 - 模板、校验或文档资产改动先在已接入的真实项目（fall）试跑，再打包；规则见 `docs/使用说明书.md` §7.4。
 
 ## 场景入口

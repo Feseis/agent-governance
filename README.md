@@ -116,7 +116,7 @@ agent-kit/
 ├── agent/hook/              规则层（8 个脚本，含 doctor 与 selftest）
 ├── agent/docs/              资产层（schema.sql + ai_doc.py + view_template.html + dump/export 阅读层）
 ├── agent/knowledge/         知识库骨架（README + _template，随安装复制到目标仓库）
-└── prompts/                 在新会话里做验收用的提示词
+└── prompts/                 在新会话里做验收与下游反馈用的提示词
 ```
 
 ## 许可
