@@ -13,7 +13,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 | 用途 | 命令 | 说明 |
 |---|---|---|
 | 编译 | `py -3 -m compileall -q agent tools skill/scripts` | 工作目录 仓库根目录 |
-| 规则层自测 | `py -3 agent/hook/selftest.py` | 期望 79/79 通过 |
+| 规则层自测 | `py -3 agent/hook/selftest.py` | 期望 80/80 通过 |
 | 文档回归 | `py -3 agent/docs/selftest_docs.py` | 期望 15/15 通过 |
 | 全量校验 | `py -3 tools/ci.py` | 自检 + AGENTS 形态 + 打包哈希 + 临时安装验证 |
 | 打包 | `py -3 tools/package.py --to ..\agent-kit-skill` | 覆盖式重建产物 |
@@ -64,7 +64,7 @@ def leak_words(text: str, words: tuple) -> list:
 
 ## 验证
 
-- 改规则层：跑 `py -3 agent/hook/selftest.py`（79/79）；改文档工具或规则：跑 `py -3 agent/docs/selftest_docs.py`（15/15），失败不得声称完成。
+- 改规则层：跑 `py -3 agent/hook/selftest.py`（80/80）；改文档工具或规则：跑 `py -3 agent/docs/selftest_docs.py`（15/15），失败不得声称完成。
 - 改 `agent/docs` 库内容：跑 `py -3 agent/docs/ai_doc.py check`（结构校验）；`check --verify` 由人工终端/CI 执行；提交前同步 `dump` 与 `export`（含 `export/00-索引.md`、`docs.json` 与 `index.html`）。
 - 改知识库条目或索引：跑 `py -3 skill/scripts/check_knowledge.py --target .`。
 - 收尾三问（按内容性质，与是否改代码/是否存在 build/是否 plan 无关）：事实/决策/规范→`agent/docs`；可复用经验/技法/踩坑（含外部教程/调研）→`agent/knowledge/<库>/` 并同步 `00-索引.md`，先读目标库索引与目录；遗留项/后续动作（占位或未实现入口、延后取舍、已知限制/缺陷、框架缺陷、用户说以后做、被 plan 拒的检查 blocked-check）→挂起账本 `pending.py add`（plan 可用）或 `ai_doc.py new --kind todo`，发现即记，不得只写进决策后果/知识库/回复。无则各项写「无」；plan 不能落盘写「待写入 <目标>（需 do 授权）」；下次授权轮开工/交付前先 drain 挂起账本（转 T-xxx/D-/知识库或带理由 drop）；仍在讨论写「讨论中/待定」；正文出现未来/占位/后续/限制而 todo 写「无」须括注理由。
@@ -91,7 +91,7 @@ def leak_words(text: str, words: tuple) -> list:
 
 - 通用/可复用原则库在 `agent/knowledge/<库名>/`；项目事实、决策、规范在 `agent/docs/`，两者不混放。
 - 使用前先对照 `agent/knowledge/triggers.json` 适用范围（仅提示，不强制拦截；无清单查 `AGENTS.md` 场景入口）；命中即读该库 `00-使用说明.md` 与 `00-索引.md`，每次命中都列 3–8 条候选再读条目（后续轮/小改同样），不通读全量；确无匹配要明说依据，不得静默跳过。
-- 与项目规范冲突时项目规范优先；新增或修改条目必须同步更新该库的 `00-索引.md`，库或入口变化同步 `agent/knowledge/triggers.json`；主 agent 派发子 agent 时须传入命中库、入口与审查项。
+- 与项目规范冲突时项目规范优先；新增或修改条目必须同步更新该库的 `00-索引.md`，库或入口变化同步 `agent/knowledge/triggers.json`；外部检索入库协议见 `agent/knowledge/README.md`（外部来源条目记 `来源` 与 `检索日期`，不写入 `验证依据`；build 落盘并同步索引，plan 只读标待写入）；主 agent 派发子 agent 时须传入命中库、入口与审查项。
 
 ## 未覆盖情形
 

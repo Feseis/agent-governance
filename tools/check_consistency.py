@@ -104,6 +104,12 @@ DIGEST_DOC_FILES = (
     "agent/hook/README.md", "skill/references/03-文档资产.md",
     "docs/使用说明书.md",
 )
+SEARCH_FILES = (
+    "agent/knowledge/README.md", "agent/knowledge/_template/00-使用说明.md",
+    "skill/SKILL.md", "skill/references/03-文档资产.md",
+    "docs/使用说明书.md", "AGENTS.md.template",
+    "skill/assets/example-AGENTS.md", "AGENTS.md", "README.md",
+)
 
 
 def count_cases(path: Path) -> int:
@@ -265,6 +271,13 @@ def check(root: Path) -> list:
             continue
         if "hint" not in text:
             errors.append("%s 缺少触发清单 hint 口径" % rel)
+    for rel in SEARCH_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("外部检索", "检索日期"):
+            if word not in text:
+                errors.append("%s 缺少外部检索入库协议口径（需含「%s」）" % (rel, word))
     for rel in TOOL_DOC_FILES:
         text = require_file(root / rel)
         if text is None:

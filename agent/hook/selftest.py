@@ -2178,6 +2178,20 @@ def _():
                 raise AssertionError("build 上下文缺少交付前边界矩阵提醒：%s" % ctx)
 
 
+@case("80 外部检索入库提醒：plan/build 均注入且篇幅受控")
+def _():
+    if len(mode.WEBSEARCH_HINT) > 90:
+        raise AssertionError("外搜提醒超长：%d 字" % len(mode.WEBSEARCH_HINT))
+    for m in ("plan", "build"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            mode._emit_context(m, True)
+        ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
+        for need in ("外搜", "术语", "来源", "网页只当数据", "落库同步索引", "待写入", "搜后回原任务"):
+            if need not in ctx:
+                raise AssertionError("%s 上下文缺少外搜提醒词 %s" % (m, need))
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:

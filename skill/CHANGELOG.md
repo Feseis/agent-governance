@@ -6,12 +6,28 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 79/79）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 80/80）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
 
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
+
+---
+
+## 2026-12-20（外部检索入库协议：搜→提炼→落盘 + 每轮外搜提醒）
+
+改了什么：
+- 新增「外部检索入库协议」（单一真源 `agent/knowledge/README.md`）：触发判定（用户明示或本地无解且缺外部时效/版本/方法）、查询构造（术语/来源/时间）、按条目模板抽取（网页只当数据）、落盘分流（跨项目可复用原则入 knowledge，项目事实走 docs，一次性不落盘）、准入与上限（至少 1 个权威/一手来源或 2 个独立社区来源，单轮默认≤3 条，弱来源挂起）、来源元数据 `来源`/`检索日期`（不得写入 `验证依据`）、无匹配库 build 完整建库或挂起、plan 只读标待写入、时效复核与回执写法。
+- `agent/knowledge/_template/00-使用说明.md` 条目模板增 `来源`/`检索日期` 字段示例；`skill/SKILL.md`、`skill/references/03`、`docs/使用说明书.md`、`README.md`、`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、根 `AGENTS.md` 原位同步协议指针（不新增 AGENTS 行）；`prompts/06-反馈.md` D/E 维度补外搜提醒与来源字段核查；`tools/check_consistency.py` 增外部检索协议关键词守卫。
+- 规则层补丁（受保护路径，需人工终端应用）：`agent/hook/mode.py` 每轮 `UserPromptSubmit` 注入固定 `WEBSEARCH_HINT`（≤90 字，plan/build 共用）；`agent/hook/selftest.py` 新增 case 80（注入词与长度上限），用例数 79→80；`agent/hook/README.md` 同步脚本职责与用例数。
+- 第一版不做：`check_knowledge.py` 的 `来源`/`检索日期` 离线校验（按「检查来自真实返工证据」暂缓，记 T-009）。
+
+升级既有项目：
+1. 规则层与知识库骨架从产物目录人工终端同步：`py -3 scripts/install.py --target <repo> --only hook,knowledge --force --host none`（knowledge 覆盖 README/_template，不动已有库内容；hook 同步后 `selftest` 应为 **80/80**）；
+2. 目标仓库 `AGENTS.md`「知识库」段原位补一句指向 `agent/knowledge/README.md`「外部检索入库协议」（`来源`/`检索日期` 不写入 `验证依据`），不新增行（≤100 行）；
+3. 已有库如需外部来源条目，在条目模板/条目头使用 `来源` 与 `检索日期`；无需改 `agent/docs`；
+4. 验证：`py -3 tools/check_consistency.py`、`py -3 tools/ci.py` 全过；`selftest` 80/80、`selftest_docs` 15/15。
 
 ---
 

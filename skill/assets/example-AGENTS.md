@@ -92,7 +92,7 @@ def handle_callback(req):
 
 - 通用/可复用原则库在 `agent/knowledge/<库名>/`；项目事实、决策、规范在 `agent/docs/`，两者不混放。
 - 使用前先对照 `agent/knowledge/triggers.json` 适用范围（无清单查 `AGENTS.md` 场景入口）；命中即读该库 `00-使用说明.md` 与 `00-索引.md`，先列 3–8 条候选编号再读条目，不通读全量；确无匹配要明说依据，不得静默跳过。
-- 与项目规范冲突时项目规范优先；新增/修改条目同步 `00-索引.md`，库或入口变化同步 `agent/knowledge/triggers.json`；主 agent 派发子 agent 时须传入命中库、入口与审查项（如「命中库：x；入口：00-使用说明.md 与 00-索引.md；审查项：候选编号…」），集成后由主 agent 补审复核；只有跨项目可复用原则才回写模板/references。
+- 与项目规范冲突时项目规范优先；新增/修改条目同步 `00-索引.md`，库或入口变化同步 `agent/knowledge/triggers.json`；外部检索入库协议见 `agent/knowledge/README.md`（外部来源条目记 `来源` 与 `检索日期`，不写入 `验证依据`；build 落盘并同步索引，plan 只读标待写入）；主 agent 派发子 agent 时须传入命中库、入口与审查项（如「命中库：x；入口：00-使用说明.md 与 00-索引.md；审查项：候选编号…」），集成后由主 agent 补审复核；只有跨项目可复用原则才回写模板/references。
 
 ## 未覆盖情形
 
