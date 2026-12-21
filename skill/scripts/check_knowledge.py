@@ -27,7 +27,7 @@
      scope/exclude 非法 glob、scope 与 actions 同时为空、actions 标签非法、
      hint 非字符串/为空/含换行/超过 60 字；
   10. 告警：scope 过宽（`**`/`**/*`/`*`）、scope 重复、exclude 过宽、
-      正式库未在清单声明、AGENTS.md 引用不存在的库或未提及已声明库。
+      正式库未在清单声明、AGENTS.md 引用不存在的库。
 解析不到目标的引用跳过并提示，不判失败，避免误报。
 """
 from __future__ import annotations
@@ -323,11 +323,6 @@ def check_triggers(target: Path) -> tuple:
                             if not r.startswith("_") and r not in formal)
         if undeclared:
             warns.append("AGENTS.md 引用了不存在的知识库：%s" % "、".join(undeclared))
-        unmentioned = sorted(lib for lib in seen
-                             if lib in formal and lib not in refs)
-        if unmentioned:
-            warns.append("triggers.json 已声明但 AGENTS.md 未提及的库：%s"
-                         % "、".join(unmentioned))
 
     has_hint = any(
         isinstance(item, dict) and isinstance(item.get("hint"), str)

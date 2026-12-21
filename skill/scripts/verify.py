@@ -20,6 +20,9 @@ from pathlib import Path
 MECHANISM_WORDS = ("末词", "末 token", "do 结尾", "以 do 结尾", "以独立 do",
                    "末尾加 do", "末尾加 /do")
 MECHANISM_RE = re.compile(r"(?<![A-Za-z])/do(?![A-Za-z])")
+AGENTS_SOFT_CHARS = 6000
+AGENTS_HARD_CHARS = 8000
+AGENTS_LINE_SOFT = 240
 
 
 def run(cmd, cwd, stdin=None, env=None):
@@ -134,7 +137,42 @@ def main() -> int:
           ("出现：" + "、".join(leak)) if leak else "")
     if agents.exists():
         lines = text.splitlines()
-        check("AGENTS.md ≤100 行", len(lines) <= 100, "实际 %d 行" % len(lines))
+        chars = len(text)
+        check("AGENTS.md 字符预算 ≤%d" % AGENTS_HARD_CHARS,
+              chars <= AGENTS_HARD_CHARS,
+              "实际 %d 字符（软预算 %d）；超预算请把共享协议细则迁往 agent/docs 或上游 references"
+              % (chars, AGENTS_SOFT_CHARS))
+        check("AGENTS.md 字符预算 ≤%d（建议）" % AGENTS_SOFT_CHARS, True,
+              "" if chars <= AGENTS_SOFT_CHARS else
+              "实际 %d 字符，建议迁出细则" % chars)
+        long_lines = [(i + 1, len(ln)) for i, ln in enumerate(lines)
+                      if len(ln) > AGENTS_LINE_SOFT]
+        check("AGENTS.md 单行 ≤%d 字（建议）" % AGENTS_LINE_SOFT, True,
+              "" if not long_lines else
+              "超长行：%s；请换行或迁出细则" % "、".join(
+                  "第 %d 行(%d 字)" % item for item in long_lines[:5]))
+        bad_refs = []
+        for m in re.finditer(r"agent/knowledge/([A-Za-z0-9._-]+)/", text):
+            lib = m.group(1)
+            if lib.startswith("_"):
+                continue
+            if not (target / "agent" / "knowledge" / lib).is_dir():
+                bad_refs.append("知识库不存在：%s" % lib)
+        export_dir = target / "agent" / "docs" / "export"
+        if export_dir.is_dir():
+            for m in re.finditer(r"\b([DSTM]-\d{3})\b", text):
+                doc_id = m.group(1)
+                if not (export_dir / (doc_id + ".md")).is_file():
+                    bad_refs.append("文档编号不存在：%s" % doc_id)
+        check("AGENTS.md 引用的知识库/文档编号存在", not bad_refs,
+              "；".join(sorted(set(bad_refs))))
+        multi = []
+        for i, ln in enumerate(lines):
+            if len(re.findall(r"agent/knowledge/[A-Za-z0-9._-]+/", ln)) >= 2:
+                multi.append("第 %d 行" % (i + 1))
+        check("AGENTS.md 场景入口不逐库列路由（建议）", True,
+              "" if not multi else
+              "以下行罗列多个知识库入口，建议交给 triggers.json：%s" % "、".join(multi[:5]))
         placeholders = sorted(set(re.findall(r"\{\{[^}]+\}\}", text)))
         check("AGENTS.md 无未填占位符", not placeholders,
               ("残留：" + ", ".join(placeholders)) if placeholders else "")

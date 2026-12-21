@@ -51,6 +51,11 @@ STALE_PHRASES = (
     "三行回执", "回执固定三行", "回执三行", "不主动 `commit`", "不主动 commit",
     "没有匹配就跳过", "68/68 通过", "66/66 通过", "65/65 通过",
     "机器触发以", "≤300 字的触发摘要",
+    "≤100 行", "100 行上限", "不得新增行", "目标 ≤90 行", "上限不配置化",
+)
+AGENTS_BUDGET_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
 )
 NOTE_FILES = (
     "agent/knowledge/README.md", "skill/references/03-文档资产.md",
@@ -282,6 +287,12 @@ def check(root: Path) -> list:
         for word in ("外部检索", "检索日期"):
             if word not in text:
                 errors.append("%s 缺少外部检索入库协议口径（需含「%s」）" % (rel, word))
+    for rel in AGENTS_BUDGET_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "字符预算" not in text:
+            errors.append("%s 缺少 AGENTS.md 字符预算口径（需含「字符预算」）" % rel)
     for rel in TOOL_DOC_FILES:
         text = require_file(root / rel)
         if text is None:

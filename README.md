@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 规则层 | `agent/hook/*.py` | 宿主 hook 拦截，退出码决定放行 | 散文规则被忽略 |
 | 资产层 | `agent/docs/*.db` + `ai_doc.py` | 唯一写入口 + 13 条 check | 文档腐化、编号重复 |
-| 索引层 | `AGENTS.md` | 人读，≤100 行 | 上下文被规则挤爆 |
+| 索引层 | `AGENTS.md` | 人读，薄索引（软 6000 / 硬 8000 字符） | 上下文被规则挤爆 |
 
 ## 四条不变量
 
@@ -113,7 +113,7 @@ python tools/package.py --to ../agent-kit-skill
 
 ```
 agent-kit/
-├── AGENTS.md.template       ≤100 行根文件模板（含知识库章节）
+├── AGENTS.md.template       薄索引根文件模板（字符预算 6000/8000，含知识库章节）
 ├── agent/hook/              规则层（8 个脚本，含 doctor 与 selftest）
 ├── agent/docs/              资产层（schema.sql + ai_doc.py + view_template.html + dump/export 阅读层）
 ├── agent/knowledge/         知识库骨架（README + _template，随安装复制到目标仓库）

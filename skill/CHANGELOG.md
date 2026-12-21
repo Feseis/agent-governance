@@ -15,6 +15,23 @@
 
 ---
 
+## 2026-12-21（AGENTS.md 薄索引 + 字符预算，结合文档系统编写与迁移）
+
+改了什么：
+- AGENTS.md 度量由「≤100 行」改为总字符预算：软 6000 / 硬 8000 字符，行数不设硬限，单行建议 ≤240 字；定位改为「项目卡 + 路由表」薄索引：共享协议只留一行要点/指针，项目事实规范走 `agent/docs`，库路由交 `triggers.json`，场景入口只写任务域。
+- 重写 `AGENTS.md.template`、`skill/assets/example-AGENTS.md`、根 `AGENTS.md`（模板 2852 字符、示例 3476 字符、根 4870 字符；不再把验证档/收尾三问/回执/外搜协议全文抄进 AGENTS.md）。
+- `skill/scripts/verify.py`：删除行数检查，新增字符预算（硬 8000 + 软 6000 建议）、单行 ≤240（建议）、引用存在（`agent/knowledge/<库>/` 目录、`agent/docs/export/<编号>.md`）、场景入口不逐库列路由（建议）；检查项 20→24（跳过 hooks 19→23）。`skill/scripts/check_knowledge.py` 去掉「triggers.json 已声明但 AGENTS.md 未提及的库」告警（薄索引不再逐库列名）。
+- `skill/references/03-文档资产.md` 新增「AGENTS.md 编写与迁移」（写什么/不写什么、校验与报错、瘦身清单）；`skill/references/01`、`04`、`skill/SKILL.md`、`docs/使用说明书.md`、`README.md`、`prompts/05-可移植.md`、`agent/knowledge/README.md` 同步；`tools/check_consistency.py` 增「字符预算」必需关键词与过期短语（`≤100 行`/`100 行上限`/`不得新增行`/`目标 ≤90 行`/`上限不配置化`）。
+- 新增 `prompts/07-AGENTS瘦身.md`：给下游仓库的迁移提示词（fall 由下游 AI 自行迁移，记 T-013）；`agent/docs` 新增 D-024 与 T-012/T-013。
+- 规则层补丁（受保护路径，需人工终端应用）：`agent/hook/doctor.py` 的 `agents_issues` 把「超过 100 行」改为字符预算 8000——顶部加常量 `AGENTS_MAX_CHARS = 8000`，把 `if len(lines) > 100: issues.append("超过 100 行：%d 行" % len(lines))` 替换为 `if len(text) > AGENTS_MAX_CHARS: issues.append("超过字符预算 %d：%d 字符（细则迁往 agent/docs 或 references）" % (AGENTS_MAX_CHARS, len(text)))`，并同步 docstring；未应用前 doctor 仍按 100 行检查（比硬预算松，不阻断薄索引）。
+
+升级既有项目：
+1. 规则层补丁人工应用后重新打包产物；下游用产物 `scripts/verify.py --target .` 检查，并用 `py -3 scripts/install.py --target <repo> --only hook,docs --force --host none` 同步 agent/ 工具；
+2. 用 `prompts/07-AGENTS瘦身.md` 提示词让下游 AI 把 AGENTS.md 迁成薄索引（软 6000 / 硬 8000 字符、单行 ≤240、场景入口不逐库列路由），按 verify 输出迁出共享协议细则与超长行；
+3. 验证：`py -3 tools/check_consistency.py`、`py -3 tools/ci.py` 全过；`selftest` 81/81、`selftest_docs` 15/15。
+
+---
+
 ## 2026-12-21（取消外部检索入库单轮 3 条上限）
 
 改了什么：

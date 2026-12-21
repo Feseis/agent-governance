@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
   "stats": {
-    "total": 36,
-    "todos": 11,
+    "total": 39,
+    "todos": 13,
     "held": 0,
     "by_kind": {
-      "decision": 23,
+      "decision": 24,
       "manual": 1,
       "spec": 1,
-      "todo": 11
+      "todo": 13
     },
     "by_status": {
-      "待办": 11,
-      "生效": 25
+      "待办": 13,
+      "生效": 26
     }
   },
   "docs": [
@@ -1237,6 +1237,64 @@
       ]
     },
     {
+      "id": "D-024",
+      "kind": "decision",
+      "title": "AGENTS.md 改为薄索引 + 字符预算，结合文档系统编写与迁移",
+      "status": "生效",
+      "seq": 24,
+      "created": "2026-12-21",
+      "updated": "2026-12-21",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "AGENTS.md.template;skill/assets/example-AGENTS.md;AGENTS.md;skill/scripts/verify.py;skill/scripts/check_knowledge.py;skill/references/03-文档资产.md;tools/check_consistency.py;prompts/07-AGENTS瘦身.md",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "下游 fall 的 AGENTS.md 为了卡住 100 行硬限被压成超长单行：100 行但 7321 字符，最长单行 720 字，7 个知识库入口塞进一个表格单元格，行数达标而上下文未降、可读性与 diff 可维护性更差。根因有三：度量按换行符、上游 AGENTS.md.template/example-AGENTS.md 自己把共享协议全文抄进 AGENTS.md 且要求下游「原位改写不增行」、AGENTS.md 与 agent/docs/triggers.json 之间没有引用校验。共享协议其实已有真源（references/01、03）并由 mode.py 每轮注入提醒。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 度量改为总字符预算：软 6000 / 硬 8000 字符，行数不设硬限，单行建议 ≤240 字；verify.py 硬项 + 建议项检查，doctor.py 同步硬预算（受保护路径，人工终端应用，记 T-012）。\n2) AGENTS.md 定位为薄索引（项目卡 + 路由表）：共享协议只留一行要点或指针，不抄全文；项目事实/规范走 agent/docs；知识库路由交 agent/knowledge/triggers.json；场景入口只写任务域。\n3) 重写 AGENTS.md.template、skill/assets/example-AGENTS.md 与根 AGENTS.md；verify.py 新增引用校验（agent/knowledge/<库>/ 目录、agent/docs/export/<编号>.md）与场景入口多库告警；check_knowledge.py 去掉「triggers.json 已声明但 AGENTS.md 未提及的库」告警（薄索引不再逐库列名）。\n4) skill/references/03 新增「AGENTS.md 编写与迁移」；SKILL/使用说明书/README/references/01、04/prompts/05 同步；tools/check_consistency.py 增字符预算守卫与过期短语（≤100 行/100 行上限/不得新增行/目标 ≤90 行/上限不配置化）。\n5) 下游迁移用 prompts/07-AGENTS瘦身.md 提示词由下游自行执行（记 T-013）；本轮不改 fall。\n6) 不做：不自动改写下游 AGENTS.md、不新增自动生成器、不把 references 复制进下游仓库。"
+        },
+        {
+          "seq": 3,
+          "kind": "影响",
+          "heading": "影响",
+          "body": "AGENTS.md 典型 3000–5000 字符、行数可回到可读短行；上游协议更新由 references + mode.py 注入承接，不再要求下游改 AGENTS.md；verify 检查项 20→24（跳过 hooks 19→23）；doctor.py 未打补丁前仍按 100 行检查（比硬预算更松，不阻断薄索引，补丁见 CHANGELOG）。D-012 中「100 行上限不配置化」由本决策修订，其余条款仍生效。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-21T10:34:06",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-21T10:34:23",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-21T10:34:24",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-21T10:34:25",
+          "op": "update"
+        }
+      ]
+    },
+    {
       "id": "M-001",
       "kind": "manual",
       "title": "第三方使用反馈闭环",
@@ -1905,6 +1963,100 @@
         {
           "rev": 3,
           "ts": "2026-12-20T19:25:38",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-012",
+      "kind": "todo",
+      "title": "doctor.py AGENTS 字符预算补丁（受保护路径，人工终端应用）",
+      "status": "待办",
+      "seq": 12,
+      "created": "2026-12-21",
+      "updated": "2026-12-21",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/doctor.py;skill/CHANGELOG.md",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "把 agent/hook/doctor.py 的 agents_issues 从「超过 100 行」改为字符预算硬上限 8000 字符（与 verify.py 一致），并在 skill/CHANGELOG.md 2026-12-21 条目记录补丁；该文件属受保护路径，由人工终端应用并补 selftest（如需）。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "doctor.agents_issues 对 >8000 字符返回 issue、对 ≤8000 字符不报行数问题；tools/ci.py 与 selftest 全过；应用后把本待办状态改为完成。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-21T10:34:08",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-21T10:34:27",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-21T10:34:28",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-013",
+      "kind": "todo",
+      "title": "fall AGENTS.md 瘦身迁移（prompts/07 提示词）",
+      "status": "待办",
+      "seq": 13,
+      "created": "2026-12-21",
+      "updated": "2026-12-21",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "prompts/07-AGENTS瘦身.md",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "把 prompts/07-AGENTS瘦身.md 提示词交给 fall 侧 AI，按薄索引迁移其 AGENTS.md（删共享协议全文段、场景入口只留任务域、细则迁 agent/docs、恢复短行），不改 agent-kit 源仓库、不手改框架文件。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "fall 跑新版 verify.py --target .：字符 ≤6000（硬 8000）、单行 ≤240、无场景入口多库告警、引用存在；check_knowledge.py --target . --strict、ai_doc.py check、doctor、selftest 全过；迁出内容有明确去向。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-21T10:34:09",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-21T10:34:29",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-21T10:34:31",
           "op": "update"
         }
       ]
