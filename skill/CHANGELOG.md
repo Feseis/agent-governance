@@ -15,6 +15,18 @@
 
 ---
 
+## 2026-12-21（取消外部检索入库单轮 3 条上限）
+
+改了什么：
+- `agent/knowledge/README.md`「外部检索入库协议 → 准入」取消「默认单轮最多正式写入 3 条，超出挂起」，改为不设单轮条数上限：批量检索按合格条数全量写入，前提是每条过准入（至少 1 个权威/一手来源或 2 个独立社区来源）、先查重合并、同批全量同步 `00-索引.md` 并跑 `check_knowledge.py` 通过（失败不得声称完成），回执列明本次新增条数；挂起只用于弱来源/未验证、来源矛盾、plan 只读，不再用于「超出条数」。
+- `docs/使用说明书.md` 外部检索入库协议段同步；`agent/docs` 新增 D-023 记录该修订（修订 D-021 第 1 条中「单轮默认≤3 条」，其余条款仍生效）；不改规则层代码，`check_knowledge.py` 本就不校验条数。
+
+升级既有项目：
+1. 无需同步规则层；如需更新协议文本，从产物目录同步 `agent/knowledge/README.md`（`py -3 scripts/install.py --target <repo> --only knowledge --force --host none`，覆盖 README/_template，不动已有库内容）；
+2. 验证：`py -3 tools/check_consistency.py`、`py -3 tools/ci.py` 全过；`selftest` 81/81、`selftest_docs` 15/15。
+
+---
+
 ## 2026-12-20（验证分级与停止条件：按档验证、通过即停、失败分流）
 
 改了什么：
