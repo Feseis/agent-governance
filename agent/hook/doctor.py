@@ -21,20 +21,24 @@ import proc_guard
 import trigger_digest as TD
 
 
+AGENTS_MAX_CHARS = 8000
+
+
 def _line(label: str, value: str) -> None:
     print("%-12s %s" % (label, value))
 
 
 def agents_issues(root: Path) -> list:
-    """检查 AGENTS.md 的形态（行数/占位符/禁用章节）。"""
+    """检查 AGENTS.md 的形态（字符预算/占位符/禁用章节）。"""
     path = Path(root) / "AGENTS.md"
     if not path.exists():
         return ["未找到 AGENTS.md"]
     text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
     issues = []
-    if len(lines) > 100:
-        issues.append("超过 100 行：%d 行" % len(lines))
+    if len(text) > AGENTS_MAX_CHARS:
+        issues.append("超过字符预算 %d：%d 字符（细则迁往 agent/docs 或 references）"
+                      % (AGENTS_MAX_CHARS, len(text)))
     placeholders = sorted(set(re.findall(r"\{\{[^}]+\}\}", text)))
     if placeholders:
         issues.append("残留占位符：%s" % ", ".join(placeholders))
