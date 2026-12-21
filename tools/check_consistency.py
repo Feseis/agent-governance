@@ -69,7 +69,12 @@ VERIFY_RISK_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
     "docs/使用说明书.md", "skill/references/01-模型与边界.md",
 )
-VERIFY_TIER_WORDS = ("验证档", "通过即停", "测试脚本")
+VERIFY_TIER_WORDS = ("验证档", "通过即停", "测试脚本", "交付可见性")
+MIGRATION_FILES = (
+    "skill/references/03-文档资产.md", "agent/knowledge/README.md",
+    "agent/knowledge/_template/00-使用说明.md", "docs/使用说明书.md",
+    "skill/SKILL.md",
+)
 PRINCIPLE_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
     "docs/使用说明书.md", "skill/references/01-模型与边界.md", "skill/SKILL.md",
@@ -92,6 +97,7 @@ FEEDBACK_PROMPT = "prompts/06-反馈.md"
 FEEDBACK_PROMPT_WORDS = (
     "只读", "A 使用概况", "G 建议与总评", "未使用/未遇到",
     "证据缺口", "pending.py add --kind defect", "规则指纹", "升级前", "占位",
+    "事件专报", "项目侧", "交付可见性", "legacy",
 )
 FEEDBACK_SYNC_FILES = ("AGENTS.md", "skill/references/03-文档资产.md")
 AUDIT_EVIDENCE_FILES = (
@@ -213,6 +219,14 @@ def check(root: Path) -> list:
         for word in VERIFY_TIER_WORDS:
             if word not in text:
                 errors.append("%s 缺少验证分级/停止条件口径（需含「%s」）" % (rel, word))
+
+    for rel in MIGRATION_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("职责迁移", "legacy"):
+            if word not in text:
+                errors.append("%s 缺少职责迁移/旧脚本废弃清单口径（需含「%s」）" % (rel, word))
 
     for rel in PRINCIPLE_FILES:
         text = require_file(root / rel)

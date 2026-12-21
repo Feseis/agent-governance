@@ -2208,6 +2208,17 @@ def _():
                     raise AssertionError("build 上下文缺少失败归类/边界提醒词 %s" % need)
 
 
+@case("82 交付可见性注入：build 上下文含入口可达与目标可见，API 200 不等于可见")
+def _():
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        mode._emit_context("build", True)
+    ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
+    for need in ("交付可见性", "入口可达", "目标可见", "API 200"):
+        if need not in ctx:
+            raise AssertionError("build 上下文缺少交付可见性词 %s：%s" % (need, ctx))
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:

@@ -6,12 +6,29 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 81/81）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 82/82）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
 
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
+
+---
+
+## 2026-12-21（fall 误交付反馈：交付可见性、职责迁移与旧脚本废弃清单、事件专报拆分）
+
+改了什么：
+- 验证协议补「交付可见性」（单一真源 `skill/references/01-模型与边界.md`）：T2 触发条件加入「交付声明包含在编辑器/界面/前端可直接看到或使用（哪怕只改数据/脚本/资产）」，至少核对「入口可达 + 目标物可见」；新增第 7 条：证据必须来自被声明的交付面，API 200、后端校验 PASS、目录/数据库回读不等于界面可见，未验证照实写「未验证」。`agent/hook/mode.py` 的 `CONTRACT_BUILD` 每轮注入该提醒（受保护路径，本轮 hook 关闭时更新）；`selftest.py` 新增 case 82，用例数 81→82；`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、根 `AGENTS.md`、`docs/使用说明书.md`、`skill/SKILL.md`、`prompts/06-反馈.md` F 维度与 `tools/check_consistency.py` 同步。
+- 新增「职责迁移与旧脚本废弃」清单（单一真源 `agent/knowledge/README.md`）：入口写死当前保存/调用链路并禁用旧 API；`triggers.json` 的 `scope` 覆盖归属资产路径（数据/图集/源图/生成脚本等）；旧脚本标 `legacy` 或删除（会批量删数据的优先移除）；清理旧名/旧组合残留；迁移后入口可达与保存链路冒烟写进可执行检查。`skill/references/03-文档资产.md`、`agent/knowledge/_template/00-使用说明.md`、`docs/使用说明书.md`、`skill/SKILL.md` 同步；`check_consistency.py` 增关键词守卫。不做 `check_knowledge.py` 语义漂移检测。
+- `prompts/06-反馈.md` 与 `agent/docs` M-001 同步：常规 A–G 正文约 1200 字内；发生误交付/返工/事故另附「事件专报」（不计入 1200 字）；先分框架缺陷与项目侧问题（项目侧不登记 defect 但列待修项）；E 增职责迁移残留、F 增交付可见性检查。
+- 案例归档：`evaluation/feedback/2026-12-21-误交付可见性复盘.md`（原文逐字）并登记索引；`agent/docs` 新增 D-025 记录裁决；`03-文档资产.md` 补 `set <id> --title` 改标题提示（决策改向时同步标题）。
+- 全部文档的 selftest 计数同步为 82/82；协议同步清单增「职责迁移与旧脚本废弃清单」与交付可见性/事件专报口径。
+
+升级既有项目：
+1. 规则层从产物目录人工终端同步：`py -3 scripts/install.py --target <repo> --only hook --force --host none`，同步后 `selftest` 应为 **82/82**；
+2. 协议文本同步：`py -3 scripts/install.py --target <repo> --only knowledge --force --host none`（覆盖 README/_template，不动已有库内容）；`AGENTS.md` 验证段 T2 行可选补「交付可见性」短句；下游按 `agent/knowledge/README.md`「职责迁移与旧脚本废弃」自查职责迁移残留并在 build 轮修复；
+3. 无需改 `agent/docs` 数据结构；`prompts/06-反馈.md` 由上游转发新版即可；
+4. 验证：`py -3 tools/check_consistency.py`、`py -3 tools/ci.py` 全过；`selftest` 82/82、`selftest_docs` 15/15。
 
 ---
 
