@@ -2,7 +2,7 @@
   "schema_version": 1,
   "stats": {
     "total": 39,
-    "todos": 13,
+    "todos": 12,
     "held": 0,
     "by_kind": {
       "decision": 24,
@@ -11,8 +11,8 @@
       "todo": 13
     },
     "by_status": {
-      "待办": 13,
-      "生效": 26
+      "待办": 12,
+      "生效": 27
     }
   },
   "docs": [
@@ -1265,7 +1265,7 @@
           "seq": 3,
           "kind": "影响",
           "heading": "影响",
-          "body": "AGENTS.md 典型 3000–5000 字符、行数可回到可读短行；上游协议更新由 references + mode.py 注入承接，不再要求下游改 AGENTS.md；verify 检查项 20→24（跳过 hooks 19→23）；doctor.py 未打补丁前仍按 100 行检查（比硬预算更松，不阻断薄索引，补丁见 CHANGELOG）。D-012 中「100 行上限不配置化」由本决策修订，其余条款仍生效。"
+          "body": "AGENTS.md 典型 3000–5000 字符、行数可回到可读短行；上游协议更新由 references + mode.py 注入承接，不再要求下游改 AGENTS.md；verify 检查项 20→24（跳过 hooks 19→23）；doctor.py 已同步硬预算（commit b8f90ca，T-012 关闭）。D-012 中「100 行上限不配置化」由本决策修订，其余条款仍生效。"
         }
       ],
       "outgoing": [],
@@ -1290,6 +1290,11 @@
         {
           "rev": 4,
           "ts": "2026-12-21T10:34:25",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-21T10:45:16",
           "op": "update"
         }
       ]
@@ -1971,7 +1976,7 @@
       "id": "T-012",
       "kind": "todo",
       "title": "doctor.py AGENTS 字符预算补丁（受保护路径，人工终端应用）",
-      "status": "待办",
+      "status": "生效",
       "seq": 12,
       "created": "2026-12-21",
       "updated": "2026-12-21",
@@ -1990,7 +1995,7 @@
           "seq": 2,
           "kind": "验收",
           "heading": "验收",
-          "body": "doctor.agents_issues 对 >8000 字符返回 issue、对 ≤8000 字符不报行数问题；tools/ci.py 与 selftest 全过；应用后把本待办状态改为完成。"
+          "body": "doctor.agents_issues 对 >8000 字符返回 issue、对 ≤8000 字符不报行数问题；tools/ci.py 与 selftest 全过；应用后把本待办状态改为完成。\n已完成：doctor.py 的 agents_issues 改为 AGENTS_MAX_CHARS=8000 字符预算（人工终端应用，commit b8f90ca）；doctor 判定通过、selftest 81/81、tools/ci.py 全过、产物已重打包。"
         }
       ],
       "outgoing": [],
@@ -2010,6 +2015,16 @@
         {
           "rev": 3,
           "ts": "2026-12-21T10:34:28",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-21T10:45:07",
+          "op": "status"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-21T10:45:15",
           "op": "update"
         }
       ]
