@@ -100,22 +100,28 @@ def main() -> int:
     missing = [n for n in need if not (target / n).exists()]
     check("规则层与资产层就位", not missing, "缺 " + ", ".join(missing) if missing else "")
 
-    # 2 hook 配置（仅 Trae）
-    hooks = target / ".trae" / "hooks.json"
-    if hooks.exists():
-        events, cmds = [], ""
+    # 2 hook 配置（Trae / Codex 按存在的文件自动识别）
+    found_hosts = []
+    for name, rel in (("Trae", ".trae/hooks.json"), ("Codex", ".codex/hooks.json")):
+        hooks = target / rel
+        if not hooks.exists():
+            continue
+        found_hosts.append(name)
         try:
             data = json.loads(hooks.read_text(encoding="utf-8"))
-            events = list(data.get("hooks", {}).keys())
-            cmds = json.dumps(data, ensure_ascii=False)
         except Exception as exc:
-            check("hooks.json 可解析", False, str(exc))
-        check("两个事件都接上", {"PreToolUse", "UserPromptSubmit"} <= set(events),
+            check("%s hooks.json 可解析" % name, False, str(exc))
+            continue
+        events = list((data.get("hooks") or {}).keys())
+        cmds = json.dumps(data, ensure_ascii=False)
+        check("%s 两个事件都接上" % name,
+              {"PreToolUse", "UserPromptSubmit"} <= set(events),
               "实际：" + ", ".join(events or ["无"]))
-        check("gate 与 mode 都在命令里", "gate.py" in cmds and "mode.py" in cmds)
-    else:
-        check("hook 配置（Trae）", True,
-              "未检测到 .trae/hooks.json，跳过；其他宿主见 references/02")
+        check("%s gate 与 mode 都在命令里" % name,
+              "gate.py" in cmds and "mode.py" in cmds)
+    if not found_hosts:
+        check("hook 配置（宿主）", True,
+              "未检测到 .trae/hooks.json 或 .codex/hooks.json，跳过；见 references/02-宿主接入.md")
 
     # 3 忽略规则
     gi = target / ".gitignore"

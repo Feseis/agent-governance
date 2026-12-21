@@ -20,8 +20,10 @@
 ## 三步接入
 
 1. 把 `agent/` 整个目录复制到目标仓库根。
-2. 按 `agent/hook/README.md` 把 `gate.py` / `mode.py` 配进宿主的 hook 事件（Trae 用项目级 `.trae/hooks.json`，本仓库已带一份）。**只接 `PreToolUse` 不够**：没有用户消息事件时，上一轮的 build 会一直沿用，直到状态被覆盖。
+2. 按 `agent/hook/README.md` 把 `gate.py` / `mode.py` 配进宿主的 hook 事件（Trae 用项目级 `.trae/hooks.json`，Codex 用 `.codex/hooks.json`，本仓库已各带一份；安装器 `--host` 默认 `trae,codex` 双写，可选 `trae` / `codex` / `none` 或组合）。**只接 `PreToolUse` 不够**：没有用户消息事件时，上一轮的 build 会一直沿用，直到状态被覆盖。
 3. 复制 `AGENTS.md.template` 为目标仓库的 `AGENTS.md`，替换其中的 `{{占位符}}`。
+
+两个宿主都要同时接 `PreToolUse`（matcher `*`）与 `UserPromptSubmit`：Trae 在 设置 → Hooks 里启用并信任目录；Codex 在 `/hooks` 里浏览并信任这些命令，命令串（哈希）一改信任即失效、hook 会被跳过，升级后要重新信任（`codex --dangerously-bypass-hook-trust` 仅 CI 临时环境考虑，谨慎使用）。版本前提：只支持带 hooks 的 Codex 版本，更老的版本装了也不会执行，此时只有 `AGENTS.md` 约定、不构成强制。
 
 环境要求：Python 3.9+（只用标准库）。Windows 上若 `python` 不可用，把命令里的 `python` 换成 `py -3`。
 
@@ -62,7 +64,7 @@ __pycache__/
 | 检查 | 命令 | 期望 |
 |---|---|---|
 | 全量校验 | `py -3 tools/ci.py` | 退出码 0，自检/打包哈希/临时安装全过 |
-| hook 逻辑 | `python agent/hook/selftest.py` | 82/82 通过 |
+| hook 逻辑 | `python agent/hook/selftest.py` | 96/96 通过 |
 | hook 接线 | `python agent/hook/doctor.py` | 判定通过，审计有记录 |
 | 闸门生效 | 发一条不以 do 结尾的消息，要求改文件 | 被拒或只出方案，无文件变化 |
 | 闸门放行 | 同一条消息末尾加 do | 正常写入 |
@@ -92,7 +94,8 @@ __pycache__/
 - `ai_doc.py` 的检索是 `LIKE`，数据量大时可升级为 FTS5（`schema.sql` 末尾有注释）。
 - `verify` 是会执行的命令，只写你自己信任的内容；它证明"结论仍成立"，不证明"结论正确"。
 - 删除红线只判定"是否显式点名具体文件"（不含目录/通配/递归），不判断该文件是否重要——重要性请写进 `config.json` 的 `protected_paths`。
-- 宿主 Hook 覆盖不全：Trae 实测 `DeleteFile` 不触发 PreToolUse，可在 plan 下删除文件，绕过删除红线与写保护；`TodoWrite`、`Agent` 外层也不触发，但前者不碰文件系统、后者子代理内部的写工具仍受控。未覆盖的写/删工具必须在宿主侧禁用、开启审批或用 OS 只读权限/沙箱隔离；Trae 的 `deleteToolApproval` 兜底步骤见 `skill/references/05-Trae权限兜底.md`。
+- 宿主 Hook 覆盖不全：Trae 实测 `DeleteFile` 不触发 PreToolUse，可在 plan 下删除文件，绕过删除红线与写保护；`TodoWrite`、`Agent` 外层也不触发，但前者不碰文件系统、后者子代理内部的写工具仍受控。未覆盖的写/删工具必须在宿主侧禁用、开启审批或用 OS 只读权限/沙箱隔离；Trae 的 `deleteToolApproval` 兜底步骤见 `skill/references/05-宿主权限兜底.md`。
+- Codex 边界：`apply_patch` 是否触发 `PreToolUse` 尚未在本机实测（已知缺口，兜底靠 Codex 自身审批/沙箱）；Codex 的沙箱与审批是启动期设定，`do` 只决定 hook 判定、不会放宽沙箱；shell 工具常被包成 `bash -lc "…"`，闸门已解包（只读命令在 plan 下放行）。
 - 效果未经基准测试：本套只保证机制可执行，不保证提升任务成功率。
 
 ## 发布形态

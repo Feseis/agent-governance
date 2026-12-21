@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_KIT_HOST=1 py -3 agent/hook/mode.py set --stdin-json",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_KIT_HOST=1 py -3 agent/hook/gate.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

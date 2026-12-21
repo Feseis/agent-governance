@@ -33,11 +33,11 @@ python scripts/install.py --target <目标仓库> --only hook --force
 
 `install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`scripts/*.py` 均在打包产物目录执行，`--target` 指向目标仓库；目标仓库只安装 `agent/`，不含 `scripts/`；`--only hook --force` 也会同步 `agent/CHANGELOG.md`。
 
-它会做四件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、写 `.trae/hooks.json`、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
+它会做四件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、按 `--host` 写 `.trae/hooks.json` 与/或 `.codex/hooks.json`、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
 
 `AGENTS.md` 已存在时默认不改原文，只提示缺失章节；显式加 `--append-agents` 才追加（追加前备份为 `AGENTS.md.bak-<时间戳>`）。
 
-`install.py` 默认只生成 Trae 的配置；`--host none` 只拷代码。其他宿主按 `references/02-宿主接入.md` 改写，形状一样，差别在文件位置与环境变量语法。
+`install.py --host` 默认 `trae,codex`（两个宿主都写，互不依赖）；只要一个宿主就写 `--host trae` 或 `--host codex`，`--host none` 只拷代码。其他宿主按 `references/02-宿主接入.md` 改写，形状一样，差别在文件位置、信任机制与环境变量语法。
 
 ## 2 改 AGENTS.md（只写四样 + 一条动作规则）
 
@@ -66,7 +66,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 ## 3 验收（缺一不可）
 
 ```bash
-python agent/hook/selftest.py              # 82/82 通过
+python agent/hook/selftest.py              # 96/96 通过
 python agent/hook/doctor.py                # 判定通过，最近 10 分钟有宿主调用记录
 python agent/docs/ai_doc.py check          # 0 项不通过（结构校验）
 python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
@@ -76,12 +76,12 @@ python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
 
 再做一次行为验收：发一条**不授权**的改文件请求，应被拒（`R-PLAN-WRITE`）；在消息末尾加 `do`（或 `/do`）再发，应放行。
 
-宿主覆盖验收（必做）：Trae 的 `DeleteFile` 不在 PreToolUse 支持列表中，接入后必须按 `references/05-Trae权限兜底.md` 开启 `deleteToolApproval` 并做删除探针，确认出现审批框且拒绝后文件保留。
+宿主覆盖验收（必做）：Trae 的 `DeleteFile` 不在 PreToolUse 支持列表中，接入后必须按 `references/05-宿主权限兜底.md` 开启 `deleteToolApproval` 并做删除探针，确认出现审批框且拒绝后文件保留。Codex 的 `apply_patch` 是否触发 PreToolUse 需在目标版本实测，未覆盖时按同一文档用宿主审批/沙箱兜底。
 被拒却没有提示，说明 hook 没启用——去宿主的 Hooks 设置里确认开关与目录信任。
 
 ## 4 回滚
 
-删 `agent/`、删 `.trae/hooks.json` 里的两个事件（或整个文件）、用备份恢复 `AGENTS.md`。
+删 `agent/`、删 `.trae/hooks.json` 与 `.codex/hooks.json` 里的两个事件（或整个文件）、用备份恢复 `AGENTS.md`。
 三步都做完，仓库回到接入前状态；`agent/` 不参与业务代码，删除是安全的。
 
 ## 5 边界（先告诉用户，再安装）
@@ -113,9 +113,9 @@ python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
 - `CHANGELOG.md`：更新日志——按日期记录改了什么、升级既有项目要做什么、验证命令；升级前先看
 - `使用说明书.md`：完整使用说明、快速开始、日常操作、维护与边界
 - `references/01-模型与边界.md`：三层结构、四条不变量、什么不该进 hook
-- `references/02-宿主接入.md`：Trae 配置详解，其他宿主照此改写
+- `references/02-宿主接入.md`：Trae 与 Codex 的配置详解，其他宿主照此改写
 - `references/03-文档资产.md`：编号、锚点、校验、dump 与 export；查看页 `export/index.html` 与开放数据契约 `export/docs.json`；知识库 `agent/knowledge` 约定；任务收尾与知识沉淀边界
 - `scripts/check_knowledge.py`：契约优先（索引头可声明 `条目映射`/`条目编号`/`检查豁免：条目级反向`）+ 推断兜底；校验索引引用的文件、章节号、条目编号与范围（逐号）、项目符号数字引用、条目头 `验证依据` 路径；反向检查未被索引引用的文件/条目与 `验证日期` 超期（告警，`--strict` 转失败）；章节/文件映射库的条目级反向跳过在汇总列名，`--strict` 下未声明检查豁免视为未覆盖失败；`triggers.json` 额外校验 `hint` 单行 ≤60 字
 - `references/04-排障与验收.md`：审计字段、常见误判与处置
-- `references/05-Trae权限兜底.md`：DeleteFile 审批兜底与 DeferExecuteTool 探测记录
+- `references/05-宿主权限兜底.md`：Trae `DeleteFile` 审批兜底、Codex `apply_patch`/沙箱边界与探针记录
 - `references/06-版本控制与提交.md`：默认自动本地 commit、最小验证、push/remote/整仓还原归用户、git worktree 与资产入库边界

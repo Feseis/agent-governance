@@ -368,7 +368,7 @@ def _install_spec(args: list, env: dict) -> dict:
     if "--target" not in vals or vals["--target"] in (None, ""):
         return {"cap": "write", "targets": [""], "unresolved": True}
     tval, unres = expand_target(vals["--target"], env or {})
-    host = vals.get("--host", "trae")
+    host = vals.get("--host", "trae,codex")
     only = None
     if "--only" in vals:
         raw = vals["--only"]
@@ -381,8 +381,10 @@ def _install_spec(args: list, env: dict) -> dict:
     if only is None:
         targets += [base + "/agent/hook", base + "/agent/docs", base + "/agent/knowledge",
                     base + "/.gitignore", base + "/AGENTS.md"]
-        if str(host or "trae").strip().lower() != "none":
-            targets.append(base + "/.trae/hooks.json")
+        hosts = {h.strip().lower() for h in str(host or "").split(",") if h.strip()}
+        for item in ("trae", "codex"):
+            if item in hosts:
+                targets.append(base + "/.%s/hooks.json" % item)
     else:
         if "hook" in only:
             targets.append(base + "/agent/hook")

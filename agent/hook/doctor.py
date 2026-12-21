@@ -297,8 +297,8 @@ def main() -> int:
         elif newest_host is None:
             _line("最近判定", "%.1f 分钟前，但全部来自手工调用" % (
                 (datetime.now() - newest).total_seconds() / 60))
-            _line("提示", "没有宿主调用记录：Hook 很可能没启用，")
-            _line("", "去 设置 > Hooks 确认项目 Hook 已启用、目录已信任")
+            _line("提示", "没有宿主调用记录：Hook 很可能没启用（或命令串改过导致信任失效），")
+            _line("", "Trae：设置 > Hooks 启用项目 Hook 并信任目录；Codex：/hooks 浏览并信任")
             ok = False
         else:
             age_min = (datetime.now() - newest_host).total_seconds() / 60
@@ -306,7 +306,7 @@ def main() -> int:
             _line("最近判定", "%.1f 分钟前（窗口 %d 分钟）" % (age_min, args.window))
             if not fresh:
                 _line("提示", "窗口内没有宿主调用：Hook 可能被停用，")
-                _line("", "去 设置 > Hooks 确认开关状态")
+                _line("", "Trae 看 设置 > Hooks 开关；Codex 看 /hooks 是否仍是 trusted")
                 ok = False
     else:
         _line("审计", "还没有记录")

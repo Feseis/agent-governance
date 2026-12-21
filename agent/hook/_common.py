@@ -337,7 +337,57 @@ def extract_paths(event: dict) -> list:
             found.append(v.strip())
         elif isinstance(v, list):
             found.extend(str(x).strip() for x in v if str(x).strip())
+    for p in patch_paths(event):          # 补丁文本里的目标同样是显式路径
+        if p not in found:
+            found.append(p)
     return found
+
+
+# ---------------------------------------------------------------- 补丁式写工具
+
+PATCH_BEGIN = "*** Begin Patch"
+PATCH_FILE_RE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$", re.M)
+PATCH_MOVE_RE = re.compile(r"^\*\*\* Move to:\s*(.+?)\s*$", re.M)
+
+
+def _patch_texts(event: dict) -> list:
+    """收集补丁式写工具的自由文本（Codex `apply_patch`）。
+
+    宿主把补丁放在 `tool_input` 的某个字符串字段里（key 名不固定，也有直接给字符串的），
+    因此按“值里含 `*** Begin Patch`”识别，避免把普通参数误当补丁。
+    """
+    out = []
+    sources = []
+    raw_input = event.get("tool_input") if isinstance(event, dict) else None
+    if isinstance(raw_input, str):
+        sources.append(raw_input)
+    for src in (tool_input(event), event):
+        if not isinstance(src, dict):
+            continue
+        for v in src.values():
+            if isinstance(v, str):
+                sources.append(v)
+    for text in sources:
+        if PATCH_BEGIN in text and text not in out:
+            out.append(text)
+    return out
+
+
+def patch_paths(event: dict) -> list:
+    """补丁里声明的写/删目标（`*** Add|Update|Delete File:` 与 `*** Move to:`）。
+
+    只对名字里带 patch 的工具生效（如 Codex `apply_patch`）：Write/Edit 一类自带显式
+    路径字段，正文里出现补丁文本不算目标，否则“写一个补丁文件”会被误判成改目标文件。
+    """
+    if "patch" not in tool_name(event).lower():
+        return []
+    paths = []
+    for text in _patch_texts(event):
+        for m in list(PATCH_FILE_RE.finditer(text)) + list(PATCH_MOVE_RE.finditer(text)):
+            p = m.group(1).strip().strip('"').strip("'")
+            if p and p not in paths:
+                paths.append(p)
+    return paths
 
 
 # ---------------------------------------------------------------- 工具分类
@@ -351,6 +401,8 @@ READ_TOOLS = {
     "skill", "load_skill",
     # 非文件写类的安全工具：不碰仓库内容，plan 模式也应放行
     "askuserquestion", "new_context", "todowrite", "toolsearch",
+    # Codex 的非文件写工具（更新计划 / 看图）：与 TodoWrite 同类，不碰文件系统
+    "update_plan", "view_image",
 }
 
 # 带动作语义的宿主工具：只放行明确列出的只读 action，其余按写工具处理

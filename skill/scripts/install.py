@@ -5,6 +5,7 @@
   python scripts/install.py --target <repo> [--dry-run]
   python scripts/install.py --target <repo> --force        # 覆盖已存在的 agent/ 文件
   python scripts/install.py --target <repo> --host none    # 只拷代码，不写 hook 配置
+  python scripts/install.py --target <repo> --host codex   # 只写 .codex/hooks.json
   python scripts/install.py --target <repo> --only hook    # 只更新 agent/hook，不动 hooks.json/.gitignore/AGENTS.md
   python scripts/install.py --target <repo> --only hook,docs  # 只更新指定组件（hook/docs/knowledge）
   python scripts/install.py --target <repo> --append-agents  # 向已有 AGENTS.md 追加缺失章节
@@ -23,6 +24,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 ASSETS = HERE / "assets"
+
+# 宿主 → hook 配置文件（模板来自 assets/hooks/<host>.json）
+HOST_FILES = {
+    "trae": Path(".trae") / "hooks.json",
+    "codex": Path(".codex") / "hooks.json",
+}
+DEFAULT_HOSTS = "trae,codex"
 
 
 def say(msg: str) -> None:
@@ -60,16 +68,18 @@ def copy_agent(target: Path, dry: bool, force: bool, only=None) -> tuple:
     return copied, skipped
 
 
-def merge_hooks(target: Path, dry: bool) -> str:
-    src = ASSETS / "hooks" / "trae.json"
-    path = target / ".trae" / "hooks.json"
+def merge_hooks(target: Path, dry: bool, host: str = "trae") -> str:
+    src = ASSETS / "hooks" / ("%s.json" % host)
+    path = target / HOST_FILES[host]
+    if not src.is_file():
+        return "缺少模板 assets/hooks/%s.json（请用打包产物执行）" % host
     ours = json.loads(src.read_text(encoding="utf-8"))
 
     if path.exists():
         try:
             cur = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            return "目标 hooks.json 不是合法 JSON，已跳过（请手动合并 assets/hooks/trae.json）"
+            return "目标 hooks.json 不是合法 JSON，已跳过（请手动合并 assets/hooks/%s.json）" % host
         if not isinstance(cur, dict):
             return "目标 hooks.json 结构异常，已跳过"
         cur.setdefault("version", 1)
@@ -162,12 +172,31 @@ def ensure_gitignore(target: Path, dry: bool) -> str:
     return "追加 %d 行（首次记录）" % len(add)
 
 
+def parse_hosts(text: str):
+    """逗号分隔的宿主列表；none 表示只拷代码。非法值返回 None。"""
+    items = [x.strip().lower() for x in (text or "").split(",") if x.strip()]
+    if not items:
+        return []
+    bad = [x for x in items if x not in HOST_FILES and x != "none"]
+    if bad:
+        return None
+    if "none" in items:
+        return []
+    hosts = []
+    for x in items:
+        if x not in hosts:
+            hosts.append(x)
+    return hosts
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="install agent-kit into a repo",
                                 allow_abbrev=False)
     p.add_argument("--target", required=True, help="目标仓库根目录")
-    p.add_argument("--host", default="trae", choices=["trae", "none"],
-                   help="trae：写 .trae/hooks.json；none：只拷代码")
+    p.add_argument("--host", default=DEFAULT_HOSTS,
+                   help="宿主配置（逗号分隔）：trae 写 .trae/hooks.json、"
+                        "codex 写 .codex/hooks.json、none 只拷代码；默认 %s"
+                        % DEFAULT_HOSTS)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true", help="覆盖已存在的 agent/ 文件")
     p.add_argument("--only", default="",
@@ -192,6 +221,11 @@ def main() -> int:
     bad = [x for x in only if x not in valid_only]
     if bad:
         say("--only 不支持：%s（可选：hook,docs,knowledge）" % ",".join(bad))
+        return 2
+
+    hosts = parse_hosts(args.host)
+    if hosts is None:
+        say("--host 不支持：%s（可选：trae,codex,none）" % args.host)
         return 2
 
     src_agent = ASSETS / "agent"
@@ -224,10 +258,11 @@ def main() -> int:
         say("[4/4] AGENTS.md 已跳过（--only 模式）")
     else:
         say("\n[2/4] hook 配置")
-        if args.host == "none":
-            say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json")
+        if not hosts:
+            say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json 与 codex.json")
         else:
-            say("  %s" % merge_hooks(target, args.dry_run))
+            for host in hosts:
+                say("  %s：%s" % (host, merge_hooks(target, args.dry_run, host)))
 
         say("\n[3/4] .gitignore")
         say("  %s" % ensure_gitignore(target, args.dry_run))
@@ -244,7 +279,7 @@ def main() -> int:
         return 0
 
     say("\n下一步：")
-    say("  1. 在宿主里启用 Hook 并信任目录（设置 > Hooks）")
+    say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）")
     say("  2. 填 AGENTS.md 的 {{占位符}}，只写命令与非常规约定")
     say("  3. 跑 python agent/hook/selftest.py 与 doctor.py")
     say("  4. 检查 git status，把已安装的 agent/ 与 AGENTS.md 改动纳入提交")

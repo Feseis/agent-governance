@@ -11,6 +11,8 @@
   解释器脚本路径只对白名单脚本作只读输入豁免，未知脚本与 `-c/-m` 维持全量 fail-closed；
 - 写目标统一做静态变量展开：同命令内 `VAR=字面量`（含 PowerShell `$var = 字面量`）可传播；
   动态展开、通配、命令替换无法静态解析 → `unresolved_writes`，由 gate / fs_guard fail-closed；
+- 宿主 shell 包装器统一解包：PowerShell `-Command`/`-c` 与 POSIX `bash/sh/zsh -c`（含 `-lc`）、
+  `cmd /c` 都交回同一 `analyze()`，仅当内层全只读才判 read，嵌套包装器直接 exec；
 - 解析失败（引号未闭合）返回 ok=False，调用方按非只读、fail-closed 处理。
 """
 from __future__ import annotations
@@ -52,6 +54,9 @@ WRITE_VERBS = {
 EXEC_VERBS = {"python", "python3", "py", "node", "ruby", "perl", "php",
               "bash", "sh", "zsh", "pwsh", "powershell", "cmd",
               "invoke-expression", "iex"}
+
+# POSIX shell / cmd 包装器：Codex 等宿主的 shell 工具常见形态是 `bash -lc "…"`、`cmd /c …`
+POSIX_SHELL_VERBS = {"bash", "sh", "zsh", "dash", "cmd"}
 
 GIT_READ_SUBCMDS = {"status", "log", "diff", "show", "describe", "rev-parse",
                     "ls-files", "blame"}
@@ -194,6 +199,47 @@ def _powershell_cap(args: list, cwd: str = None, env: dict = None) -> str:
     low = script.lower()
     if "powershell" in low or "pwsh" in low:
         return "exec"
+    inner = analyze(script)
+    if inner.get("ok") and inner.get("all_read"):
+        return "read"
+    return "exec"
+
+
+def _posix_shell_cap(verb: str, args: list, cwd: str = None, env: dict = None) -> str:
+    """POSIX shell / cmd 包装器：仅当内层脚本全为只读时才判 read。
+
+    Codex 等宿主的 shell 工具会把命令包成 `bash -lc "…"`、`sh -c …`、`cmd /c …`；
+    不解包会让 plan 下所有只读命令落进 exec 被拒，闸门等于失效。
+
+    - 只认 `-c`（含 `-lc`/`-ec` 这类组合）与 cmd 的 `/c`；
+      其余形态（`bash script.sh`、`-s` 从 stdin 读、裸解释器、cmd `/k`）维持 exec；
+    - 内层再出现 shell 包装器时不递归，直接 exec（fail-closed）；
+    - 内层含写/删/未知命令或命令替换时 analyze 不会给 all_read，仍为 exec。
+    """
+    raw = [strip_quotes(a) for a in args]
+    script = None
+    for i, a in enumerate(raw):
+        low = a.lower()
+        if verb == "cmd":
+            if low == "/c":
+                script = " ".join(raw[i + 1:])
+                break
+            if low == "/k":
+                return "exec"                      # /k 保留交互命令行，按 exec
+            continue
+        if a == "--":
+            break
+        if re.match(r"^-[a-z]*c[a-z]*$", low):
+            script = " ".join(raw[i + 1:])
+            break
+        if low.startswith("-"):
+            continue
+        return "exec"                              # `bash script.sh` 走脚本文件，不静态判定
+    if not script or not script.strip():
+        return "exec"
+    if re.search(r"(?<![\w-])(bash|sh|zsh|dash|cmd|powershell|pwsh)(?![\w-])",
+                 script.lower()):
+        return "exec"                              # 嵌套包装器不递归
     inner = analyze(script)
     if inner.get("ok") and inner.get("all_read"):
         return "read"
@@ -456,6 +502,8 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         subcmd = spec.get("subcmd", "")
     elif verb in ("powershell", "pwsh"):
         cap = _powershell_cap(args, cwd, env)
+    elif verb in POSIX_SHELL_VERBS:
+        cap = _posix_shell_cap(verb, args, cwd, env)
     elif _is_python(verb) or verb in EXEC_VERBS:
         if _is_python(verb):
             spec = _python_exec_spec(args, cwd, env)

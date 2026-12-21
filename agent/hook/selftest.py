@@ -2219,6 +2219,152 @@ def _():
             raise AssertionError("build 上下文缺少交付可见性词 %s：%s" % (need, ctx))
 
 
+@case("83 Codex bash -lc 只读命令在 plan 放行")
+def _():
+    allow = ('bash -lc "cat README.md"',
+             'bash -l -c "git status"',
+             'sh -c "ls -la"',
+             'zsh -c "pwd"')
+    for cmd in allow:
+        code, rule, _, _ = gate.decide(
+            {"tool": "Bash", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+
+
+@case("84 bash -lc 写删在 plan 拒，build 下受保护路径仍拒")
+def _():
+    for cmd in ('bash -lc "rm x.txt"', 'bash -lc "echo hi > out.txt"'):
+        code, rule, _, _ = gate.decide(
+            {"tool": "Bash", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-PLAN-SHELL", "plan 规则")
+    code, rule, _, _ = gate.decide(
+        {"tool": "Bash",
+         "tool_input": {"command": 'bash -lc "rm agent/hook/gate.py"'}}, mode="build")
+    eq(code, C.DENY, "build 内层改受保护路径")
+    eq(rule, "R-PROTECTED", "build 规则")
+
+
+@case("85 脚本文件/stdin/裸 shell 维持 exec（plan 拒）")
+def _():
+    for cmd in ("bash script.sh", "bash -s", "bash", "sh mix.sh"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "Bash", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-PLAN-SHELL", "规则")
+    code, _rule, _, _ = gate.decide(
+        {"tool": "Bash", "tool_input": {"command": "bash agent/hook/gate.py"}},
+        mode="plan")
+    eq(code, C.DENY, "脚本参数里点名受保护路径仍拒")
+
+
+@case("86 cmd /c 与嵌套包装器：只读放行，/k 与嵌套 fail-closed")
+def _():
+    code, rule, _, _ = gate.decide(
+        {"tool": "Bash", "tool_input": {"command": 'cmd /c "dir"'}}, mode="plan")
+    eq(code, C.ALLOW, "cmd /c dir -> %s" % rule)
+    for cmd in ('cmd /k "dir"', 'bash -c "sh -c pwd"', 'bash -lc "bash -c pwd"'):
+        code, rule, _, _ = gate.decide(
+            {"tool": "Bash", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+
+
+@case("87 Codex 数组形式 command 归一后可判定")
+def _():
+    ev = {"tool": "Bash", "tool_input": {"command": ["bash", "-lc", "cat README.md"]}}
+    eq(C.extract_command(ev), "bash -lc cat README.md", "归一")
+    eq(gate.decide(ev, mode="plan")[0], C.ALLOW, "数组只读")
+    ev2 = {"tool": "Bash", "tool_input": {"command": ["bash", "-lc", "rm x.txt"]}}
+    eq(gate.decide(ev2, mode="plan")[0], C.DENY, "数组写")
+
+
+@case("88 Codex 工具名映射：shell 类与只读类")
+def _():
+    eq(C.classify_tool("Bash", {}), "shell", "Bash")
+    eq(C.classify_tool("shell", {}), "shell", "shell")
+    eq(C.classify_tool("apply_patch", {}), "write", "apply_patch")
+    for tool in ("Read", "update_plan", "view_image", "WebSearch"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
+
+
+@case("89 mcp__ 与未知工具在 plan 仍拒（不为换宿主放松）")
+def _():
+    for tool in ("mcp__filesystem__write_file", "apply_patch_v2", "unknown_tool"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (tool, rule))
+
+
+@case("90 apply_patch 在 plan 拒绝")
+def _():
+    ev = {"tool": "apply_patch",
+          "tool_input": {"input": "*** Begin Patch\n*** Update File: README.md\n"
+                                   "@@\n-a\n+b\n*** End Patch"}}
+    code, rule, _, _ = gate.decide(ev, mode="plan")
+    eq(code, C.DENY, "code")
+    eq(rule, "R-PLAN-WRITE", "rule")
+
+
+@case("91 apply_patch 在 build 写受保护路径拒绝")
+def _():
+    ev = {"tool": "apply_patch",
+          "tool_input": {"patch": "*** Begin Patch\n*** Update File: agent/hook/gate.py\n"
+                                  "@@\n-a\n+b\n*** End Patch"}}
+    code, rule, _, _ = gate.decide(ev, mode="build")
+    eq(code, C.DENY, "code")
+    eq(rule, "R-PROTECTED", "rule")
+
+
+@case("92 apply_patch 在 build 写普通文件放行")
+def _():
+    ev = {"tool": "apply_patch",
+          "tool_input": {"input": "*** Begin Patch\n*** Add File: agent/docs/notes.md\n"
+                                   "+x\n*** End Patch"}}
+    eq(gate.decide(ev, mode="build")[0], C.ALLOW, "普通文件")
+
+
+@case("93 apply_patch 删除受保护路径拒绝")
+def _():
+    ev = {"tool": "apply_patch",
+          "tool_input": {"input": "*** Begin Patch\n*** Delete File: agent/hook/fs_guard.py\n"
+                                   "*** End Patch"}}
+    code, rule, _, _ = gate.decide(ev, mode="build")
+    eq(code, C.DENY, "code")
+    eq(rule, "R-PROTECTED", "rule")
+
+
+@case("94 apply_patch 的 Move to 目标同样受保护判定")
+def _():
+    ev = {"tool": "apply_patch",
+          "tool_input": {"input": "*** Begin Patch\n*** Update File: notes.md\n"
+                                   "*** Move to: agent/hook/_common.py\n*** End Patch"}}
+    code, rule, _, _ = gate.decide(ev, mode="build")
+    eq(code, C.DENY, "code")
+    eq(rule, "R-PROTECTED", "rule")
+    eq(C.patch_paths(ev), ["notes.md", "agent/hook/_common.py"], "目标提取")
+
+
+@case("95 非补丁工具/非补丁文本不误当补丁目标")
+def _():
+    ev = {"tool": "Write",
+          "tool_input": {"file_path": "notes.md",
+                         "content": "*** Begin Patch\n*** Add File: agent/hook/x.py\n*** End Patch"}}
+    eq(C.patch_paths(ev), [], "Write 不算补丁工具")
+    eq(gate.decide(ev, mode="build")[0], C.ALLOW, "写一个补丁文件不该被拒")
+    eq(C.patch_paths({"tool": "apply_patch", "tool_input": {"input": "not a patch"}}), [],
+       "非补丁正文")
+
+
+@case("96 tool_input 为裸字符串的补丁也能识别")
+def _():
+    ev = {"tool": "apply_patch",
+          "tool_input": "*** Begin Patch\n*** Update File: agent/hook/gate.py\n*** End Patch"}
+    eq(C.patch_paths(ev), ["agent/hook/gate.py"], "裸字符串")
+    code, rule, _, _ = gate.decide(ev, mode="build")
+    eq(code, C.DENY, "code")
+    eq(rule, "R-PROTECTED", "rule")
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:

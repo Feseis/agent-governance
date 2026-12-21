@@ -17,6 +17,7 @@
   assets/agent/knowledge/    （来自 agent/knowledge）
   assets/agent/CHANGELOG.md  （来自 skill/CHANGELOG.md，随 install 进目标仓库）
   assets/hooks/trae.json
+  assets/hooks/codex.json
   assets/AGENTS.md.template
   assets/gitignore.append
   assets/SNAPSHOT.txt
@@ -54,6 +55,7 @@ FILES = [
     ("skill/assets/example-AGENTS.md", "assets/example-AGENTS.md"),
     ("AGENTS.md.template", "assets/AGENTS.md.template"),
     (".trae/hooks.json", "assets/hooks/trae.json"),
+    (".codex/hooks.json", "assets/hooks/codex.json"),
 ]
 
 GITIGNORE = ("agent/state/\nagent/docs/docs.db\nagent/docs/docs.db-*\n"

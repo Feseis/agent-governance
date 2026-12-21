@@ -6,12 +6,33 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 82/82）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 96/96）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
 
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
+
+---
+
+## 2026-12-22（新增 Codex 宿主适配：双宿主接入、POSIX shell 解包、补丁目标判定）
+
+改了什么：
+- **规则层（受保护路径，本次以一次性补丁 `tools/apply_codex_host_rules.py` 交付、人工终端应用后已删除）**：
+  - `cmd_policy.py` 新增 `_posix_shell_cap`：解包 Codex 常见的 `bash -lc "…"`、`sh -c …`、`cmd /c …`，内层交回 `analyze()`，仅内层全只读才判 `read`；脚本文件、`-s`、裸解释器、`cmd /k` 与嵌套包装器维持 `exec`。此前 `bash` 在 `EXEC_VERBS` 里一律按 `exec`，Codex 下 plan 的所有只读命令都会被拒，闸门等于失效。
+  - `_common.py`：`READ_TOOLS` 增 `update_plan`/`view_image`（Codex 非文件写工具，与 `TodoWrite` 同类）；新增补丁目标提取 `patch_paths`（`*** Add|Update|Delete File:`、`*** Move to:`），仅对名字含 `patch` 的工具生效，并并入 `extract_paths`，让 `apply_patch` 的受保护路径与删除红线可判。
+  - `script_effects.py`：`install.py` 的 `--host` 默认改为 `trae,codex`，写面声明按宿主展开 `.trae/hooks.json` 与 `.codex/hooks.json`。
+  - `doctor.py`：无宿主调用记录的提示按宿主分支（Trae 设置面板 ↔ Codex `/hooks` 哈希信任）。
+  - `selftest.py`：新增用例 83–96（Codex shell 包装、数组 command、工具名映射、`apply_patch` 受保护/删除/Move to、非补丁文本不误伤、裸字符串补丁），用例数 82→96。
+- **接入工具链**：新增 `.codex/hooks.json` 与产物 `assets/hooks/codex.json`；`install.py --host` 改为多值（`trae`/`codex`/`none`/组合，默认 `trae,codex`）；`package.py` 增映射；`verify.py` 的 hook 配置检查改为按 `.trae`/`.codex` 文件自动识别。
+- **文档**：`references/02-宿主接入.md` 增 Codex 段（文件位置、命令写法、`/hooks` 信任、版本前提、能力对照）；`references/05-Trae权限兜底.md` 改名 `references/05-宿主权限兜底.md` 并增 Codex 段（`apply_patch` 覆盖待实测、沙箱是启动期设定、探针步骤）；`SKILL.md`、`docs/使用说明书.md`、根 `README.md`、`AGENTS.md`、`agent/hook/README.md`、`prompts/03-误判.md`、`references/04` 同步宿主口径与 96 计数。
+- **未实测（记挂起项）**：Codex `apply_patch` 是否触发 `PreToolUse`、`UserPromptSubmit` 的 `additionalContext` 是否被消费、Windows 下 hook 由哪个 shell 执行（决定命令前缀写法）。
+
+升级既有项目：
+1. 规则层（受保护路径，须人工终端执行）：下游仓库在产物目录跑 `py -3 scripts/install.py --target <repo> --only hook --force --host none`；源仓库本次由一次性补丁 `tools/apply_codex_host_rules.py` 应用（已应用并删除，不保留第二次真源）。应用后 `py -3 agent/hook/selftest.py` 应为 **96/96**。
+2. 宿主配置：在产物目录跑 `py -3 scripts/install.py --target <repo>`（默认双写 `.trae/hooks.json` 与 `.codex/hooks.json`）；只要一个宿主就加 `--host trae` 或 `--host codex`。
+3. Codex 侧在 `/hooks` 里信任这两条 hook（命令串改动会使信任失效）；Trae 侧保持 设置 > Hooks 启用 + 目录信任。
+4. 验证：`py -3 tools/check_consistency.py`、`py -3 tools/ci.py` 全过；`selftest` 96/96、`selftest_docs` 15/15；再用 `doctor.py` 确认近期有宿主观测记录。
 
 ---
 
