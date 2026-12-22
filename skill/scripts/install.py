@@ -82,13 +82,17 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae") -> str:
             return "目标 hooks.json 不是合法 JSON，已跳过（请手动合并 assets/hooks/%s.json）" % host
         if not isinstance(cur, dict):
             return "目标 hooks.json 结构异常，已跳过"
-        cur.setdefault("version", 1)
+        if host == "trae":
+            cur.setdefault("version", 1)
         cur.setdefault("hooks", {})
         changed = False
         for event, groups in ours["hooks"].items():
             bucket = cur["hooks"].setdefault(event, [])
             existing = json.dumps(bucket, ensure_ascii=False)
             for group in groups:
+                if host == "codex":
+                    changed |= merge_codex_hook(event, bucket, group)
+                    continue
                 if group["hooks"][0]["command"] not in existing:
                     bucket.append(group)
                     changed = True
@@ -103,6 +107,30 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae") -> str:
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
                         encoding="utf-8")
     return str(path)
+
+
+def merge_codex_hook(event: str, bucket: list, group: dict) -> bool:
+    """原位升级已分发的命令，保留同组的其他 hook 和用户配置。"""
+    desired = group["hooks"][0]
+    legacy_script = {
+        "UserPromptSubmit": "agent/hook/mode.py set --stdin-json",
+        "PreToolUse": "agent/hook/gate.py",
+    }[event]
+    known_commands = {
+        "AGENT_KIT_HOST=1 py -3 " + legacy_script,
+        "$env:AGENT_KIT_HOST='1'; py -3 " + legacy_script,
+        desired["command"],
+    }
+    for existing_group in bucket:
+        for entry in existing_group["hooks"]:
+            if entry.get("type") != "command" or entry.get("command") not in known_commands:
+                continue
+            command_fields = {key: desired[key] for key in ("command", "commandWindows")}
+            changed = any(entry.get(key) != value for key, value in command_fields.items())
+            entry.update(command_fields)
+            return changed
+    bucket.append(group)
+    return True
 
 
 def split_sections(md: str) -> list:
@@ -244,7 +272,7 @@ def main() -> int:
     say("  复制 %d 个文件" % len(copied))
     for rel in copied:
         say("    + %s" % rel)
-    if not copied:
+    if not copied and not skipped:
         say("  没有复制任何文件：安装源 %s 下没有匹配的组件（%s）"
             % (src_agent, ",".join(only) if only else "全部"))
         say("  请确认使用的是已重新打包的产物，而不是源仓库或旧快照。")

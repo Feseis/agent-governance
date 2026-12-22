@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-22（修复 Codex Windows 接线）
+
+- 改动：两个 Codex 事件各自提供 POSIX 与 PowerShell 命令，从 Git 根目录定位脚本，在 Windows 跳过 Microsoft Store 的 Python 执行别名，并把 Python 的退出码传回 Codex。安装器原位升级已分发的 Codex 命令，保留同组其他 hook。
+- 升级：使用新版打包产物运行 `scripts/install.py --target <repo> --host codex`，无需加 `--force`。在 Codex 里重新审核并信任两个事件。
+- 验证：运行 `python tools/ci.py`。在目标 Codex 新会话发送一条消息并执行 `git status --short`，确认消息事件提供模式上下文，工具事件新增 `host=true` 的审计记录。
+
 ## 2026-12-22（新增 Codex 宿主适配：双宿主接入、POSIX shell 解包、补丁目标判定）
 
 改了什么：

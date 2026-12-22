@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -162,6 +163,31 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     text = agents.read_text(encoding="utf-8")
     agents.write_text(re.sub(r"\{\{[^}]+\}\}", "demo", text), encoding="utf-8")
     run("安装验证", [pkg / "scripts" / "verify.py", "--target", target])
+
+    hooks_path = target / ".codex" / "hooks.json"
+    installed = json.loads(hooks_path.read_text(encoding="utf-8"))
+    legacy = {
+        "UserPromptSubmit": "AGENT_KIT_HOST=1 py -3 agent/hook/mode.py set --stdin-json",
+        "PreToolUse": "$env:AGENT_KIT_HOST='1'; py -3 agent/hook/gate.py",
+    }
+    custom = {"type": "command", "command": "echo custom-hook"}
+    for event in legacy:
+        installed["hooks"][event][0]["hooks"].append(custom)
+    expected = json.dumps(installed, ensure_ascii=False)
+    for event, command in legacy.items():
+        entry = installed["hooks"][event][0]["hooks"][0]
+        entry["command"] = command
+        del entry["commandWindows"]
+    hooks_path.write_text(json.dumps(installed), encoding="utf-8")
+
+    upgrade = [pkg / "scripts" / "install.py", "--target", target, "--host", "codex"]
+    run("原位升级旧 Codex 接线", upgrade)
+    upgraded = hooks_path.read_bytes()
+    if json.loads(upgraded) != json.loads(expected):
+        raise CiError("Codex 接线升级结果异常或未保留自定义 hook")
+    run("重复执行 Codex 接线升级", upgrade)
+    if hooks_path.read_bytes() != upgraded:
+        raise CiError("重复升级修改了 Codex 接线")
 
 
 def main() -> int:
