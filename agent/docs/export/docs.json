@@ -1496,7 +1496,7 @@
           "seq": 2,
           "kind": "决策",
           "heading": "决策",
-          "body": "1) Trae 模板命令改为从 Git 根目录定位脚本、过滤 Microsoft Store 的 python.exe 别名、以 -X utf8 执行并用 exit $LASTEXITCODE 回传退出码（macOS/Linux 仍按 POSIX 形式改写）。2) install.py 抽出通用 merge_host_hook，Trae/Codex 共用原位升级逻辑，各自保留旧命令清单与命令字段；重复执行幂等并保留同组自定义 hook。3) verify.py 沿用现有路径与事件核对，CI 增加 Trae 事件错接/路径缺失负例与旧 Trae 接线升级、幂等验证。4) agent/hook/README.md 属受保护路径，其 Trae 命令示例交人工同步（P-026）。"
+          "body": "1) Trae 模板命令改为从 Git 根目录定位脚本、过滤 Microsoft Store 的 python.exe 别名、以 -X utf8 执行并用 exit $LASTEXITCODE 回传退出码（macOS/Linux 仍按 POSIX 形式改写）。2) install.py 抽出通用 merge_host_hook，Trae/Codex 共用原位升级逻辑，各自保留旧命令清单与命令字段；重复执行幂等并保留同组自定义 hook。3) verify.py 沿用现有路径与事件核对，CI 增加 Trae 事件错接/路径缺失负例与旧 Trae 接线升级、幂等验证。4) 同步 agent/hook/README.md 的 Trae/Codex 示例，P-026 关闭。"
         },
         {
           "seq": 3,
@@ -1527,6 +1527,11 @@
         {
           "rev": 4,
           "ts": "2026-12-23T15:08:02",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T15:17:59",
           "op": "update"
         }
       ]

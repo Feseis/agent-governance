@@ -124,34 +124,14 @@ payload / data / event_data             -> 包裹层，会自动展开
 
 若要用 Claude Code 的结构化协议（stdout JSON、exit 0），加 `--emit claude`。两种都不支持时以退出码模式为准。
 
-**Codex**（项目级 `.codex/hooks.json`，本仓库已带一份 `assets/hooks/codex.json` 的同款）：`PreToolUse` 与 `UserPromptSubmit` 都指向同一条命令，命令写成 `AGENT_KIT_HOST=1 py -3 agent/hook/gate.py`（Windows PowerShell/cmd 换成 `$env:AGENT_KIT_HOST='1'; py -3 …`）。两条额外要求：**必须用 `/hooks` 信任**，命令串改动（哈希变化）会让信任失效并静默跳过；只支持带 hooks 的 Codex 版本。
+**Codex**（项目级 `.codex/hooks.json`，本仓库已带一份 `assets/hooks/codex.json` 的同款）：`PreToolUse` 与 `UserPromptSubmit` 分别执行 `gate.py` 与 `mode.py set --stdin-json`。打包模板同时提供 POSIX `command` 与 PowerShell `commandWindows`：从 Git 根目录定位脚本、过滤 Microsoft Store 的 `python.exe` 别名、以 `-X utf8` 执行并回传退出码。两条额外要求：**必须用 `/hooks` 信任**，命令串改动（哈希变化）会让信任失效并静默跳过；只支持带 hooks 的 Codex 版本。
 
-**Trae**（项目级 `.trae/hooks.json`，本仓库已带一份）：
-
-```json
-{
-  "version": 1,
-  "hooks": {
-    "UserPromptSubmit": [
-      { "hooks": [ { "type": "command",
-                     "command": "$env:AGENT_KIT_HOST='1'; py -3 agent/hook/mode.py set --stdin-json",
-                     "timeout": 10 } ] }
-    ],
-    "PreToolUse": [
-      { "matcher": "*",
-        "hooks": [ { "type": "command",
-                     "command": "$env:AGENT_KIT_HOST='1'; py -3 agent/hook/gate.py",
-                     "timeout": 10 } ] }
-    ]
-  }
-}
-```
+**Trae**（项目级 `.trae/hooks.json`，本仓库已带一份；模板同打包产物 `assets/hooks/trae.json`）：两个事件使用 PowerShell 命令，从 Git 根目录定位 `agent/hook/`（非 Git 回落到当前目录），过滤 `Microsoft\WindowsApps` 下的 `python.exe`，设置 `$env:AGENT_KIT_HOST='1'` 后以 `-X utf8` 执行，并用 `exit $LASTEXITCODE` 回传退出码（0 放行、2 阻断）。`install.py --host trae` 会把旧版 `$env:AGENT_KIT_HOST='1'; py -3 ...` 命令原位升级并保留同组其他 hook；macOS/Linux 需把命令改写成 POSIX 形式（`AGENT_KIT_HOST=1 python3 -X utf8 ...`）。
 
 两条硬要求：
 
 - **两个事件都要接**。只接 `PreToolUse` 时，一旦 agent 自己调过 `mode.py set`，上一轮的 build 会一直生效，直到状态被覆盖；`UserPromptSubmit` 负责让每条新消息重新判定。
 - **文件写了不等于生效**：还要在 设置 > Hooks 里启用项目 Hook 并信任目录；否则配置不会执行。排障看 输出 面板的 `Agent Hooks` 日志。
-- 上面的命令是 PowerShell 语法（Windows）。macOS/Linux 把 `$env:AGENT_KIT_HOST='1';` 换成 `AGENT_KIT_HOST=1`，`py -3` 换成 `python3`。
 
 - 缺少用户消息事件时，已有授权可能延续。请恢复接线，必要时由人工终端重置。agent 自行调用 `mode.py set/reset` 会被拒绝。
 
