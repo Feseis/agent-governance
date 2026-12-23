@@ -1,6 +1,7 @@
 """文档关系与知识库检索，读取 SQLite 和 Markdown 源数据。"""
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -107,6 +108,94 @@ def query_words(query):
     return tuple(dict.fromkeys(query.casefold().split()))
 
 
+CJK_RUN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
+
+
+def cjk_bigrams(text):
+    """CJK 连续片段切二元词（单字保留单字），用于零命中时的部分匹配。"""
+    grams = []
+    for run in CJK_RUN.findall(str(text or "").casefold()):
+        if len(run) == 1:
+            grams.append(run)
+        else:
+            grams.extend(run[i:i + 2] for i in range(len(run) - 1))
+    return tuple(dict.fromkeys(grams))
+
+
+def alias_groups(root: Path) -> list:
+    """读取 triggers.json 顶层可选 aliases：{词: [别名...]}，返回别名组列表。"""
+    path = Path(root) / "agent" / "knowledge" / "triggers.json"
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    aliases = data.get("aliases") if isinstance(data, dict) else None
+    if not isinstance(aliases, dict):
+        return []
+    groups = []
+    for key, values in aliases.items():
+        if not isinstance(key, str) or not key.strip():
+            continue
+        members = [key.strip()]
+        if isinstance(values, list):
+            for value in values:
+                if isinstance(value, str) and value.strip():
+                    members.append(value.strip())
+        if len(members) > 1:
+            groups.append(tuple(dict.fromkeys(x.casefold() for x in members)))
+    return groups
+
+
+def alias_variants(words, groups) -> list:
+    """零命中时按别名组替换查询词，返回待尝试的词组合（不含原组合）。"""
+    options = []
+    for word in words:
+        low = word.casefold()
+        alts = []
+        for group in groups:
+            if low in group:
+                alts = [member for member in group if member != low]
+                break
+        options.append(alts or [low])
+    variants = [()]
+    for opts in options:
+        variants = [prefix + (opt,) for prefix in variants for opt in opts][:16]
+    original = tuple(word.casefold() for word in words)
+    return [variant for variant in variants if variant != original]
+
+
+def suggest_words(query, vocabulary, limit=5) -> list:
+    """从候选词中按包含关系与 CJK 二元/单字重合度给出相近词建议。"""
+    q = str(query or "").casefold().strip()
+    if not q:
+        return []
+    q_grams = set(cjk_bigrams(q))
+    q_cjk = "".join(CJK_RUN.findall(q))
+    q_chars = set(q_cjk)
+    scored, seen = [], set()
+    for raw in vocabulary:
+        term = str(raw or "").strip()
+        if not term:
+            continue
+        low = term.casefold()
+        if low == q or low in seen:
+            continue
+        seen.add(low)
+        score = 0
+        if q in low or low in q:
+            score += 10
+        grams = set(cjk_bigrams(low))
+        score += len(q_grams & grams) * 3
+        t_cjk = "".join(CJK_RUN.findall(low))
+        score += len(q_chars & set(t_cjk))
+        if score >= 2:
+            scored.append((-score, len(term), term))
+    scored.sort()
+    return [term for _, _, term in scored[:limit]]
+
+
 def snippet(text, words, width=115):
     flat = " ".join(text.split())
     positions = [flat.casefold().find(word) for word in words]
@@ -132,7 +221,22 @@ def knowledge_data(root: Path) -> dict:
             "triggers_text": triggers.read_text(encoding="utf-8-sig") if triggers.is_file() else ""}
 
 
-def search_knowledge(data, words):
+def _word_score(word, metadata, heading, text, partial=False):
+    """单词匹配：精确命中沿用原权重；partial 时 CJK 二元部分命中返回较低权重。"""
+    if word in heading:
+        return 6
+    if word in metadata:
+        return 3
+    if word in text:
+        return 1
+    if partial:
+        grams = cjk_bigrams(word)
+        if grams and any(g in metadata or g in text for g in grams):
+            return 1
+    return 0
+
+
+def search_knowledge(data, words, partial=False, match_label=""):
     hits = []
     for file in data["files"]:
         lines = file["text"].splitlines()
@@ -146,14 +250,18 @@ def search_knowledge(data, words):
             heading = section["heading"]
             body = "\n".join(lines[start:end])
             metadata = (file["path"] + " " + heading).casefold()
+            heading_low = heading.casefold()
             text = body.casefold()
-            if not all(word in metadata or word in text for word in words):
+            weights = [_word_score(word, metadata, heading_low, text, partial) for word in words]
+            if not words or not all(weights):
                 continue
             matching_line = next((n for n in range(start, end)
                                   if any(word in lines[n].casefold() for word in words)), start)
-            score = sum(6 if word in heading.casefold() else 3 if word in metadata else 1 for word in words)
-            hits.append((score, {"source": "knowledge", "library": file["library"], "path": file["path"],
-                                 "section": heading, "line": matching_line + 1,
-                                 "snippet": snippet("\n".join(lines[matching_line:end]), words)}))
+            hit = {"source": "knowledge", "library": file["library"], "path": file["path"],
+                   "section": heading, "line": matching_line + 1,
+                   "snippet": snippet("\n".join(lines[matching_line:end]), words)}
+            if match_label:
+                hit["match"] = match_label
+            hits.append((sum(weights), hit))
     hits.sort(key=lambda item: (-item[0], item[1]["path"], item[1]["line"]))
     return hits

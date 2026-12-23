@@ -25,10 +25,11 @@
 触发清单（`agent/knowledge/triggers.json`，可选；缺失跳过）：
   9. 失败：JSON/version 非法、id 缺失/重复/目录不存在、entry 缺失或文件不存在、
      scope/exclude 非法 glob、scope 与 actions 同时为空、actions 标签非法、
-     hint 非字符串/为空/含换行/超过 60 字；
+     hint 非字符串/为空/含换行/超过 60 字、顶层 aliases 非对象/键或别名非法；
   10. 告警：scope 过宽（`**`/`**/*`/`*`）、scope 重复、exclude 过宽、
       正式库未在清单声明、AGENTS.md 引用不存在的库。
 解析不到目标的引用跳过并提示，不判失败，避免误报。
+硬契约单一真源：知识库条目只引用 agent/docs 的 D/T 编号，不复制项目数值或协议字段。
 """
 from __future__ import annotations
 
@@ -223,6 +224,25 @@ def check_triggers(target: Path) -> tuple:
     if not isinstance(libs, list):
         issues.append("triggers.json libraries 必须是数组")
         return issues, warns, notes, 0
+
+    aliases = data.get("aliases")
+    if aliases is not None:
+        if not isinstance(aliases, dict):
+            issues.append("triggers.json aliases 必须是对象（词 -> 别名数组）")
+        else:
+            for key, values in aliases.items():
+                if not isinstance(key, str) or not key.strip():
+                    issues.append("triggers.json aliases 的键必须是非空字符串")
+                    continue
+                if "\n" in key or "\r" in key or len(key.strip()) > 60:
+                    issues.append("triggers.json aliases 键非法（单行且 ≤60 字）：%r" % key)
+                if not isinstance(values, list) or not values:
+                    issues.append("triggers.json aliases[%r] 必须是非空数组" % key)
+                    continue
+                for value in values:
+                    if (not isinstance(value, str) or not value.strip()
+                            or "\n" in value or "\r" in value or len(value.strip()) > 60):
+                        issues.append("triggers.json aliases[%r] 含非法别名：%r" % (key, value))
 
     formal = {d.name for d in kdir.iterdir()
               if d.is_dir() and not d.name.startswith("_")}
@@ -555,6 +575,7 @@ def main() -> int:
         print("未找到 agent/knowledge：%s" % kdir)
         return 0
 
+    print("提示：硬契约单一真源——知识库只引用 agent/docs 的 D/T 编号，不复制项目数值/协议字段；项目侧重复契约清理归项目侧。")
     libs = [d for d in sorted(kdir.iterdir()) if d.is_dir() and not d.name.startswith("_")]
     total_issues, total_warns = 0, 0
 

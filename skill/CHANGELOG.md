@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（待办复核与收敛：检索增强、任务启动包、统一校验入口与公开化）
+
+- 改动：完成 T-017/018/019/020/021/022/024 与 T-005 本地公开化，D-033 记录复核与搁置决定。T-017 `search` 零命中时按 `triggers.json` 顶层 `aliases` 扩展、CJK 二元部分匹配（标注「部分匹配」）并在 stderr 给建议词，`--json` stdout 纯净，`check_knowledge.py` 校验 aliases；T-020 `brief --task/--path` 增加任务启动包（triggers 命中库入口、相关 open pending、`AGENTS.md` 校验命令），`brief` 文本与 JSON 带 open pending 及 target；T-024 新增 `get --summary`（优先决策/目标/条目/步骤段）与 search 非 JSON 的 `--kind/--status` 提示；T-018 新增 `skill/scripts/check_all.py` 统一校验入口（自动跑存在的检查、缺失项显式 SKIP、单一汇总与退出码）；T-019 `install.py` 结束按实际变更输出人工终端交接命令（重装 + `git add`/`commit`），模板/文档/prompts 同步受保护路径不纳入 agent 提交、回执 `todo` 行列人工待办命令；T-021 knowledge README/_template/check_knowledge 增加硬契约单一真源规范与提示；T-022 `pending.summary` 压缩保留 target、`R-PROTECTED` 提示与 selftest 断言在 `tools/apply_hook_patch.py` 人工补丁；T-005 新增 GitHub Actions（windows-latest 跑 `tools/ci.py`）、issue/PR 模板、`CONTRIBUTING.md` 与 README 从 Release 安装说明；`selftest_docs` 28→31。
+- 升级：更新 docs 组件后运行 `python agent/docs/ai_doc.py set --sync-mentions`、`export`，启用预览再运行 `export --view --out agent/view`。源仓库规则层补丁须在人工终端运行 `py -3 tools/apply_hook_patch.py`，随后跑 `py -3 agent/hook/selftest.py` 与 `py -3 tools/ci.py`；下游升级用打包产物 `install.py --only hook --force --host none`。下游统一校验可用 `py -3 scripts/check_all.py --target .`。GitHub push、Release 与 Actions 首轮由用户在人工终端/页面执行；T-006/007/008/004 转搁置，fall 依赖任务（T-010/011/013/016 等）另议独立下发。
+- 验证：`python agent/docs/selftest_docs.py`（31/31）、`python agent/hook/selftest.py`（104/104，补丁应用后保持）、`python agent/docs/ai_doc.py --read-only check`（0 项不通过）、`python tools/check_consistency.py`、`python skill/scripts/check_all.py --target .`（6/6 通过）、`python tools/ci.py`；Release v0.1.0 附件在临时目录安装后 `verify.py` 18/18 通过。
+
 ## 2026-12-23（预览页重构：工作台、全局搜索与阅读器）
 
 - 改动：重写 `agent/docs/preview_template.html` 的信息架构与交互层（仍为单文件离线、零外部依赖）：概览改为工作台（进行中任务、最近决策/规范、状态表单元格可点）；顶部新增全局搜索（`/` 聚焦）；文档页支持类型/状态筛选、排序与 hash 参数同步；文档详情增加吸顶目录与滚动高亮、上下篇、复制编号/链接、折叠元信息；知识库改为库卡片 + 检索；原 AI 检索预览降级为「诊断」页；补充移动端与状态徽章样式。

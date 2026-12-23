@@ -289,6 +289,9 @@ def main() -> int:
     if skipped:
         say("  跳过 %d 个已存在文件（--force 可覆盖）" % len(skipped))
 
+    hook_results = []
+    gitignore_result = ""
+    agents_result = ""
     if only:
         say("\n[2/4] hook 配置 已跳过（--only 模式）")
         say("[3/4] .gitignore 已跳过（--only 模式）")
@@ -299,27 +302,69 @@ def main() -> int:
             say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json 与 codex.json")
         else:
             for host in hosts:
-                say("  %s：%s" % (host, merge_hooks(target, args.dry_run, host)))
+                result = merge_hooks(target, args.dry_run, host)
+                hook_results.append((host, result))
+                say("  %s：%s" % (host, result))
 
         say("\n[3/4] .gitignore")
-        say("  %s" % ensure_gitignore(target, args.dry_run))
+        gitignore_result = ensure_gitignore(target, args.dry_run)
+        say("  %s" % gitignore_result)
 
         say("\n[4/4] AGENTS.md")
-        say("  %s" % ensure_agents(target, args.dry_run, args.append_agents))
+        agents_result = ensure_agents(target, args.dry_run, args.append_agents)
+        say("  %s" % agents_result)
+
+    changed = []
+    if only:
+        for rel in copied:
+            parts = rel.replace("\\", "/").split("/")
+            if parts[0] in ("hook", "docs", "knowledge"):
+                path = "agent/" + parts[0]
+            elif rel == "CHANGELOG.md":
+                path = "agent/CHANGELOG.md"
+            else:
+                path = "agent/" + rel
+            if path not in changed:
+                changed.append(path)
+    else:
+        if copied:
+            changed.append("agent")
+        for host, result in hook_results:
+            if result and not result.startswith(("已存在", "已跳过", "缺少")):
+                path = HOST_FILES[host].as_posix()
+                if path not in changed:
+                    changed.append(path)
+        if gitignore_result.startswith("追加"):
+            changed.append(".gitignore")
+        if agents_result.startswith(("已生成", "已追加")):
+            changed.append("AGENTS.md")
+
+    if changed:
+        script = Path(__file__).resolve()
+        rerun = 'py -3 "%s" --target "%s"' % (script, target)
+        if only:
+            rerun += " --only %s --force --host none" % ",".join(only)
+        msg = ("chore(agent-kit): 同步 %s 组件" % ",".join(only)) if only else \
+            "chore(agent-kit): 安装或升级 agent-kit"
+        say("\n人工终端交接（复制执行）：")
+        say("  # 重新执行安装（本次已执行完成）：")
+        say("  " + rerun)
+        say('  git -C "%s" add %s' % (target, " ".join(changed)))
+        say('  git -C "%s" commit -m "%s"' % (target, msg))
 
     if only:
         say("\n下一步：")
         say("  1. 更新 hook 后跑 python agent/hook/selftest.py 与 doctor.py 确认")
         say("  2. 按 agent/CHANGELOG.md 当前条目完成 AGENTS.md 等手工同步"
             "（--force 时 CHANGELOG.md 已同步）")
-        say("  3. 检查 git status，把受保护路径同步改动与 CHANGELOG 纳入提交")
+        say("  3. 按上方人工终端交接命令提交受保护路径改动（agent 不提交受保护路径）")
         return 0
 
     say("\n下一步：")
     say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）")
     say("  2. 填 AGENTS.md 的 {{占位符}}，只写命令与非常规约定")
     say("  3. 跑 python agent/hook/selftest.py 与 doctor.py")
-    say("  4. 检查 git status，把已安装的 agent/ 与 AGENTS.md 改动纳入提交")
+    say("  4. 按上方人工终端交接命令提交改动（agent 不提交受保护路径）")
 
     if args.dry_run or args.no_verify:
         return 0

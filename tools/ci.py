@@ -198,6 +198,7 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     agents.write_text(re.sub(r"\{\{[^}]+\}\}", "demo", text), encoding="utf-8")
     run("安装验证", [pkg / "scripts" / "verify.py", "--target", target])
     check_reachability(pkg, target)
+    run("统一校验入口", [pkg / "scripts" / "check_all.py", "--target", target])
 
     hooks_path = target / ".codex" / "hooks.json"
     installed = json.loads(hooks_path.read_text(encoding="utf-8"))

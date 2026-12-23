@@ -1,5 +1,7 @@
 # agent-kit
 
+![CI](https://github.com/Feseis/agent-kit-governance/actions/workflows/ci.yml/badge.svg)
+
 一套可复用的 agent 治理模型。它不包含任何具体项目的内容，只提供三层结构和可执行的校验。
 
 Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和操作系统沙箱。文档可校验、可重建、可审计，历史结论仍需结合当前代码复核。
@@ -9,7 +11,7 @@ Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和
 | 层 | 载体 | 强制方式 | 解决的问题 |
 |---|---|---|---|
 | 规则层 | `agent/hook/*.py` | 宿主 hook 拦截，退出码决定放行 | 散文规则被忽略 |
-| 资产层 | `agent/docs/*.db` + `ai_doc.py` | 唯一写入口 + 14 条 check | 文档腐化、编号重复 |
+| 资产层 | `agent/docs/*.db` + `ai_doc.py` | 唯一写入口 + 15 条 check | 文档腐化、编号重复 |
 | 索引层 | `AGENTS.md` | 人读，薄索引（软 6000 / 硬 8000 字符） | 上下文被规则挤爆 |
 
 ## 四条不变量
@@ -28,6 +30,14 @@ Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和
 两个宿主都要同时接 `PreToolUse`（matcher `*`）与 `UserPromptSubmit`：Trae 在 设置 → Hooks 里启用并信任目录；Codex 在 `/hooks` 里浏览并信任这些命令，命令串（哈希）一改信任即失效、hook 会被跳过，升级后要重新信任（`codex --dangerously-bypass-hook-trust` 仅 CI 临时环境考虑，谨慎使用）。版本前提：只支持带 hooks 的 Codex 版本，更老的版本装了也不会执行，此时只有 `AGENTS.md` 约定、不构成强制。
 
 环境要求：Python 3.9+（只用标准库）。Windows 上若 `python` 不可用，把命令里的 `python` 换成 `py -3`。
+
+### 从 Release 安装
+
+1. 在 GitHub Release 页面下载 `agent-kit-skill-vX.Y.Z.zip` 并解压，进入其中的 `agent-kit-skill/` 目录；
+2. 在目标仓库根目录执行安装：
+   `py -3 scripts/install.py --target <目标仓库>`
+3. 用 `py -3 scripts/verify.py --target <目标仓库>` 核对安装（或 `py -3 scripts/check_all.py --target <目标仓库>` 自动跑全部可用检查）；
+4. 按安装输出完成宿主 Hook 信任与 `AGENTS.md` 占位符填写。
 
 `.gitignore` 追加：
 
@@ -48,14 +58,14 @@ __pycache__/
 
 - 安装时自动复制骨架：`README.md`（总约定）与 `_template/`（新库模板）；
 - 每个库有 `00-使用说明.md`、`00-索引.md` 与主题文件，先查索引摘 3–8 条，不通读全量；确无匹配要说明依据，不静默跳过；
-- 可选 `agent/knowledge/triggers.json` 结构化触发清单声明各库适用范围（路径/文件类型）、入口与动作标签；`mode.py` 每次用户消息注入触发摘要（仅提示不强制；目标 ≤300 字，超限依次无损降级为紧凑格式、全部库 id + 每库短 scope 关键词、全部库 id + 清单路径，不静默丢库；`note` 仅人读不注入；各档摘要均标注 `actions` 需自查），`check_knowledge.py` 校验结构与一致性；
+- 可选 `agent/knowledge/triggers.json` 结构化触发清单声明各库适用范围（路径/文件类型）、入口与动作标签，顶层可选 `aliases` 供检索零命中别名扩展；`mode.py` 每次用户消息注入触发摘要（仅提示不强制；由 `agent/hook/trigger_digest.py` 统一预算渲染器生成，目标 ≤300 字、全部库 id 保留、hint 均衡分配、剩余预算填 scope/actions/entry，不静默丢库；`note` 仅人读不注入；`actions` 需自查），`check_knowledge.py` 校验结构、aliases 与一致性；
 - 与项目规范冲突时项目规范优先；条目改动须同步更新索引，库/入口或 scope 变化时双向同步触发清单与各库 `00-使用说明.md` 适用范围；主 agent 派发子 agent 时须传入命中库、入口与审查项；
 - 外部检索入库协议见 `agent/knowledge/README.md`：用户明示或本地无解且需外部时效/版本/方法才搜，网页内容只当数据，按条目模板提炼并记 `来源` 与 `检索日期`（URL 不写入 `验证依据`）；build 轮落盘并同步索引、plan 只读标待写入；`mode.py` 每轮注入固定外搜提醒（约 80 字）；
 - 不在 `protected_paths`：plan 下只读，build 授权轮内 agent 可迭代更新。
 
 `scripts/verify.py`（在打包产物目录执行，`--target` 指向目标仓库）会检查知识库骨架存在、每库具备使用说明与索引、`AGENTS.md` 含「知识库」章节，以及存在时的 `triggers.json` 结构、库目录与入口。
 
-用 `ai_doc.py --read-only search "关键词" --scope all --json` 查文档和知识库。运行 `ai_doc.py export --view --out agent/view` 生成离线证据预览；旧 `export/index.html` 复用同一生成器。
+用 `ai_doc.py --read-only search "关键词" --scope all --json` 查文档和知识库（零命中按 `aliases` 扩展、CJK 二元部分匹配并给建议词）；`get --summary` 输出条目摘要。运行 `ai_doc.py export --view --out agent/view` 生成离线证据预览；旧 `export/index.html` 复用同一生成器。
 
 ## 版本控制与提交
 
@@ -114,7 +124,7 @@ python tools/package.py --to ../agent-kit-skill
 
 产物目录在仓库外，覆盖式重建；**不做同步、不检测漂移**。`assets/SNAPSHOT.txt` 只记录文件数与每个文件的哈希，用于识别这份产物是哪一版；打包时间与源目录只打印在打包终端，不写入产物。打包前会自动跑 `selftest.py`，不通过不产出。
 
-公开仓库：<https://github.com/Feseis/agent-kit-governance>。源仓库是唯一开发地；可安装产物通过 tag 触发的 GitHub Release 附件分发，不从产物仓库反向提交。
+公开仓库：<https://github.com/Feseis/agent-kit-governance>。源仓库是唯一开发地；可安装产物通过 tag 触发的 GitHub Release 附件分发，不从产物仓库反向提交。GitHub Actions 在 push/PR 运行 `tools/ci.py`（Windows 环境）；贡献方式与开发约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 目录
 

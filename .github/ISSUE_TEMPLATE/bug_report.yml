@@ -1,0 +1,36 @@
+name: Bug report
+description: 报告可复现的误判、漏判、脚本错误或文档漂移
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象
+      description: 发生了什么，期望是什么
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 最小命令、输入事件或测试用例
+      placeholder: |
+        py -3 agent/hook/selftest.py
+        或：命令 / 事件 / 文件路径
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      description: 宿主（Trae/Codex）、系统、Python 版本、产物版本或提交号
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据
+      description: 规则号、audit 摘要、命令输出或相关文件行号
+    validations:
+      required: false

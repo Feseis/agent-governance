@@ -1135,6 +1135,171 @@ def _():
     reset_export()
 
 
+@case("29 检索精确/别名/部分匹配/建议词与 --json 纯净，get --summary 与搜索提示")
+def _():
+    reset_export()
+    seed(title="素材编辑器")
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE section SET body='攻击模组使用素材编辑器' "
+                     "WHERE doc_id='D-001' AND seq=2")
+        conn.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+                     "VALUES('D-002','decision','骷髅行走','生效',2,?,?)",
+                     (A.today(), A.today()))
+        conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) "
+                     "VALUES('D-002',1,'背景','背景','骷髅行走动画')")
+        conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) "
+                     "VALUES('D-002',2,'决策','决策','骷髅行走帧表')")
+        A.add_rev(conn, "D-002", "create", {})
+        conn.commit()
+        A.dump_db(conn)
+    repo = TMP / "repo-search"
+    (repo / "agent" / "knowledge").mkdir(parents=True, exist_ok=True)
+    (repo / "agent" / "knowledge" / "triggers.json").write_text(json.dumps({
+        "version": 1,
+        "aliases": {"绘制素材": ["素材编辑器"]},
+        "libraries": [{"id": "art", "scope": ["**/*.art"],
+                       "entry": ["agent/knowledge/art/00-使用说明.md"],
+                       "actions": ["绘制素材"], "hint": "素材编辑器改动必读"}],
+    }, ensure_ascii=False), encoding="utf-8")
+
+    def search_json(query, root):
+        with patch.object(A, "ROOT", root):
+            code, out = run(A.cmd_search, query=query, scope="docs", kind=None, status=None,
+                            limit=20, json=True)
+        eq(code, 0, out)
+        return json.loads(out)
+
+    exact = search_json("素材编辑器", TMP)
+    eq(exact[0]["id"], "D-001", "精确命中")
+    if "match" in exact[0]:
+        raise AssertionError("精确命中不应带别名/部分匹配标记：%r" % exact[0])
+
+    alias = search_json("绘制素材", repo)
+    eq(alias[0]["id"], "D-001", "别名扩展命中")
+    eq(alias[0].get("match"), "别名扩展")
+
+    partial = search_json("编辑素材", TMP)
+    eq(partial[0]["id"], "D-001", "CJK 部分匹配")
+    eq(partial[0].get("match"), "部分匹配")
+
+    out, err = io.StringIO(), io.StringIO()
+    with patch.object(A, "ROOT", TMP), contextlib.redirect_stdout(out), \
+            contextlib.redirect_stderr(err):
+        code = A.cmd_search(argparse.Namespace(query="素编", scope="docs", kind=None,
+                                               status=None, limit=20, json=True,
+                                               include_archive=False))
+    eq(code, 0, out.getvalue())
+    eq(json.loads(out.getvalue()), [], "--json stdout 只输出 JSON")
+    if "建议词" not in err.getvalue() or "素材编辑器" not in err.getvalue():
+        raise AssertionError("零命中建议词应输出到 stderr：%s" % err.getvalue())
+
+    with patch.object(A, "ROOT", TMP):
+        code, out = run(A.cmd_search, query="素材编辑器", scope="docs", kind=None, status=None,
+                        limit=20, json=False)
+    eq(code, 0, out)
+    if "--kind" not in out or "--status" not in out:
+        raise AssertionError("search 应提示 --kind/--status 过滤：%s" % out)
+
+    code, out = run(A.cmd_get, id="D-001", format="md", section=None, summary=True)
+    eq(code, 0, out)
+    if "摘要：" not in out or "素材编辑器" not in out:
+        raise AssertionError("get --summary 应输出摘要：%s" % out)
+    code, out = run(A.cmd_get, id="D-001", format="json", section=None, summary=True)
+    eq(code, 0, out)
+    summary = json.loads(out)
+    eq(summary["id"], "D-001")
+    if "素材编辑器" not in summary["summary"]:
+        raise AssertionError("get --summary JSON 摘要异常：%r" % summary)
+    reset_export()
+
+
+@case("30 brief 带挂起项与任务启动包（命中库/相关 D-T/pending/命令）")
+def _():
+    reset_export()
+    seed(title="攻击模组")
+    repo = TMP / "repo-brief"
+    (repo / "agent" / "knowledge" / "art").mkdir(parents=True, exist_ok=True)
+    (repo / "agent" / "knowledge" / "art" / "00-使用说明.md").write_text(
+        "# art · 使用说明\n", encoding="utf-8")
+    (repo / "agent" / "knowledge" / "art" / "00-索引.md").write_text(
+        "# art · 索引\n", encoding="utf-8")
+    (repo / "agent" / "knowledge" / "triggers.json").write_text(json.dumps({
+        "version": 1,
+        "libraries": [{"id": "art", "scope": ["**/*.art"],
+                       "entry": ["agent/knowledge/art/00-使用说明.md",
+                                 "agent/knowledge/art/00-索引.md"],
+                       "actions": ["攻击模组", "新增攻击模组"],
+                       "hint": "攻击模组改动必读"}],
+    }, ensure_ascii=False), encoding="utf-8")
+    (repo / "AGENTS.md").write_text(
+        "| 用途 | 命令 | 说明 |\n|---|---|---|\n"
+        "| 文档回归/校验 | `py -3 agent/docs/ai_doc.py --read-only check`；"
+        "`py -3 agent/hook/selftest.py` | 改文档后必跑 |\n", encoding="utf-8")
+    (repo / ".git" / "agent-kit").mkdir(parents=True, exist_ok=True)
+    (repo / ".git" / "agent-kit" / "pending.jsonl").write_text("\n".join([
+        json.dumps({"ev": "add", "id": "P-001", "kind": "todo",
+                    "text": "补齐攻击模组入口", "target": "D-001"}, ensure_ascii=False),
+        json.dumps({"ev": "add", "id": "P-002", "kind": "deferred",
+                    "text": "其他事项", "target": "T-999"}, ensure_ascii=False),
+    ]) + "\n", encoding="utf-8")
+    with patch.object(A, "ROOT", repo):
+        code, out = run(A.cmd_brief, task="攻击模组", path=None, days=7, limit=8,
+                        json=True, read_only=True)
+        eq(code, 0, out)
+        data = json.loads(out)
+        boot = data["bootstrap"]
+        eq(boot["libraries"][0]["id"], "art", "命中库")
+        if "agent/knowledge/art/00-使用说明.md" not in boot["libraries"][0]["entry"]:
+            raise AssertionError("命中库缺少入口：%r" % boot["libraries"][0])
+        eq([p["id"] for p in boot["pending"]], ["P-001"], "相关挂起")
+        eq(boot["pending"][0]["target"], "D-001", "相关挂起 target")
+        if "py -3 agent/docs/ai_doc.py --read-only check" not in boot["commands"]:
+            raise AssertionError("启动包缺少校验命令：%r" % boot["commands"])
+        eq([p["id"] for p in data["pending"]], ["P-001", "P-002"], "brief 全部挂起")
+
+        code, out = run(A.cmd_brief, task="攻击模组", path=None, days=7, limit=8,
+                        json=False, read_only=True)
+        eq(code, 0, out)
+        for need in ("命中库", "art", "相关挂起", "校验命令", "挂起 2", "D-001"):
+            if need not in out:
+                raise AssertionError("brief 文本缺少 %s：%s" % (need, out))
+
+        code, out = run(A.cmd_brief, days=7, limit=8, json=True, read_only=True)
+        eq(code, 0, out)
+        plain = json.loads(out)
+        eq([p["id"] for p in plain["pending"]], ["P-001", "P-002"], "普通 brief pending")
+        eq(plain["pending"][0]["target"], "D-001", "普通 brief target")
+        code, out = run(A.cmd_brief, days=7, limit=8, json=False, read_only=True)
+        eq(code, 0, out)
+        if "挂起 2" not in out or "P-001" not in out or "D-001" not in out:
+            raise AssertionError("普通 brief 文本缺少挂起与 target：%s" % out)
+    reset_export()
+
+
+@case("31 check_knowledge 提示硬契约单一真源并校验 triggers aliases")
+def _():
+    script = HERE.parents[1] / "skill" / "scripts" / "check_knowledge.py"
+    if not script.is_file():
+        return                      # 已安装仓库不含 scripts/，在源仓库覆盖该用例
+    with tempfile.TemporaryDirectory() as directory:
+        repo = Path(directory)
+        (repo / "agent" / "knowledge").mkdir(parents=True)
+        proc = subprocess.run([sys.executable, str(script), "--target", str(repo)],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace")
+        eq(proc.returncode, 0, proc.stdout + proc.stderr)
+        if "硬契约单一真源" not in proc.stdout:
+            raise AssertionError("check_knowledge 应提示硬契约单一真源：%s" % proc.stdout)
+        (repo / "agent" / "knowledge" / "triggers.json").write_text(json.dumps({
+            "version": 1, "libraries": [], "aliases": {"素材": []}
+        }, ensure_ascii=False), encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(script), "--target", str(repo)],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace")
+        if proc.returncode == 0 or "aliases" not in (proc.stdout + proc.stderr):
+            raise AssertionError("非法 aliases 应校验失败：%s" % (proc.stdout + proc.stderr))
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:
