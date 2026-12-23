@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（安装产物上下游边界与接入清单：agent/UPSTREAM.md）
+
+- 改动：`install.py` 从产物 `assets/UPSTREAM.md.template` 生成/刷新 `agent/UPSTREAM.md`（上游/下游定义、单向发布、来源版本=产物 CHANGELOG 顶部日期、规则自检基线、SNAPSHOT 摘要、文件归属清单、升级与反馈命令；统一 `<agent-kit-skill>` 相对占位，不写本机绝对路径与当前时间，重复安装字节一致），全量与 `--only` 模式均刷新并纳入人工交接 `git add`；`AGENTS.md.template` 与 `skill/assets/example-AGENTS.md` 第 3 行改为指向 `agent/UPSTREAM.md` 与上游包 `references/`（不随安装入仓库），知识库/统一校验行改用 `<agent-kit-skill>` 占位；`verify.py` 新增 `agent/UPSTREAM.md` 就位硬项与 AGENTS.md 绝对路径/不可达脚本引用建议告警（`<agent-kit-skill>` 占位不误报）；`package.py` 打包新模板，`tools/ci.py` 覆盖生成、无个人路径、重复安装幂等、`--only` 补生成与告警正反例；`tools/check_consistency.py` 增加上游模板与文档提及守卫；使用说明书/SKILL/references/03/06-反馈同步；verify 检查数 24/26/23→26/28/25，selftest 与文档自检计数不变。
+- 升级：下游用新版产物 `scripts/install.py` 安装或升级（`--only ... --force` 也会生成/刷新 `agent/UPSTREAM.md`）；已接入项目把 AGENTS.md 中写死的本机绝对脚本路径改为 `<agent-kit-skill>` 占位并填相对路径（`verify.py` 会告警）；不改 hook 判定语义。
+- 验证：`python agent/hook/selftest.py`（104/104）、`python agent/docs/selftest_docs.py`（31/31）、`python agent/docs/ai_doc.py check`、`python tools/check_consistency.py`、`python tools/ci.py`。
+
 ## 2026-12-23（git 推送策略调整：默认不推送，build 授权后允许普通 push）
 
 - 改动：D-034 修订 D-009 推送口径。`gate.py` 的 `_git_policy_deny` 按模式分流：plan 下 `git push` 仍拒（`R-GIT-PUSH`，提示默认不推送、需 do 授权）；build 下普通 `git push` 放行；force push（`--force`/`-f`/`--force-with-lease`/`--force-if-includes`）仍拒；`R-GIT-REMOTE` 与 `R-GIT-REWRITE` 不变。`selftest.py` case 69 改为 plan 拒/build 普通放行/force 拒；`agent/hook/README.md`、模板/示例/根 AGENTS、README、SKILL、references/01/03/04/06、使用说明书 §4.7、workflow.html、CONTRIBUTING 与 `tools/check_consistency.py` 口径同步为「默认不推送，do 授权后可普通 push；force/remote/rewrite/发布仍归用户」。同时修复 GitHub Actions Windows runner 的 cp1252 输出编码：`tools/ci.py` 强制 UTF-8 输出，workflow 设置 `PYTHONUTF8`/`PYTHONIOENCODING`。

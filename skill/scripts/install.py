@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -54,6 +55,60 @@ DEFAULT_HOSTS = "trae,codex"
 
 def say(msg: str) -> None:
     print(msg)
+
+
+def _changelog_date(path: Path) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "未知"
+    m = re.search(r"(?m)^##\s+(\d{4}-\d{2}-\d{2})", text)
+    return m.group(1) if m else "未知"
+
+
+def _selftest_baseline(path: Path) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "未知"
+    n = len(re.findall(r"(?m)^@case\(", text))
+    return ("%d/%d" % (n, n)) if n else "未知"
+
+
+def _snapshot_digest(path: Path) -> str:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return "未提供（缺少 assets/SNAPSHOT.txt）"
+    return "assets/SNAPSHOT.txt sha256=%s" % hashlib.sha256(data).hexdigest()[:12]
+
+
+def render_upstream(text: str, assets: Path) -> str:
+    """填充接入说明模板：只取产物内稳定信息，不写本机路径或当前时间。"""
+    values = {
+        "{{VERSION}}": _changelog_date(assets / "agent" / "CHANGELOG.md"),
+        "{{SELFTEST}}": _selftest_baseline(assets / "agent" / "hook" / "selftest.py"),
+        "{{SNAPSHOT}}": _snapshot_digest(assets / "SNAPSHOT.txt"),
+    }
+    for key, value in values.items():
+        text = text.replace(key, value)
+    return text
+
+
+def ensure_upstream(target: Path, dry: bool) -> tuple:
+    """生成/刷新 agent/UPSTREAM.md（接入清单）；返回 (结果说明, 是否有变化)。"""
+    src = ASSETS / "UPSTREAM.md.template"
+    if not src.is_file():
+        return "缺少模板 assets/UPSTREAM.md.template（请用重新打包的产物）", False
+    text = render_upstream(src.read_text(encoding="utf-8"), ASSETS)
+    dst = target / "agent" / "UPSTREAM.md"
+    old = dst.read_text(encoding="utf-8", errors="replace") if dst.is_file() else None
+    if old == text:
+        return "已存在，未改动", False
+    if not dry:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(text, encoding="utf-8")
+    return ("已生成" if old is None else "已刷新"), True
 
 
 def copy_agent(target: Path, dry: bool, force: bool, only=None) -> tuple:
@@ -275,9 +330,9 @@ def main() -> int:
 
     say("目标：%s%s" % (target, "（dry-run，不落盘）" if args.dry_run else ""))
     if only:
-        say("模式：--only %s（只更新这些组件，跳过 hooks.json/.gitignore/AGENTS.md）" % ",".join(only))
+        say("模式：--only %s（只更新这些组件，跳过 hooks.json/.gitignore/AGENTS.md，仍刷新 agent/UPSTREAM.md）" % ",".join(only))
     copied, skipped = copy_agent(target, args.dry_run, args.force, only or None)
-    say("\n[1/4] agent/")
+    say("\n[1/5] agent/")
     say("  复制 %d 个文件" % len(copied))
     for rel in copied:
         say("    + %s" % rel)
@@ -289,15 +344,19 @@ def main() -> int:
     if skipped:
         say("  跳过 %d 个已存在文件（--force 可覆盖）" % len(skipped))
 
+    say("\n[2/5] 接入清单 agent/UPSTREAM.md")
+    upstream_result, upstream_changed = ensure_upstream(target, args.dry_run)
+    say("  %s" % upstream_result)
+
     hook_results = []
     gitignore_result = ""
     agents_result = ""
     if only:
-        say("\n[2/4] hook 配置 已跳过（--only 模式）")
-        say("[3/4] .gitignore 已跳过（--only 模式）")
-        say("[4/4] AGENTS.md 已跳过（--only 模式）")
+        say("\n[3/5] hook 配置 已跳过（--only 模式）")
+        say("[4/5] .gitignore 已跳过（--only 模式）")
+        say("[5/5] AGENTS.md 已跳过（--only 模式）")
     else:
-        say("\n[2/4] hook 配置")
+        say("\n[3/5] hook 配置")
         if not hosts:
             say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json 与 codex.json")
         else:
@@ -306,11 +365,11 @@ def main() -> int:
                 hook_results.append((host, result))
                 say("  %s：%s" % (host, result))
 
-        say("\n[3/4] .gitignore")
+        say("\n[4/5] .gitignore")
         gitignore_result = ensure_gitignore(target, args.dry_run)
         say("  %s" % gitignore_result)
 
-        say("\n[4/4] AGENTS.md")
+        say("\n[5/5] AGENTS.md")
         agents_result = ensure_agents(target, args.dry_run, args.append_agents)
         say("  %s" % agents_result)
 
@@ -338,6 +397,9 @@ def main() -> int:
             changed.append(".gitignore")
         if agents_result.startswith(("已生成", "已追加")):
             changed.append("AGENTS.md")
+
+    if upstream_changed and "agent" not in changed and "agent/UPSTREAM.md" not in changed:
+        changed.append("agent" if (not only and copied) else "agent/UPSTREAM.md")
 
     if changed:
         script = Path(__file__).resolve()

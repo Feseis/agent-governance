@@ -93,32 +93,32 @@
     }
   },
   "stats": {
-    "total": 61,
-    "active": 60,
-    "effective": 36,
-    "pending": 5,
-    "todos": 5,
-    "completed": 14,
+    "total": 62,
+    "active": 61,
+    "effective": 37,
+    "pending": 4,
+    "todos": 4,
+    "completed": 15,
     "held": 5,
     "held_all": 5,
     "historical": 1,
     "archived": 1,
     "by_kind": {
-      "decision": 34,
+      "decision": 35,
       "manual": 1,
       "spec": 1,
       "todo": 25
     },
     "by_status": {
-      "生效": 36,
-      "待办": 5,
-      "已完成": 14,
+      "生效": 37,
+      "待办": 4,
+      "已完成": 15,
       "搁置": 5,
       "已废弃": 1
     },
     "by_kind_status": {
       "decision": {
-        "生效": 34
+        "生效": 35
       },
       "manual": {
         "生效": 1
@@ -127,9 +127,9 @@
         "生效": 1
       },
       "todo": {
-        "已完成": 14,
+        "已完成": 15,
         "已废弃": 1,
-        "待办": 5,
+        "待办": 4,
         "搁置": 5
       }
     }
@@ -1967,7 +1967,19 @@
           ]
         }
       ],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-035",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -3054,6 +3066,96 @@
           "rev": 5,
           "ts": "2026-12-23T22:27:32",
           "op": "link"
+        }
+      ]
+    },
+    {
+      "id": "D-035",
+      "kind": "decision",
+      "title": "安装产物上下游边界与接入清单（agent/UPSTREAM.md）",
+      "status": "生效",
+      "seq": 35,
+      "created": "2026-12-23",
+      "updated": "2026-12-23",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "AGENTS.md.template;skill/assets/UPSTREAM.md.template;skill/scripts/install.py;skill/scripts/verify.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "fall 转交反馈四项：AGENTS.md 模板引用了不随安装复制到下游的上游 references/ 悬空路径；脚本占位 {{AGENT_KIT_DIR}} 被填成本机绝对路径而 verify 不告警；安装后缺少 agent-kit 接入记录与文件归属清单；「上游/下游」概念只在不入仓库的文档里，模板直接使用未定义（T-025）。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 新增 skill/assets/UPSTREAM.md.template，install.py 每次安装/升级（含 --only）生成或刷新 agent/UPSTREAM.md：上游/下游定义、单向发布、来源版本（产物 CHANGELOG 顶部日期）、规则自检基线、SNAPSHOT 摘要、文件归属清单（框架只读同步/安装器维护/项目自有/仅上游持有）、升级与反馈命令；统一 <agent-kit-skill> 相对占位，不写本机绝对路径或当前时间，重复安装字节一致；整装随 agent 纳入交接，--only 显式加入 agent/UPSTREAM.md。2) AGENTS.md.template 与 skill/assets/example-AGENTS.md 第 3 行改为指向 agent/UPSTREAM.md 与上游包 references/（不随安装入仓库）；第 23–24 行改用 <agent-kit-skill> 占位，使用说明书要求填相对路径；不复制 references/（守 D-024）。3) verify.py 新增 agent/UPSTREAM.md 就位硬项，以及 AGENTS.md 本机绝对路径/不可达脚本引用的建议告警（<agent-kit-skill> 占位与仓库内真实文件不误报）；检查数 24/26/23→26/28/25。4) package.py 打包新模板；tools/ci.py 覆盖生成、无个人路径、重复安装幂等、--only 补生成与告警正反例；tools/check_consistency.py 增加上游模板与文档提及守卫；使用说明书/SKILL/references/03/prompts/06-反馈/CHANGELOG/workflow 同步；不改 agent/hook 与 fall 内容；不做 --copy-scripts（避免新增下游脚本同步面，维持目标仓库只装 agent/）。"
+        },
+        {
+          "seq": 3,
+          "kind": "影响",
+          "heading": "影响",
+          "body": "selftest 保持 104/104、selftest_docs 保持 31/31；下游升级用新版产物 install.py 生成 agent/UPSTREAM.md，旧 AGENTS.md 的绝对脚本路径由 verify 建议告警提示迁移；T-025 关闭。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-024",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-025",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-23T23:52:16",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-23T23:52:42",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-23T23:52:44",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T23:52:54",
+          "op": "update"
         }
       ]
     },
@@ -5690,7 +5792,7 @@
       "id": "T-025",
       "kind": "todo",
       "title": "上游反馈四项（fall 转交：UPSTREAM/悬空引用/绝对路径/接入记录）",
-      "status": "待办",
+      "status": "已完成",
       "seq": 25,
       "created": "2026-12-23",
       "updated": "2026-12-23",
@@ -5715,7 +5817,24 @@
       "outgoing": [],
       "incoming": [],
       "mentions": [],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-035",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -5734,6 +5853,11 @@
           "rev": 3,
           "ts": "2026-12-23T23:34:02",
           "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T23:58:43",
+          "op": "status"
         }
       ]
     }

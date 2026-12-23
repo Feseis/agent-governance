@@ -189,13 +189,37 @@ def check_reachability(pkg: Path, target: Path) -> None:
             prompt[0]["hooks"][0][field] = "python scripts/missing.py"
             if "scripts/missing.py" not in " ".join(issues(target, config)):
                 raise CiError("%s 未定位平台命令中缺失的脚本" % rel)
-    print("[ci] 关联 worktree 链接、事件错接与平台路径检查通过")
+    path_issues = verify["path_issues"]
+    abs_line = ('py -3 "C:' + '/' + 'Users' + '/' + 'demo'
+                + '/agent-kit-skill/scripts/check_knowledge.py" --target .')
+    abs_hits = path_issues(target, abs_line)
+    if not abs_hits or "AGENTS.md:1" not in abs_hits[0] or "绝对路径" not in abs_hits[0]:
+        raise CiError("未定位 AGENTS.md 命令中的本机绝对路径：%s" % abs_hits)
+    missing_hits = path_issues(target, 'py -3 "scripts/missing.py" --target .')
+    if not missing_hits or "不可达" not in missing_hits[0]:
+        raise CiError("未定位 AGENTS.md 中不可达的脚本引用：%s" % missing_hits)
+    if path_issues(target, 'py -3 "<agent-kit-skill>/scripts/check_knowledge.py" --target .'):
+        raise CiError("占位写法 <agent-kit-skill> 被误报")
+    rel_line = 'py -3 "../agent-kit-skill/scripts/check_knowledge.py" --target .'
+    if path_issues(target, rel_line):
+        raise CiError("存在的相对安装包路径被误报")
+    print("[ci] 关联 worktree 链接、事件错接、平台路径与绝对路径告警检查通过")
 
 
 def smoke_install(pkg: Path, parent: Path) -> None:
     target = parent / "target"
     target.mkdir(parents=True, exist_ok=True)
     run("安装到临时空目录", [pkg / "scripts" / "install.py", "--target", target, "--no-verify"])
+    upstream = target / "agent" / "UPSTREAM.md"
+    if not upstream.is_file():
+        raise CiError("安装未生成 agent/UPSTREAM.md")
+    up_text = upstream.read_text(encoding="utf-8")
+    if "上游" not in up_text or "下游" not in up_text or "{{" in up_text:
+        raise CiError("agent/UPSTREAM.md 内容不完整或残留占位符")
+    bad_bits = ("C:" + "/", "C:" + "\\", "/" + "Users/", "/" + "home/")
+    if any(bit in up_text for bit in bad_bits):
+        raise CiError("agent/UPSTREAM.md 含本机绝对路径")
+    up_bytes = upstream.read_bytes()
     agents = target / "AGENTS.md"
     text = agents.read_text(encoding="utf-8")
     agents.write_text(re.sub(r"\{\{[^}]+\}\}", "demo", text), encoding="utf-8")
@@ -251,6 +275,15 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     run("重复执行 Trae 接线升级", trae_upgrade)
     if trae_path.read_bytes() != trae_upgraded:
         raise CiError("重复升级修改了 Trae 接线")
+    if upstream.read_bytes() != up_bytes:
+        raise CiError("重复安装改变了 agent/UPSTREAM.md")
+
+    upstream.unlink()
+    run("只更新 docs 组件（补回接入清单）",
+        [pkg / "scripts" / "install.py", "--target", target, "--only", "docs",
+         "--force", "--host", "none", "--no-verify"])
+    if not upstream.is_file() or upstream.read_bytes() != up_bytes:
+        raise CiError("--only 升级未生成或改变了 agent/UPSTREAM.md")
 
 
 def main() -> int:

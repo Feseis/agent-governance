@@ -24,6 +24,9 @@ MECHANISM_RE = re.compile(r"(?<![A-Za-z])/do(?![A-Za-z])")
 AGENTS_SOFT_CHARS = 6000
 AGENTS_HARD_CHARS = 8000
 AGENTS_LINE_SOFT = 240
+ABS_PATH_RE = re.compile(r"(?i)(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s`\"'<>|)]*")
+POSIX_HOME_RE = re.compile(r"(?<![A-Za-z0-9])/(?:Users|home)/[^\s`\"'<>|)]+")
+SCRIPT_TOKEN_RE = re.compile(r"[^\s`\"'();]*scripts[\\/][\w.-]+\.py")
 
 
 def run(cmd, cwd, stdin=None, env=None):
@@ -137,6 +140,33 @@ def local_links(target: Path, text: str) -> tuple:
     return errors, skipped
 
 
+def path_issues(target: Path, text: str) -> list:
+    """检查 AGENTS.md 命令中的本机绝对路径与不可达脚本引用（建议项，不阻断）。"""
+    target = target.resolve()
+    issues = []
+    for n, line in enumerate(text.splitlines(), 1):
+        hits = ABS_PATH_RE.findall(line) + POSIX_HOME_RE.findall(line)
+        if hits:
+            issues.append("AGENTS.md:%d 写死本机绝对路径：%s" % (n, hits[0]))
+            continue
+        for token in SCRIPT_TOKEN_RE.findall(line):
+            raw = token.strip()
+            if not raw or "<" in raw or "{{" in raw:
+                continue
+            norm = raw.replace("\\", "/")
+            if re.match(r"^/|^[A-Za-z]:/", norm):
+                issues.append("AGENTS.md:%d 写死本机绝对路径：%s" % (n, raw))
+                continue
+            try:
+                if (target / norm).resolve().exists():
+                    continue
+            except (OSError, RuntimeError, ValueError):
+                pass
+            issues.append("AGENTS.md:%d 脚本引用不可达：%s（上游脚本用 <agent-kit-skill> 占位并填相对路径）"
+                          % (n, raw))
+    return sorted(set(issues))
+
+
 def hook_issues(target: Path, hooks: dict) -> list:
     """只检查声明，不执行宿主命令。分别核对两个事件和平台覆盖命令。"""
     issues = []
@@ -188,6 +218,15 @@ def main() -> int:
             "agent/hook/doctor.py", "agent/docs/ai_doc.py", "agent/docs/schema.sql"]
     missing = [n for n in need if not (target / n).exists()]
     check("规则层与资产层就位", not missing, "缺 " + ", ".join(missing) if missing else "")
+
+    upstream = target / "agent" / "UPSTREAM.md"
+    up_text = upstream.read_text(encoding="utf-8", errors="replace") if upstream.is_file() else ""
+    up_ok = upstream.is_file() and "上游" in up_text and "下游" in up_text
+    up_detail = ""
+    if not up_ok:
+        up_detail = ("缺少 agent/UPSTREAM.md；请用新版产物 scripts/install.py 重新安装"
+                     if not upstream.is_file() else "agent/UPSTREAM.md 缺少上游/下游定义")
+    check("接入说明 agent/UPSTREAM.md 就位", up_ok, up_detail)
 
     # 2 hook 配置（Trae / Codex 按存在的文件自动识别）
     found_hosts = []
@@ -272,6 +311,10 @@ def main() -> int:
         placeholders = sorted(set(re.findall(r"\{\{[^}]+\}\}", text)))
         check("AGENTS.md 无未填占位符", not placeholders,
               ("残留：" + ", ".join(placeholders)) if placeholders else "")
+        bad_paths = path_issues(target, text)
+        check("AGENTS.md 脚本路径可移植（建议）", True,
+              "" if not bad_paths else "；".join(bad_paths[:5]) +
+              (" 等 %d 处" % len(bad_paths) if len(bad_paths) > 5 else ""))
         bad_heads = [ln.strip() for ln in lines
                      if re.match(r"^##\s+", ln) and re.search(r"(状态|进度|概览)", ln)]
         check("AGENTS.md 不含状态/进度/概览章节", not bad_heads,

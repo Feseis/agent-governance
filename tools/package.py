@@ -19,6 +19,7 @@
   assets/hooks/trae.json
   assets/hooks/codex.json
   assets/AGENTS.md.template
+  assets/UPSTREAM.md.template
   assets/gitignore.append
   assets/SNAPSHOT.txt
 """
@@ -53,6 +54,7 @@ FILES = [
     ("skill/CHANGELOG.md", "assets/agent/CHANGELOG.md"),
     ("docs/使用说明书.md", "使用说明书.md"),
     ("skill/assets/example-AGENTS.md", "assets/example-AGENTS.md"),
+    ("skill/assets/UPSTREAM.md.template", "assets/UPSTREAM.md.template"),
     ("AGENTS.md.template", "assets/AGENTS.md.template"),
     (".trae/hooks.json", "assets/hooks/trae.json"),
     (".codex/hooks.json", "assets/hooks/codex.json"),

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> 薄索引：只放项目卡与路由；共享协议细则见上游 `references/01-模型与边界.md`、`references/03-文档资产.md`，运行期由 hook 每轮注入提醒。字符预算：软 6000 / 硬 8000（`verify.py` 检查，行数不设硬限）。
+> 薄索引：只放项目卡与路由；上游/下游边界与文件归属见 `agent/UPSTREAM.md`，完整共享协议见上游安装包 `references/`（不随安装入仓库），运行期由 hook 每轮注入提醒。字符预算：软 6000 / 硬 8000（`verify.py` 检查，行数不设硬限）。
 
 ## 项目
 
@@ -20,7 +20,7 @@
 | 规则层自测 | `python agent/hook/selftest.py` | 改规则层后必跑 |
 | 接线/审计 | `python agent/hook/doctor.py` | 确认 hook 被宿主调用；`--stats`/`--denies` 审计 |
 | 文档回归/校验 | `python agent/docs/selftest_docs.py`；`ai_doc.py check` | 改文档工具或资产后必跑；`--verify` 人工终端/CI |
-| 知识库校验 | `py -3 "../agent-kit-skill/scripts/check_knowledge.py" --target .` | 改知识库条目/索引后必跑（产物目录按实际路径替换） |
+| 知识库校验 | `py -3 "../agent-kit-skill/scripts/check_knowledge.py" --target .` | 改知识库条目/索引后必跑（安装包用相对路径替换，勿写本机绝对路径） |
 | 统一校验 | `py -3 "../agent-kit-skill/scripts/check_all.py" --target .` | 自动跑存在的编译/自测/文档/知识库/verify，缺项显式跳过 |
 
 ## 模块

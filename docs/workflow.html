@@ -333,13 +333,13 @@ summary{font-size:15px;padding:17px}.box{border-radius:15px}
 <div id="hosts" class="switch"><button aria-pressed="true">Codex</button><button aria-pressed="false">Trae</button><button aria-pressed="false">两者</button></div>
 <div id="dry"></div>
 <h3>02　安装并补齐项目索引</h3>
-<p>确认预览中的文件范围后再运行。安装器复制 agent/，合并所选宿主配置，追加忽略项。已有 AGENTS.md 默认保留，请补齐项目命令、模块和操作边界。</p>
+<p>确认预览中的文件范围后再运行。安装器复制 agent/，生成 agent/UPSTREAM.md 接入说明，合并所选宿主配置，追加忽略项。已有 AGENTS.md 默认保留，请补齐项目命令、模块和操作边界。</p>
 <div id="install"></div>
 <h3>03　让宿主调用两个事件</h3>
 <p id="codex">Codex 需支持 Hooks。在 Settings → Hooks 或 <code>/hooks</code> 审核并信任两个事件。命令内容改变后需要重新信任。</p>
 <p id="trae" hidden>在 Trae 检查 .trae/hooks.json，启用 Hook 并重新加载配置。项目记录的 DeleteFile 不触发工具闸门，请开启 deleteToolApproval 审批。</p>
 <h3>04　分开确认安装与实际调用</h3>
-<p>先在人工终端运行安装验收。完整安装时，单宿主通常有 24 项，双宿主 26 项，未配置宿主时 23 项。以实际检测到的配置和逐项结果为准。</p>
+<p>先在人工终端运行安装验收。完整安装时，单宿主通常有 26 项，双宿主 28 项，未配置宿主时 25 项。以实际检测到的配置和逐项结果为准。</p>
 <div id="verify"></div>
 <p style="margin-top:14px">再开一次新会话，发送“请查看 git status --short”，确认能看到 plan 提醒，并检查下方诊断输出中是否出现本次工具事件的审计记录。只看配置文件无法证明两个事件都已启用。</p>
 <div id="doctor"></div>

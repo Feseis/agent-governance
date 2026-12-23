@@ -123,6 +123,11 @@ SEARCH_FILES = (
     "docs/使用说明书.md", "AGENTS.md.template",
     "skill/assets/example-AGENTS.md", "AGENTS.md", "README.md",
 )
+UPSTREAM_TEMPLATE = "skill/assets/UPSTREAM.md.template"
+UPSTREAM_WORDS = ("上游", "下游", "单向", "只读", "项目自有", "升级", "反馈")
+UPSTREAM_DOC_FILES = (
+    "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
+)
 
 
 def count_cases(path: Path) -> int:
@@ -347,6 +352,19 @@ def check(root: Path) -> list:
         for m in PASS_COUNT_RE.finditer(path.read_text(encoding="utf-8", errors="replace")):
             if m.group(0).replace(" ", "")[:len(m.group(1)) * 2 + 1] not in allowed_pass:
                 errors.append("%s 出现过期通过计数：%s" % (rel, m.group(0)))
+
+    upstream_text = require_file(root / UPSTREAM_TEMPLATE)
+    if upstream_text is not None:
+        for word in UPSTREAM_WORDS:
+            if word not in upstream_text:
+                errors.append("%s 缺少上游/下游边界口径（需含「%s」）" % (
+                    UPSTREAM_TEMPLATE, word))
+    for rel in UPSTREAM_DOC_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "agent/UPSTREAM.md" not in text:
+            errors.append("%s 未说明接入清单 agent/UPSTREAM.md" % rel)
 
     for prefix, label in (("- 自动本地提交：", "提交行"),
                           ("- 收尾回执四行", "回执行")):

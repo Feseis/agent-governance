@@ -31,9 +31,9 @@ python scripts/install.py --target <目标仓库>
 python scripts/install.py --target <目标仓库> --only hook --force
 ```
 
-`install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`scripts/*.py` 均在打包产物目录执行，`--target` 指向目标仓库；目标仓库只安装 `agent/`，不含 `scripts/`；`--only hook --force` 也会同步 `agent/CHANGELOG.md`。
+`install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`scripts/*.py` 均在打包产物目录执行，`--target` 指向目标仓库；目标仓库只安装 `agent/`，不含 `scripts/`；`--only hook --force` 也会同步 `agent/CHANGELOG.md` 并刷新 `agent/UPSTREAM.md`。
 
-它会做四件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、按 `--host` 写 `.trae/hooks.json` 与/或 `.codex/hooks.json`、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
+它会做五件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、生成/刷新 `agent/UPSTREAM.md` 接入说明（上下游定义、文件归属、来源版本与升级命令，勿手改）、按 `--host` 写 `.trae/hooks.json` 与/或 `.codex/hooks.json`、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
 
 `AGENTS.md` 已存在时默认不改原文，只提示缺失章节；显式加 `--append-agents` 才追加（追加前备份为 `AGENTS.md.bak-<时间戳>`）。
 
