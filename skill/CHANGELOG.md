@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（预览页重构：工作台、全局搜索与阅读器）
+
+- 改动：重写 `agent/docs/preview_template.html` 的信息架构与交互层（仍为单文件离线、零外部依赖）：概览改为工作台（进行中任务、最近决策/规范、状态表单元格可点）；顶部新增全局搜索（`/` 聚焦）；文档页支持类型/状态筛选、排序与 hash 参数同步；文档详情增加吸顶目录与滚动高亮、上下篇、复制编号/链接、折叠元信息；知识库改为库卡片 + 检索；原 AI 检索预览降级为「诊断」页；补充移动端与状态徽章样式。
+- 升级：更新 docs 组件后运行 `ai_doc.py export`，启用预览再运行 `export --view --out agent/view`；`docs.json` v1 与旧入口不变。
+- 验证：`python agent/docs/selftest_docs.py`（28/28）、`python agent/hook/selftest.py`（104/104）、`python agent/docs/ai_doc.py --read-only check`、`python tools/check_consistency.py`、`python tools/ci.py`；浏览器冒烟验证概览/文档筛选/详情/知识库/诊断及全局搜索与状态表点击。
+
 ## 2026-12-23（状态模型 v2：类型×状态分离与已完成）
 
 - 改动：新增 `agent/docs/status_model.py` 作为类型/状态单一真源；状态新增「已完成」，限定 `todo` 使用，旧 `todo 生效` 迁移为「已完成」；`todo` 类型界面显示为「任务」；`set --status` 与 R2 校验类型×状态，R7 仅决策/规范/手册的「已废弃」强制后继；进入「已删除」维护 `deleted_at`；`migrate()` 重建旧 `doc` 表 CHECK 并迁移状态，`load` 旧 dump 后自动迁移；统计新增 `completed`，`docs.json` 增加 `status_model` 元数据，预览页改用元数据渲染，总览改为「非历史/历史」并移除「全库搁置」重复项；`selftest_docs` 25→28。

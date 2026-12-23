@@ -4,46 +4,94 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>agent-kit · 证据预览</title>
 <style>
-  :root { color-scheme:light; --paper:#f7f8f5; --card:#fff; --ink:#19251f; --muted:#53665b; --line:#d9e2da; --accent:#175b42; }
+  :root { color-scheme:light; --paper:#f6f8f5; --card:#fff; --ink:#17231d; --muted:#5b6d63; --line:#dbe4dc; --accent:#175b42; --accent-soft:#e8f2eb; --code:#eef3ef; }
   * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
   body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif; }
-  header { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:16px; flex-wrap:wrap; padding:12px max(20px,calc((100vw - 1240px)/2)); border-bottom:1px solid var(--line); background:var(--card); }
-  header strong { font-size:19px; white-space:nowrap; }
-  nav { display:flex; flex-wrap:wrap; gap:4px; }
-  nav a { text-decoration:none; padding:6px 10px; border-radius:7px; }
-  nav a[aria-current="page"] { background:#e4f2e9; font-weight:650; }
+  header { position:sticky; top:0; z-index:10; display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px max(16px,calc((100vw - 1280px)/2)); border-bottom:1px solid var(--line); background:rgba(255,255,255,.96); backdrop-filter:blur(6px); }
+  .brand { font-size:18px; font-weight:750; color:var(--ink); text-decoration:none; white-space:nowrap; }
+  .global-search { flex:1 1 260px; min-width:180px; max-width:520px; }
+  .global-search input { width:100%; }
+  nav { display:flex; gap:2px; flex-wrap:wrap; }
+  nav a { text-decoration:none; padding:6px 10px; border-radius:7px; color:var(--ink); }
+  nav a:hover { background:var(--accent-soft); }
+  nav a[aria-current="page"] { background:var(--accent-soft); color:var(--accent); font-weight:650; }
   a { color:var(--accent); text-underline-offset:3px; }
-  :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-  main { max-width:1280px; margin:auto; padding:24px 20px 60px; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  main { max-width:1280px; margin:auto; padding:22px 18px 64px; }
   h1,h2,h3 { line-height:1.25; overflow-wrap:anywhere; }
-  h1 { font-size:clamp(27px,4vw,42px); margin:0 0 14px; letter-spacing:-.04em; }
-  h2 { font-size:21px; margin:0 0 13px; }
-  h3 { font-size:16px; margin:20px 0 8px; }
-  p { margin:8px 0 14px; }
+  h1 { font-size:clamp(24px,3vw,34px); margin:0 0 10px; letter-spacing:-.02em; }
+  h2 { font-size:19px; margin:0 0 10px; }
+  h3 { font-size:15px; margin:16px 0 6px; }
+  p { margin:8px 0 12px; }
   .meta { color:var(--muted); font-size:13px; }
-  .split { display:grid; grid-template-columns:minmax(215px,.9fr) minmax(0,3fr); gap:14px; align-items:start; }
-  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:14px; align-items:start; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; min-width:0; margin-bottom:14px; overflow-wrap:anywhere; }
-  .toolbar,.badges { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
-  input,select { font:inherit; color:inherit; border:1px solid #bacbbf; background:var(--card); border-radius:7px; padding:7px 9px; max-width:100%; }
-  input[type="search"] { flex:1; min-width:150px; }
-  .result { display:block; border-top:1px solid var(--line); padding:9px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; min-width:0; margin-bottom:14px; overflow-wrap:anywhere; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:14px; align-items:start; }
+  .split { display:grid; grid-template-columns:minmax(220px,260px) minmax(0,1fr); gap:16px; align-items:start; }
+  .sidebar { position:sticky; top:72px; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0 14px; }
+  .badges { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+  input,select,button { font:inherit; color:inherit; border:1px solid #b9cbbf; background:var(--card); border-radius:7px; padding:7px 9px; max-width:100%; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  input[type="search"] { min-width:160px; }
+  .toolbar input[type="search"] { flex:1 1 220px; }
+  .result { display:block; border-top:1px solid var(--line); padding:9px 0; text-decoration:none; color:inherit; }
+  .result:hover { background:#fafcf9; }
+  .result:first-child { border-top:0; }
   .result small { display:block; color:var(--muted); }
-  .badge { padding:5px 9px; border:1px solid var(--line); border-radius:7px; background:#edf4ee; text-decoration:none; }
-  pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#edf2ee; padding:12px; border-radius:7px; max-height:35rem; overflow:auto; }
-  code { font-family:Consolas,monospace; }
-  blockquote { border-left:3px solid #8eb6a0; margin-left:0; padding-left:12px; }
+  .badge { display:inline-flex; align-items:center; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--accent-soft); text-decoration:none; font-size:13px; }
+  .status { display:inline-block; padding:1px 7px; border-radius:999px; font-size:12px; background:#eef3ef; color:#3f5548; border:1px solid var(--line); white-space:nowrap; }
+  .status[data-status="待办"] { background:#fff3dc; border-color:#ecd39a; color:#7a5300; }
+  .status[data-status="已完成"] { background:#e6f4ea; border-color:#b9dcc4; color:#1c6b3a; }
+  .status[data-status="搁置"] { background:#eef0f4; border-color:#cdd3df; color:#4b5568; }
+  .status[data-status="已废弃"], .status[data-status="已删除"] { background:#f6eaea; border-color:#e2c2c2; color:#8a3a3a; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--code); padding:10px 12px; border-radius:7px; max-height:30rem; overflow:auto; }
+  code { font-family:Consolas,monospace; font-size:.92em; }
+  blockquote { border-left:3px solid #8eb6a0; margin-left:0; padding-left:12px; color:#3d5145; }
   .table-wrap { overflow:auto; }
   table { border-collapse:collapse; width:100%; text-align:left; }
-  td,th { padding:7px; border-bottom:1px solid var(--line); vertical-align:top; }
-  details { margin:.65em 0; }
+  td,th { padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td.num a, td.num span { display:block; text-align:center; text-decoration:none; }
+  td.num span { color:#b7c4ba; }
+  details { margin:.5em 0; }
   summary { cursor:pointer; font-weight:650; }
   mark { background:#ffe9a8; color:inherit; border-radius:2px; padding:0 1px; }
-  [id] { scroll-margin-top:120px; }
-  @media(max-width:700px) { .split { display:block; } header { gap:5px; position:static; } main { padding:16px 12px; } }
+  [id] { scroll-margin-top:86px; }
+  .doc-header { margin-bottom:12px; }
+  .doc-header .title-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .doc-header h1 { margin:0; }
+  .doc-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .doc-actions button, .doc-actions a { font-size:13px; padding:4px 9px; border-radius:6px; border:1px solid var(--line); background:var(--card); text-decoration:none; color:var(--ink); }
+  .article { padding:6px 22px; }
+  .doc-section { padding:16px 0; border-top:1px solid var(--line); }
+  .doc-section:first-child { border-top:0; }
+  .outline a { display:block; padding:4px 6px; border-left:2px solid transparent; text-decoration:none; color:var(--ink); font-size:13px; }
+  .outline a:hover { background:var(--accent-soft); }
+  .outline a.active { border-left-color:var(--accent); color:var(--accent); font-weight:650; background:var(--accent-soft); }
+  .rel-list { list-style:none; padding:0; margin:4px 0 10px; }
+  .rel-list li { padding:3px 0; border-bottom:1px dashed var(--line); font-size:13px; }
+  .rel-list li:last-child { border-bottom:0; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; font-size:13px; margin:0; }
+  .kv dt { color:var(--muted); }
+  .kv dd { margin:0; overflow-wrap:anywhere; }
+  .pager { display:flex; justify-content:space-between; gap:12px; margin-top:14px; }
+  .empty { padding:18px; text-align:center; color:var(--muted); }
+  .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#1d2d25; color:#fff; padding:8px 14px; border-radius:8px; font-size:13px; opacity:0; pointer-events:none; transition:opacity .18s; z-index:20; }
+  .toast.show { opacity:1; }
+  @media(max-width:900px) { .split { grid-template-columns:1fr; } .sidebar { position:static; } }
+  @media(max-width:700px) { header { gap:6px; padding:8px 12px; } .global-search { order:3; flex-basis:100%; max-width:none; } main { padding:14px 12px 48px; } .article { padding:4px 14px; } h1 { font-size:24px; } }
 </style>
-<header><strong>agent-kit</strong><nav id="nav" aria-label="页面"></nav><span id="snapshot" class="meta"></span></header>
+<header>
+  <a class="brand" href="#/">agent-kit</a>
+  <form id="global-search" role="search" class="global-search">
+    <input id="global-q" type="search" placeholder="搜索文档编号、标题、正文…（按 / 聚焦）" aria-label="全局搜索文档">
+  </form>
+  <nav id="nav" aria-label="页面"></nav>
+  <span id="snapshot" class="meta"></span>
+</header>
 <main id="main"></main>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script id="payload" type="application/json">__AGENT_DOCS_DATA_JSON__</script>
 <script>
 "use strict";
@@ -52,12 +100,16 @@ const {docs, stats} = data.documentation;
 const byId = new Map(docs.map(doc => [doc.id, doc]));
 const files = new Map(data.knowledge.files.map(file => [file.path, file]));
 const main = document.getElementById("main");
+const toastEl = document.getElementById("toast");
 const model = data.documentation.status_model || {statuses:["生效","待办","已完成","搁置","已废弃","已删除"],
   recent_statuses:["生效","待办","已完成"],
   kinds:[{id:"decision",label:"决策"},{id:"spec",label:"规范"},{id:"manual",label:"手册"},
     {id:"todo",label:"任务"},{id:"draft",label:"草稿"},{id:"archive",label:"归档"}]};
 const states = model.statuses;
 const kinds = Object.fromEntries(model.kinds.map(kind => [kind.id, kind.label]));
+const NAV = [["overview", "#/", "概览"], ["docs", "#/docs", "文档"], ["knowledge", "#/knowledge", "知识库"], ["ai", "#/ai", "诊断"]];
+const catalogState = {docs: {query: "", kind: "", status: "", sort: "updated"}, knowledge: {query: "", library: ""}};
+let activeObserver = null;
 document.getElementById("snapshot").textContent = "离线快照 " + data.snapshot;
 
 function el(tag, text, parent, cls) {
@@ -82,6 +134,39 @@ function docLink(parent, id, suffix = "") {
 }
 function kbHref(path, line) {
   return "#/kb/" + encodeURIComponent(path) + (line ? "/" + line : "");
+}
+function statusBadge(status) {
+  const node = el("span", status, null, "status");
+  node.dataset.status = status;
+  return node;
+}
+function toast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add("show");
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => toastEl.classList.remove("show"), 1600);
+}
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      toast("已复制");
+      return;
+    }
+  } catch (error) {}
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.append(area);
+  area.select();
+  try {
+    document.execCommand("copy");
+    toast("已复制");
+  } catch (error) {
+    toast("复制失败，请手动复制");
+  }
+  area.remove();
 }
 function resolveLink(target, source) {
   if (/^https?:\/\/[^\s]+$/i.test(target)) return target;
@@ -180,7 +265,7 @@ function relationships(parent, doc) {
     if (!edges.length) continue;
     count += edges.length;
     el("h3", label, box);
-    const list = el("ul", null, box);
+    const list = el("ul", null, box, "rel-list");
     for (const edge of edges) {
       const id = typeof edge === "string" ? edge : edge.id;
       const item = el("li", null, list);
@@ -196,34 +281,13 @@ function relationships(parent, doc) {
   }
   if (!count) el("p", "暂无已登记关系或可识别的正文提及。", box, "meta");
 }
-function documentPage(doc, jump) {
-  el("h1", doc.title, main);
-  el("p", [doc.id, kinds[doc.kind], doc.status, "更新 " + doc.updated].join(" · "), main, "meta");
-  const replaced = replacementLabel(doc);
-  if (replaced) el("p", replaced, main, "meta");
-  const grid = el("div", null, main, "split");
-  const sidebar = el("aside", null, grid);
-  const outline = card(sidebar, "章节");
-  doc.sections.forEach(section => link(outline, section.heading || section.kind,
-    "#/doc/" + doc.id + "/" + section.seq, "result"));
-  relationships(sidebar, doc);
-  const content = el("article", null, grid);
-  for (const section of doc.sections) {
-    const body = card(content, section.heading || section.kind);
-    body.id = "section-" + section.seq;
-    markdown(body, section.body, "agent/docs/export/" + doc.id + ".md");
-  }
-  if (doc.anchor || doc.verify) {
-    const evidence = card(content, "锚点与校验");
-    if (doc.anchor) el("pre", doc.anchor.split(/[;,]/).join("\n"), evidence);
-    if (doc.verify) el("pre", doc.verify, evidence);
-  }
-  if (doc.revs?.length) {
-    const history = el("details", null, card(content));
-    el("summary", "修订记录（" + doc.revs.length + "）", history);
-    doc.revs.slice().reverse().forEach(rev => el("p", rev.ts + " · " + rev.op + " · " + rev.rev, history));
-  }
-  if (jump) document.getElementById("section-" + jump)?.scrollIntoView();
+function replacementLabel(doc) {
+  const direct = doc.superseded_by || [];
+  const heads = doc.replacement_heads || [];
+  const parts = [];
+  if (direct.length) parts.push("直接后继 " + direct.join("、"));
+  if (heads.length) parts.push("当前链头 " + heads.join("、"));
+  return parts.length ? "已被替代：" + parts.join("；") : "";
 }
 function escapeRegExp(text) {
   return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -288,82 +352,398 @@ function knowledgeSectionHit(file, words) {
   });
   return best;
 }
-function replacementLabel(doc) {
-  const direct = doc.superseded_by || [];
-  const heads = doc.replacement_heads || [];
-  const parts = [];
-  if (direct.length) parts.push("直接后继 " + direct.join("、"));
-  if (heads.length) parts.push("当前链头 " + heads.join("、"));
-  return parts.length ? "已被替代：" + parts.join("；") : "";
-}
 function docRow(parent, doc, snippet, href, words) {
   const row = el("div", null, parent, "result");
-  if (byId.has(doc.id)) link(row, doc.id + " " + doc.title, href || "#/doc/" + doc.id);
-  else el("strong", doc.id + " " + doc.title, row);
-  el("small", [kinds[doc.kind], doc.status, doc.updated].filter(Boolean).join(" · "), row);
-  const replaced = replacementLabel(doc);
-  if (replaced) el("span", " " + replaced, row, "meta");
+  const line = el("div", null, row);
+  link(line, doc.id + " " + doc.title, href || "#/doc/" + doc.id);
+  line.append(" ");
+  line.append(statusBadge(doc.status));
+  el("small", [kinds[doc.kind] || doc.kind, "更新 " + doc.updated].join(" · "), row);
   if (snippet) highlightInto(el("p", null, row), snippet, words || []);
+  return row;
 }
-const catalogState = {docs: {query: "", filter: ""}, knowledge: {query: "", filter: ""}};
-function catalog(knowledge, initial) {
-  el("h1", knowledge ? "知识库" : "文档", main);
+function sortDocs(list, sort) {
+  const copy = list.slice();
+  if (sort === "id") copy.sort((a, b) => a.id.localeCompare(b.id));
+  else if (sort === "title") copy.sort((a, b) => a.title.localeCompare(b.title, "zh-CN") || a.id.localeCompare(b.id));
+  else copy.sort((a, b) => (b.updated || "").localeCompare(a.updated || "") || a.id.localeCompare(b.id));
+  return copy;
+}
+function decodePart(value) {
+  try { return decodeURIComponent(value); } catch (error) { return value; }
+}
+function parseRoute() {
+  const raw = location.hash.startsWith("#") ? location.hash.slice(1) : (location.hash || "/");
+  const [pathPart, queryPart = ""] = (raw || "/").split("?");
+  const segments = pathPart.split("/").filter(Boolean).map(decodePart);
+  return {segments, params: new URLSearchParams(queryPart)};
+}
+function buildNav() {
+  const nav = document.getElementById("nav");
+  nav.replaceChildren();
+  NAV.forEach(([page, href, label]) => {
+    const node = link(nav, label, href);
+    node.dataset.page = page;
+  });
+}
+function setNav(page) {
+  document.querySelectorAll("#nav a").forEach(node => {
+    if (node.dataset.page === page) node.setAttribute("aria-current", "page");
+    else node.removeAttribute("aria-current");
+  });
+}
+function observeSections(links) {
+  if (activeObserver) { activeObserver.disconnect(); activeObserver = null; }
+  if (!("IntersectionObserver" in window) || !links.size) return;
+  activeObserver = new IntersectionObserver(entries => {
+    const visible = entries.filter(entry => entry.isIntersecting)
+      .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+    if (!visible.length) return;
+    const current = visible[0].target.id.replace("section-", "");
+    links.forEach((node, key) => node.classList.toggle("active", key === current));
+  }, {rootMargin: "-80px 0px -65% 0px", threshold: [0, 1]});
+  document.querySelectorAll(".doc-section").forEach(section => activeObserver.observe(section));
+}
+function notFound() {
+  el("h1", "找不到页面", main);
+  el("p", "链接可能已过期，返回概览继续浏览。", main, "meta");
+  link(main, "返回概览", "#/");
+}
+function overview() {
+  el("h1", "项目工作台", main);
+  el("p", "先看待办与最近决策，再按需进入文档或知识库。", main, "meta");
+  const grid = el("div", null, main, "tiles");
+  const tasks = card(grid, "进行中的任务");
+  const pending = docs.filter(doc => doc.kind === "todo" && doc.status === "待办")
+    .sort((a, b) => (b.updated || "").localeCompare(a.updated || "") || a.id.localeCompare(b.id));
+  const held = docs.filter(doc => doc.kind === "todo" && doc.status === "搁置")
+    .sort((a, b) => (b.updated || "").localeCompare(a.updated || "") || a.id.localeCompare(b.id));
+  if (!pending.length && !held.length) el("p", "暂无待办或搁置任务。", tasks, "meta");
+  if (pending.length) {
+    el("h3", "待办 " + pending.length, tasks);
+    pending.slice(0, 6).forEach(doc => docRow(tasks, doc, "", "#/doc/" + doc.id));
+    if (pending.length > 6) link(tasks, "查看全部 " + pending.length + " 条待办 →", "#/docs?kind=todo&status=" + encodeURIComponent("待办"), "meta");
+  }
+  if (held.length) {
+    el("h3", "搁置 " + held.length, tasks);
+    held.slice(0, 3).forEach(doc => docRow(tasks, doc, "", "#/doc/" + doc.id));
+  }
+  const recent = card(grid, "最近决策与规范");
+  const keyDocs = sortDocs(docs.filter(doc => ["decision", "spec", "manual"].includes(doc.kind) && doc.status === "生效"), "updated").slice(0, 6);
+  if (!keyDocs.length) el("p", "暂无生效决策或规范。", recent, "meta");
+  keyDocs.forEach(doc => docRow(recent, doc, "", "#/doc/" + doc.id));
+  link(recent, "查看全部文档 →", "#/docs", "meta");
+
+  const summary = card(main, "文档状态");
+  const badges = el("div", null, summary, "badges");
+  states.forEach(status => link(badges, status + " " + (stats.by_status[status] || 0), "#/docs?status=" + encodeURIComponent(status), "badge"));
+  const active = stats.active != null ? stats.active : stats.total - stats.historical;
+  el("p", "总条目 " + stats.total + " · 非历史 " + active + " · 历史 " + stats.historical + "（已废弃/已删除）", summary, "meta");
+  const table = el("table", null, el("div", null, summary, "table-wrap"));
+  const head = el("tr", null, el("thead", null, table));
+  ["类型", ...states].forEach(value => el("th", value, head));
+  const body = el("tbody", null, table);
+  for (const kind of model.kinds) {
+    const values = stats.by_kind_status[kind.id];
+    if (!values) continue;
+    const row = el("tr", null, body);
+    const th = el("th", null, row);
+    link(th, kind.label || kinds[kind.id] || kind.id, "#/docs?kind=" + encodeURIComponent(kind.id));
+    states.forEach(status => {
+      const td = el("td", null, row, "num");
+      const count = values[status] || 0;
+      if (!count) td.append("·");
+      else link(td, String(count), "#/docs?kind=" + encodeURIComponent(kind.id) + "&status=" + encodeURIComponent(status));
+    });
+  }
+
+  const updates = card(main, "最近更新");
+  const recentDocs = sortDocs(docs.filter(doc => model.recent_statuses.includes(doc.status)), "updated").slice(0, 8);
+  if (!recentDocs.length) el("p", "暂无更新。", updates, "meta");
+  recentDocs.forEach(doc => docRow(updates, doc, "", "#/doc/" + doc.id));
+}
+
+function syncDocsUrl() {
+  const state = catalogState.docs;
+  const params = new URLSearchParams();
+  if (state.query) params.set("q", state.query);
+  if (state.kind) params.set("kind", state.kind);
+  if (state.status) params.set("status", state.status);
+  if (state.sort && state.sort !== "updated") params.set("sort", state.sort);
+  const suffix = params.toString();
+  try { history.replaceState(null, "", "#/docs" + (suffix ? "?" + suffix : "")); } catch (error) {}
+}
+function catalog(knowledge, params, library) {
   const store = catalogState[knowledge ? "knowledge" : "docs"];
+  if (knowledge) {
+    store.query = params ? (params.get("q") || "") : store.query;
+    store.library = library || "";
+  } else {
+    store.query = params ? (params.get("q") || "") : store.query;
+    store.kind = params ? (params.get("kind") || "") : store.kind;
+    store.status = params ? (params.get("status") || "") : store.status;
+    store.sort = params ? (params.get("sort") || "updated") : store.sort;
+  }
+  if (knowledge && library) link(main, "← 知识库", "#/knowledge", "meta");
+  el("h1", knowledge ? (library ? "知识库 · " + library : "知识库") : "文档", main);
   const toolbar = el("div", null, main, "toolbar");
   const search = el("input", null, toolbar);
   search.type = "search";
+  search.value = store.query || "";
   search.placeholder = knowledge ? "检索路径、章节和内容" : "检索编号、标题、章节和内容";
   search.setAttribute("aria-label", search.placeholder);
-  const filter = el("select", null, toolbar);
-  filter.setAttribute("aria-label", knowledge ? "按库筛选" : "按状态筛选");
-  const choices = knowledge ? [...new Set([...files.values()].map(file => file.library).filter(Boolean))] : states;
-  el("option", knowledge ? "全部库" : "全部状态", filter).value = "";
-  choices.forEach(value => { el("option", value, filter).value = value; });
-  if (initial && choices.includes(initial)) { store.filter = initial; store.query = ""; }
-  search.value = store.query || "";
-  filter.value = choices.includes(store.filter) ? store.filter : "";
+  let kindSelect = null, statusSelect = null, sortSelect = null;
+  if (!knowledge) {
+    kindSelect = el("select", null, toolbar);
+    kindSelect.setAttribute("aria-label", "按类型筛选");
+    el("option", "全部类型", kindSelect).value = "";
+    model.kinds.forEach(kind => { el("option", kind.label, kindSelect).value = kind.id; });
+    kindSelect.value = store.kind || "";
+    statusSelect = el("select", null, toolbar);
+    statusSelect.setAttribute("aria-label", "按状态筛选");
+    el("option", "全部状态", statusSelect).value = "";
+    states.forEach(value => { el("option", value, statusSelect).value = value; });
+    statusSelect.value = store.status || "";
+    sortSelect = el("select", null, toolbar);
+    sortSelect.setAttribute("aria-label", "排序方式");
+    [["updated", "最近更新"], ["id", "按编号"], ["title", "按标题"]].forEach(([value, label]) => {
+      el("option", label, sortSelect).value = value;
+    });
+    sortSelect.value = store.sort || "updated";
+  }
+  const clear = el("button", "清空", toolbar);
+  clear.type = "button";
+  const count = el("p", null, main, "meta");
   const box = card(main);
   function update() {
-    store.query = search.value;
-    store.filter = filter.value;
     box.replaceChildren();
     const words = search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const values = knowledge ? [...files.values()] : docs;
-    const hits = values.filter(item => {
-      if (filter.value && (knowledge ? item.library : item.status) !== filter.value) return false;
-      const text = knowledge ? item.path + "\n" + item.text :
-        [item.id, item.title, ...item.sections.map(sec => (sec.heading || sec.kind) + "\n" + sec.body)].join("\n");
-      return words.every(word => text.toLowerCase().includes(word));
-    });
-    el("p", hits.length + " 项 · 浏览筛选", box, "meta");
-    for (const item of hits) {
-      if (knowledge) {
-        const hit = knowledgeSectionHit(item, words);
-        const label = item.path.replace("agent/knowledge/", "") + (hit ? " · " + hit.section : "");
-        link(box, label, kbHref(item.path, hit ? hit.line : 0), "result");
+    if (knowledge) {
+      let values = [...files.values()];
+      if (library) values = values.filter(file => file.library === library);
+      const hits = values.filter(file => {
+        const text = (file.path + "\n" + file.text).toLowerCase();
+        return words.every(word => text.includes(word));
+      }).sort((a, b) => a.path.localeCompare(b.path));
+      count.textContent = hits.length + " 个文件" + (library ? " · " + library : "");
+      if (!hits.length) el("p", "没有匹配文件；试试清空关键词。", box, "empty");
+      for (const file of hits) {
+        const hit = knowledgeSectionHit(file, words);
+        const label = file.path.replace("agent/knowledge/", "") + (hit ? " · " + hit.section : "");
+        link(box, label, kbHref(file.path, hit ? hit.line : 0), "result");
         if (hit) highlightInto(el("p", null, box), hit.snippet, words);
-      } else {
-        const hit = docSectionHit(item, words);
-        const target = hit.section ? "#/doc/" + item.id + "/" + hit.section.seq : "#/doc/" + item.id;
-        docRow(box, item, hit.snippet, target, words);
       }
+      return;
+    }
+    let values = docs.filter(doc => (!store.kind || doc.kind === store.kind) && (!store.status || doc.status === store.status));
+    if (words.length) {
+      values = values.filter(doc => {
+        const text = [doc.id, doc.title, ...(doc.sections || []).map(sec => (sec.heading || sec.kind) + "\n" + sec.body)].join("\n").toLowerCase();
+        return words.every(word => text.includes(word));
+      });
+    }
+    values = sortDocs(values, store.sort);
+    count.textContent = values.length + " 篇文档" + (store.kind ? " · " + (kinds[store.kind] || store.kind) : "") + (store.status ? " · " + store.status : "");
+    if (!values.length) el("p", "没有匹配文档；试试清空筛选或搜索编号/关键词。", box, "empty");
+    for (const doc of values) {
+      const hit = docSectionHit(doc, words);
+      const target = hit.section ? "#/doc/" + doc.id + "/" + hit.section.seq : "#/doc/" + doc.id;
+      docRow(box, doc, hit.snippet, target, words);
+    }
+  }
+  search.addEventListener("input", () => {
+    store.query = search.value;
+    update();
+    if (!knowledge) syncDocsUrl();
+  });
+  if (kindSelect) kindSelect.addEventListener("change", () => {
+    store.kind = kindSelect.value;
+    update();
+    syncDocsUrl();
+  });
+  if (statusSelect) statusSelect.addEventListener("change", () => {
+    store.status = statusSelect.value;
+    update();
+    syncDocsUrl();
+  });
+  if (sortSelect) sortSelect.addEventListener("change", () => {
+    store.sort = sortSelect.value;
+    update();
+    syncDocsUrl();
+  });
+  clear.addEventListener("click", () => {
+    search.value = "";
+    store.query = "";
+    if (!knowledge) {
+      store.kind = "";
+      store.status = "";
+      store.sort = "updated";
+      if (kindSelect) kindSelect.value = "";
+      if (statusSelect) statusSelect.value = "";
+      if (sortSelect) sortSelect.value = "updated";
+    }
+    update();
+    if (!knowledge) syncDocsUrl();
+  });
+  update();
+}
+function documentPage(doc, jump) {
+  const header = el("div", null, main, "doc-header");
+  link(header, "← 文档列表", "#/docs", "meta");
+  const titleRow = el("div", null, header, "title-row");
+  el("h1", doc.title, titleRow);
+  const badges = el("div", null, header, "badges");
+  const kind = el("span", kinds[doc.kind] || doc.kind, badges, "badge");
+  kind.title = "文档类型";
+  badges.append(statusBadge(doc.status));
+  el("span", "更新 " + doc.updated, badges, "meta");
+  if (doc.created) el("span", "创建 " + doc.created, badges, "meta");
+  const replaced = replacementLabel(doc);
+  if (replaced) el("p", replaced, header, "meta");
+  const actions = el("div", null, header, "doc-actions");
+  const copyId = el("button", "复制编号", actions);
+  copyId.type = "button";
+  copyId.addEventListener("click", () => copyText(doc.id));
+  const copyLink = el("button", "复制链接", actions);
+  copyLink.type = "button";
+  copyLink.addEventListener("click", () => copyText(location.href));
+  const ordered = docs.slice().sort((a, b) => a.id.localeCompare(b.id));
+  const index = ordered.findIndex(item => item.id === doc.id);
+  const prev = index > 0 ? ordered[index - 1] : null;
+  const next = index >= 0 && index < ordered.length - 1 ? ordered[index + 1] : null;
+  if (prev) link(actions, "← " + prev.id, "#/doc/" + prev.id);
+  if (next) link(actions, next.id + " →", "#/doc/" + next.id);
+
+  const grid = el("div", null, main, "split");
+  const sidebar = el("aside", null, grid, "sidebar");
+  const outline = card(sidebar, "章节");
+  const outlineLinks = new Map();
+  const outlineNav = el("nav", null, outline, "outline");
+  outlineNav.setAttribute("aria-label", "章节导航");
+  doc.sections.forEach(section => {
+    const node = link(outlineNav, section.heading || section.kind, "#/doc/" + doc.id + "/" + section.seq);
+    node.addEventListener("click", event => {
+      event.preventDefault();
+      const target = document.getElementById("section-" + section.seq);
+      if (target) target.scrollIntoView({behavior: "smooth", block: "start"});
+      outlineLinks.forEach((item, key) => item.classList.toggle("active", key === String(section.seq)));
+      try { history.replaceState(null, "", "#/doc/" + doc.id + "/" + section.seq); } catch (error) {}
+    });
+    outlineLinks.set(String(section.seq), node);
+  });
+  if (!doc.sections.length) el("p", "无章节。", outline, "meta");
+  const metaBox = card(sidebar, "元信息");
+  const dl = el("dl", null, metaBox, "kv");
+  const addKV = (label, value) => { el("dt", label, dl); el("dd", value, dl); };
+  addKV("类型", kinds[doc.kind] || doc.kind);
+  addKV("状态", doc.status);
+  addKV("创建", doc.created || "—");
+  addKV("更新", doc.updated || "—");
+  if (doc.supersedes) addKV("替代", doc.supersedes);
+  if (doc.anchor || doc.verify) {
+    const details = el("details", null, metaBox);
+    el("summary", "锚点与校验", details);
+    if (doc.anchor) el("pre", doc.anchor.split(/[;,]/).join("\n"), details);
+    if (doc.verify) el("pre", doc.verify, details);
+  }
+  if (doc.revs?.length) {
+    const history = el("details", null, metaBox);
+    el("summary", "修订记录（" + doc.revs.length + "）", history);
+    doc.revs.slice().reverse().forEach(rev => el("p", rev.ts + " · " + rev.op + " · " + rev.rev, history));
+  }
+  relationships(sidebar, doc);
+
+  const content = el("div", null, grid);
+  const article = el("article", null, content, "card article");
+  if (!doc.sections.length) el("p", "本文档暂无章节正文。", article, "empty");
+  doc.sections.forEach(section => {
+    const block = el("section", null, article, "doc-section");
+    block.id = "section-" + section.seq;
+    el("h2", section.heading || section.kind, block);
+    markdown(block, section.body, "agent/docs/export/" + doc.id + ".md");
+  });
+  const pager = el("div", null, content, "pager");
+  if (prev) link(pager, "← " + prev.id + " " + prev.title, "#/doc/" + prev.id);
+  else el("span", "");
+  if (next) link(pager, next.id + " " + next.title + " →", "#/doc/" + next.id);
+  else el("span", "");
+  observeSections(outlineLinks);
+  if (jump) requestAnimationFrame(() => document.getElementById("section-" + jump)?.scrollIntoView());
+}
+function knowledgeOverview() {
+  el("h1", "知识库", main);
+  el("p", "先按库看使用说明与索引，再按需检索文件。", main, "meta");
+  const all = [...files.values()];
+  if (!all.length) {
+    el("p", "知识库为空。", main, "empty");
+    return;
+  }
+  const toolbar = el("div", null, main, "toolbar");
+  const search = el("input", null, toolbar);
+  search.type = "search";
+  search.placeholder = "检索知识库路径、章节和内容";
+  search.setAttribute("aria-label", search.placeholder);
+  const cards = el("div", null, main, "tiles");
+  const results = el("div", null, main);
+  const byLibrary = new Map();
+  all.forEach(file => {
+    const lib = file.library || "（根目录）";
+    if (!byLibrary.has(lib)) byLibrary.set(lib, []);
+    byLibrary.get(lib).push(file);
+  });
+  const entryRank = path => path.endsWith("00-使用说明.md") ? 0 : path.endsWith("00-索引.md") ? 1 : 2;
+  for (const [library, list] of byLibrary) {
+    const box = card(cards, library);
+    el("p", list.length + " 个文件", box, "meta");
+    const sorted = list.slice().sort((a, b) => entryRank(a.path) - entryRank(b.path) || a.path.localeCompare(b.path));
+    sorted.slice(0, 2).forEach(file => link(box, file.path.replace("agent/knowledge/", ""), kbHref(file.path), "result"));
+    if (sorted.length > 2) {
+      const details = el("details", null, box);
+      el("summary", "其余 " + (sorted.length - 2) + " 个文件", details);
+      sorted.slice(2).forEach(file => link(details, file.path.replace("agent/knowledge/", ""), kbHref(file.path), "result"));
+    }
+    if (library !== "（根目录）") link(box, "进入 " + library + " →", "#/knowledge/" + encodeURIComponent(library), "meta");
+  }
+  function update() {
+    const query = search.value.trim();
+    results.replaceChildren();
+    cards.hidden = Boolean(query);
+    if (!query) return;
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = all.filter(file => words.every(word => (file.path + "\n" + file.text).toLowerCase().includes(word)))
+      .sort((a, b) => a.path.localeCompare(b.path));
+    el("p", hits.length + " 个文件", results, "meta");
+    if (!hits.length) el("p", "没有匹配文件；试试清空关键词。", results, "empty");
+    for (const file of hits) {
+      const hit = knowledgeSectionHit(file, words);
+      const label = file.path.replace("agent/knowledge/", "") + (hit ? " · " + hit.section : "");
+      link(results, label, kbHref(file.path, hit ? hit.line : 0), "result");
+      if (hit) highlightInto(el("p", null, results), hit.snippet, words);
     }
   }
   search.addEventListener("input", update);
-  filter.addEventListener("change", update);
-  update();
+  if (data.knowledge.triggers_text) {
+    const details = el("details", null, main);
+    el("summary", "触发配置（triggers.json）", details);
+    el("pre", data.knowledge.triggers_text, details);
+  }
 }
 function knowledgePage(file, jump) {
+  link(main, "← 知识库", file.library ? "#/knowledge/" + encodeURIComponent(file.library) : "#/knowledge", "meta");
   el("h1", file.headings[0]?.heading || file.path.split("/").pop(), main);
   el("p", file.path, main, "meta");
   const grid = el("div", null, main, "split");
-  const outline = card(grid, "章节");
-  file.headings.forEach(heading => link(outline, heading.heading, kbHref(file.path, heading.line), "result"));
-  markdown(card(grid), file.text, file.path);
-  if (jump) {
-    const heading = file.headings.filter(item => item.line <= Number(jump)).pop();
-    (document.getElementById("line-" + jump) || document.getElementById("line-" + heading?.line))?.scrollIntoView();
-  }
+  const sidebar = el("aside", null, grid, "sidebar");
+  const outline = card(sidebar, "章节");
+  const outlineNav = el("nav", null, outline, "outline");
+  file.headings.forEach(heading => link(outlineNav, heading.heading, kbHref(file.path, heading.line)));
+  const content = el("div", null, grid);
+  const article = el("article", null, content, "card article");
+  markdown(article, file.text, file.path);
+  if (jump) requestAnimationFrame(() => {
+    const target = document.getElementById("line-" + jump);
+    if (target) target.scrollIntoView();
+  });
 }
 function replay(parent, result) {
   if (Array.isArray(result)) for (const hit of result) {
@@ -378,31 +758,11 @@ function replay(parent, result) {
   }
   el("pre", JSON.stringify(result, null, 2), parent);
 }
-function aiPage() {
-  el("h1", "AI 检索预览", main);
+function diagnosticsPage() {
+  el("h1", "诊断与核对", main);
   el("p", "回放真实 CLI 查询结果，并核对会话摘要和原文证据。", main, "meta");
   const grid = el("div", null, main, "tiles");
-  const cases = card(grid, "导出时的查询");
-  if (!data.examples.length) el("p", "此快照暂无带正文提及的示例。", cases, "meta");
-  for (const example of data.examples) {
-    const detail = el("details", null, cases);
-    el("summary", example.command, detail);
-    replay(detail, example.result);
-  }
-  const imported = card(grid, "查看当前查询输出");
-  el("p", "打开 search --json、graph 或 brief --json 的 JSON 文件。原文链接指向当前离线快照。", imported, "meta");
-  const input = el("input", null, imported);
-  input.type = "file";
-  input.accept = ".json,application/json";
-  input.setAttribute("aria-label", "打开查询输出 JSON");
-  const output = el("div", null, imported);
-  input.addEventListener("change", async () => {
-    output.replaceChildren();
-    if (!input.files.length) return;
-    try { replay(output, JSON.parse((await input.files[0].text()).replace(/^\ufeff/, ""))); }
-    catch (error) { el("p", "无法读取 JSON：" + error.message, output); }
-  });
-  const context = card(main, "会话上下文回放");
+  const context = card(grid, "会话上下文回放");
   if (!data.context.available) el("p", "当前安装缺少提示渲染器。", context);
   else {
     el("h3", "首轮文档摘要", context);
@@ -415,56 +775,60 @@ function aiPage() {
     el("pre", JSON.stringify(data.context.triggers, null, 2), detail);
     if (data.knowledge.triggers_text) el("pre", data.knowledge.triggers_text, detail);
   }
-}
-function overview() {
-  el("h1", "项目证据预览", main);
-  const grid = el("div", null, main, "tiles");
-  const summary = card(grid, "文档状态");
-  const badges = el("div", null, summary, "badges");
-  for (const status of states) link(badges, status + " " + (stats.by_status[status] || 0), "#/docs/" + encodeURIComponent(status), "badge");
-  const active = stats.active != null ? stats.active : stats.total - stats.historical;
-  el("p", "总条目 " + stats.total + " · 非历史 " + active + " · 历史 " + stats.historical
-    + "（已废弃/已删除）", summary, "meta");
-  const table = el("table", null, el("div", null, summary, "table-wrap"));
-  const head = el("tr", null, el("thead", null, table));
-  ["类型", ...states].forEach(value => el("th", value, head));
-  const body = el("tbody", null, table);
-  for (const kind of model.kinds) {
-    const values = stats.by_kind_status[kind.id];
-    if (!values) continue;
-    const row = el("tr", null, body);
-    el("th", kind.label || kinds[kind.id] || kind.id, row);
-    states.forEach(status => el("td", values[status] || "·", row));
-  }
-  const recent = card(grid, "最近更新");
-  docs.filter(doc => model.recent_statuses.includes(doc.status))
-    .sort((a,b) => b.updated.localeCompare(a.updated) || b.seq - a.seq)
-    .slice(0, 8).forEach(doc => docRow(recent, doc));
-  const entries = card(grid, "核对入口");
-  link(entries, "预览 AI 查询和会话摘要", "#/ai", "result");
-  link(entries, "浏览知识库 · " + files.size + " 个文件", "#/knowledge", "result");
+  const examples = card(grid, "AI 检索回放");
+  data.examples.forEach(example => {
+    el("h3", example.command, examples);
+    replay(examples, example.result);
+  });
+  if (!data.examples.length) el("p", "没有可回放的示例。", examples, "meta");
 }
 function route() {
-  const [page, key, jump] = location.hash.slice(2).split("/");
-  const decoded = (() => { try { return decodeURIComponent(key || ""); } catch { return ""; } })();
-  document.querySelectorAll("nav a").forEach(a => {
-    const active = {doc:"docs", kb:"knowledge"}[page] || page || "overview";
-    if (a.hash === "#/" + active) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  });
+  if (activeObserver) { activeObserver.disconnect(); activeObserver = null; }
+  const {segments, params} = parseRoute();
+  const page = ["docs", "doc"].includes(segments[0]) ? "docs"
+    : ["knowledge", "kb"].includes(segments[0]) ? "knowledge"
+    : segments[0] === "ai" || segments[0] === "diagnostics" ? "ai" : "overview";
+  setNav(page);
   main.replaceChildren();
-  if (!jump) window.scrollTo(0, 0);
-  if (page === "doc" && byId.has(key)) documentPage(byId.get(key), jump);
-  else if (page === "kb" && files.has(decoded)) knowledgePage(files.get(decoded), jump);
-  else if (page === "knowledge") catalog(true, decoded);
-  else if (page === "docs") catalog(false, decoded);
-  else if (page === "ai") aiPage();
-  else if (page === "doc" || page === "kb") el("h1", "快照中找不到此条目", main);
-  else overview();
+  const globalInput = document.getElementById("global-q");
+  if (segments[0] === "docs") globalInput.value = params.get("q") || "";
+  if (!segments.length) { overview(); return; }
+  if (segments[0] === "docs") { catalog(false, params); return; }
+  if (segments[0] === "doc" && byId.has(segments[1])) {
+    documentPage(byId.get(segments[1]), segments[2]);
+    if (!segments[2]) window.scrollTo(0, 0);
+    return;
+  }
+  if (segments[0] === "knowledge") {
+    if (segments[1]) catalog(true, params, segments[1]);
+    else knowledgeOverview();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (segments[0] === "kb" && files.has(segments[1])) {
+    knowledgePage(files.get(segments[1]), segments[2]);
+    return;
+  }
+  if (segments[0] === "ai" || segments[0] === "diagnostics") { diagnosticsPage(); return; }
+  notFound();
 }
-for (const [id, label] of [["overview","概览"],["docs","文档"],["knowledge","知识库"],["ai","AI 检索预览"]]) {
-  link(document.getElementById("nav"), label, "#/" + id);
-}
+buildNav();
+document.getElementById("global-search").addEventListener("submit", event => {
+  event.preventDefault();
+  const query = document.getElementById("global-q").value.trim();
+  const target = "#/docs" + (query ? "?q=" + encodeURIComponent(query) : "");
+  if (location.hash === target) route();
+  else location.hash = target;
+});
+document.addEventListener("keydown", event => {
+  const tag = (document.activeElement?.tagName || "").toLowerCase();
+  if (event.key === "/" && !["input", "textarea", "select"].includes(tag)) {
+    event.preventDefault();
+    const input = document.getElementById("global-q");
+    input.focus();
+    input.select();
+  }
+});
 window.addEventListener("hashchange", route);
 route();
 </script>
