@@ -322,7 +322,7 @@ def _mode_spec(args: list, env: dict) -> dict:
     sub = first_positional(args, value_flags=("--msg", "--session"))
     if not sub:
         return {"cap": "exec"}
-    if sub in ("get", "classify"):
+    if sub in ("get", "classify", "explain"):
         return {"cap": "read", "subcmd": sub}
     if sub in ("set", "reset"):
         return {"cap": "state", "subcmd": sub}

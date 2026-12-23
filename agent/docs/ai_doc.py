@@ -355,7 +355,7 @@ def read_pending(root=None):
     if not path.is_file():
         return [], ""
     try:
-        raw = path.read_text(encoding="utf-8")
+        raw = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         return [], "挂起账本读取失败：%s" % exc
     items, order = {}, []
@@ -1752,7 +1752,7 @@ def cmd_check(args) -> int:
                 label = "索引" if name == EXPORT_INDEX else "镜像"
                 if not path.is_file():
                     fail("R13", name, "export %s缺失：运行 ai_doc.py export" % label)
-                elif path.read_text(encoding="utf-8") != expected:
+                elif path.read_text(encoding="utf-8", errors="replace") != expected:
                     fail("R13", name, "export %s与 DB 不一致：运行 ai_doc.py export" % label)
         except (OSError, ValueError) as exc:
             fail("R13", "export", "无法核对阅读层：%s" % exc)
@@ -1764,7 +1764,7 @@ def cmd_check(args) -> int:
         try:
             for name, expected in preview_files(conn):
                 path = preview_dir / name
-                if not path.is_file() or path.read_text(encoding="utf-8") != expected:
+                if not path.is_file() or path.read_text(encoding="utf-8", errors="replace") != expected:
                     fail("R13", "agent/view/" + name, "预览缺失或已过期：运行 export --view --out agent/view")
         except (OSError, ValueError, ImportError) as exc:
             fail("R13", "agent/view", "无法核对预览：%s" % exc)

@@ -2,6 +2,7 @@ agent/state/
 agent/docs/docs.db
 agent/docs/docs.db-*
 agent/docs/backup/
+agent/view/
 AGENTS.md.bak-*
 evaluation/pilot/workspaces/
 evaluation/pilot/runs/

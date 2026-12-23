@@ -18,7 +18,7 @@
 |---|---|---|
 | `_common.py` | 事件解析（`script` 仅 shell 类工具读取）、受保护路径判定、状态读写、审计（脱敏 + `cmd_len` + `rules` 规则层指纹） | 被其他脚本 import |
 | `shell_lex.py` | 引号/转义感知的词法层：分段、`Word` 模板与动态标记（活跃变量/命令替换/通配）、重定向目标；引号内字面量、bare 通配与活跃语法单一真源 | 被 cmd_policy/script_effects/fs_guard import |
-| `mode.py` | 末词判定、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；触发摘要委托 `trigger_digest.py`；`hint` 为可注入短约束，`note` 仅人读不注入；上下文含改动判定协议（触发条件/结构判定四格/边界矩阵）、问答确认≠授权、挂起摘要、固定外搜提醒（约 80 字）、验证分级提醒（D/T0–T3、按档通过即停、失败归类）与交付可见性提醒（声称界面/编辑器可见须核对入口可达与目标可见） | 用户消息到达时 |
+| `mode.py` | 末词判定（词内撇号不计引号配对；多行消息末行含 CJK 即收窄英文检查）、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；`classify`/`explain` 只读诊断，plan 被拒原因附在注入上下文；触发摘要委托 `trigger_digest.py`；`hint` 为可注入短约束，`note` 仅人读不注入；上下文按消息分层：plan 基础含问答确认≠授权、挂起登记/摘要与验证档，改动类消息加结构判定契约（触发条件/根因/边界矩阵），检索类消息加外搜提醒，build 恒全量；交付可见性提醒（声称界面/编辑器可见须核对入口可达与目标可见） | 用户消息到达时 |
 | `trigger_digest.py` | 触发摘要单一预算渲染器（mode/doctor/check_knowledge 共用）：固定骨架（全部库 id + 精简尾注）后按优先级分配预算，hint 均衡水位分配（完整/截断 `…`/极少预算时显式省略并记录），再填 scope/actions/entry；返回 `text` 与 hint 覆盖元数据 | 被 mode/doctor/check_knowledge import |
 | `pending.py` | 会话挂起账本（状态目录 `pending.jsonl`）：遗留项/延后取舍/占位/限制/上游框架缺陷/被阻塞验证；plan 可用 `add`/`list`，`resolve`/`drop` 仅 build；摘要预算内优先全文，放不下改全部 `P-xxx[kind]` 短标签不丢编号 | 发现遗留/阻塞项或收尾时 |
 | `cmd_policy.py` | 命令分析：委托 `shell_lex` 分段/分词/重定向，动词 → 能力（read/write/delete/state/exec/eval/unknown）与写/删目标 | 被 gate / fs_guard import |
@@ -27,13 +27,13 @@
 | `net_guard.py` | 下载与依赖拉取红线 | 被 gate 调用 |
 | `script_effects.py` | 治理脚本效果单一真源（子命令/写面/选项解析/脚本身份） | 被 cmd_policy 调用 |
 | `proc_guard.py` | 长时进程登记与残留检查（running/exited/stale 状态机） | 被 gate 调用 / 收尾时手动 |
-| `selftest.py` | 104 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
-| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、审计 `--stats`/`--denies`/`--since`/`--rules`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
+| `selftest.py` | 107 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
+| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
 | `sqlite_ro.py` | 受控只读 sqlite 查询（URI `mode=ro` + `query_only` + authorizer 仅允许读；单条 SQL、拒绝点命令与写函数、行数上限）；plan/build 只读放行 | 需要只读取数时（替代直接 `sqlite3`） |
 
 ## 消息、补丁和并发
 
-粘贴英文日志后，另起一行写明中文执行要求，例如“请修复这个问题。do”。仅此类独立行缩小英文助动词的匹配范围，未闭合引号和代码围栏仍检查全文。否定和疑问保留只读。新会话槽只保留消息摘要哈希，不保存原话尾部。doctor 分列消息槽和工具审计，并按当前数据估算固定、常规和首轮注入字符数。
+粘贴英文日志后，另起一行写明中文执行要求，例如“请修复这个问题。do”。多行消息的末行含 CJK 即视为独立执行行（不依赖动词白名单，与单行判定一致），只在该行检查英文否定与助动词；词内撇号（如 `can't`）不计入引号配对，未闭合引号、中文引号和代码围栏仍检查全文。否定和疑问保留只读。判 plan 有原因码：`mode.py explain "<消息>"` 直接查看，宿主消息被拒时原因也会附在注入上下文。新会话槽只保留消息摘要哈希，不保存原话尾部。doctor 分列消息槽和工具审计，并按当前数据估算固定、常规和首轮注入字符数。
 
 完整的 apply_patch 补丁即使用 command 字段传递，也只分析声明的增改删和移动目标。缺少目标或混入独立命令时拒绝。Shell 中的命令照常检查。Windows 读取中文文件可用 Get-Content -Encoding UTF8。已登记的 Python 入口支持 -X utf8，其他解释器参数仍按原策略处理。
 
@@ -68,7 +68,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
 治理脚本按“子命令 + 参数实例”声明效果（选项重复取最后值、`allow_abbrev=False`）：
 - `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md` 声明 `agent/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `agent/docs/export`、`agent/view`；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
-- `mode.py`：仅 `get`/`classify`/`--help` 放行，`set/reset` 为 `state`；
+- `mode.py`：仅 `get`/`classify`/`explain`/`--help` 放行，`set/reset` 为 `state`；
 - `pending.py`：`add`/`list` 为 `read`（仅追加独立挂起账本，plan 可用）；`resolve`/`drop` 为 `write` 且声明目标为空（仅 build 放行）；其他子命令 `exec`；`-h/--help` 放行；
 - `proc_guard.py`：仅 `check --read-only`（可带 `--ignore-stale`）放行，`check`/`record`/`clear` 为 `state`；
 - `doctor.py`、`sqlite_ro.py`、`selftest.py`、`agent/docs/selftest_docs.py`、`scripts/verify.py`、`scripts/check_knowledge.py`：诊断/受控只读脚本，`read` 且无写盘副作用；`-h/--help` 放行；直接 `sqlite3` 不在只读表（CLI 点命令、`-cmd`、`writefile()`、多语句无法静态约束），plan 下拒绝并提示改用 `sqlite_ro.py`；
@@ -85,7 +85,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 网络红线对仅指向本机回环（`127.0.0.1`、`localhost`、`::1`）的 HTTP 客户端命令放行（仅非 plan 且非依赖安装）；含 `@` 的伪装与外网目标照常拒绝。
 删除红线按分段解析：一次可点名多个具体文件；禁止目录、通配符、递归、受保护路径；重定向（如 `2>/dev/null`）与后续 `; ls dir` 不再影响删除目标判定。
 
-**plan 是单向门**：`mode.py` 本身在受保护路径里，agent 在 plan 与 build 下都无法改动治理文件。出口只有两个——用户下一条以 `do`（或 `/do`）结尾的消息（`UserPromptSubmit` 重设），或人工在终端执行 `mode.py set`（会写成通配会话 `*`）。
+**plan 是单向门**：`mode.py` 本身在受保护路径里，agent 在 plan 与 build 下都无法改动治理文件。出口只有两个——用户下一条以 `do`（或 `/do`）结尾的消息（`UserPromptSubmit` 重设），或人工在终端执行 `mode.py set`（会写成通配会话 `*`）。该只读约束同样适用于源仓库自举与升级：改 `agent/hook` 由人工终端应用补丁（`tools/apply_hook_patch.py`）或人工编辑；`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 下只做 `--only docs` 与文档数据。
 
 ## 事件约定
 
@@ -186,7 +186,7 @@ payload / data / event_data             -> 包裹层，会自动展开
 
 ## 排障
 
-- 被拒但不知道原因：加 `--explain` 运行，或在 `audit.jsonl` 里搜 `"decision":"deny"`。
+- 被拒但不知道原因：gate 加 `--explain` 运行、`mode.py explain "<消息>"` 看判 plan 的原因码，或在 `audit.jsonl` 里搜 `"decision":"deny"`。
 - 怀疑根本没接上：`python agent/hook/doctor.py`。
 - 看放行/拒绝统计：`python agent/hook/doctor.py --stats`。
 - 判定过严：先跑 `selftest.py`，确认是用例没覆盖还是规则写错。
@@ -200,4 +200,4 @@ python agent/hook/selftest.py
 
 Windows 上若 `python` 是应用商店占位符，用 `py -3 agent\hook\selftest.py`。
 
-104 组全过才允许装进宿主。用例名称和验收条件见 `selftest.py`，包括并发取号、损坏账本、补丁目标、中文执行行、进程探测失败、消息证据和提示预算。
+107 组全过才允许装进宿主。用例名称和验收条件见 `selftest.py`，包括并发取号、损坏账本、补丁目标、中文执行行、进程探测失败、消息证据和提示预算。

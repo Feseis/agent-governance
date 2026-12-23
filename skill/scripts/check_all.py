@@ -13,7 +13,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _paths  # noqa: E402
 
 
 def run_check(label, args, timeout=180):
@@ -34,7 +36,10 @@ def main() -> int:
     p = argparse.ArgumentParser(description="run all available agent-kit checks in a repo",
                                 allow_abbrev=False)
     p.add_argument("--target", default=".", help="目标仓库根目录（默认当前目录）")
+    p.add_argument("--skill-dir", default="",
+                   help="技能包根目录（默认取 AGENT_KIT_SKILL_DIR 或本脚本所在包）")
     args = p.parse_args()
+    HERE = _paths.scripts_dir(_paths.skill_root(getattr(args, "skill_dir", "")))
 
     target = Path(args.target).expanduser().resolve()
     if not target.is_dir():

@@ -23,10 +23,24 @@ import trigger_digest as TD
 
 
 AGENTS_MAX_CHARS = 8000
+HOST_COVERAGE_NOTES = (
+    (".trae/hooks.json",
+     "Trae：DeleteFile 不触发 PreToolUse（删除红线与 plan 写保护需宿主权限审批兜底）；"
+     "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针"),
+    (".codex/hooks.json",
+     "Codex：apply_patch 覆盖依赖宿主版本；未覆盖时靠审批/沙箱；"
+     "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针"),
+)
 
 
 def _line(label: str, value: str) -> None:
     print("%-12s %s" % (label, value))
+
+
+def host_coverage(root) -> list:
+    """按宿主配置文件存在性给出静态覆盖提醒；只读，不探测宿主进程。"""
+    root = Path(root)
+    return [text for rel, text in HOST_COVERAGE_NOTES if (root / rel).is_file()]
 
 
 def prompt_evidence(slots, now, window):
@@ -222,6 +236,11 @@ def main() -> int:
                                 ("mode_ttl_min", "allow_network", "protected_paths",
                                  "proc_nopid_stale_hours", "proc_retention_days")},
                                ensure_ascii=False))
+    coverage = host_coverage(root)
+    if coverage:
+        _line("宿主覆盖", coverage[0])
+        for note in coverage[1:]:
+            _line("", note)
 
     manual = C.load_mode(C.MANUAL_SESSION)
     slots = C.list_modes()

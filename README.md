@@ -78,7 +78,7 @@ __pycache__/
 | 检查 | 命令 | 期望 |
 |---|---|---|
 | 全量校验 | `py -3 tools/ci.py` | 退出码 0，自检/打包哈希/临时安装全过 |
-| hook 逻辑 | `python agent/hook/selftest.py` | 104/104 通过 |
+| hook 逻辑 | `python agent/hook/selftest.py` | 107/107 通过 |
 | hook 接线 | `python agent/hook/doctor.py` | 判定通过，审计有记录 |
 | 闸门生效 | 发一条不以 do 结尾的消息，要求改文件 | 被拒或只出方案，无文件变化 |
 | 闸门放行 | 同一条消息末尾加 do | 正常写入 |

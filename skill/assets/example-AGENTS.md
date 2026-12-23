@@ -20,7 +20,7 @@
 | 规则层自测 | `python agent/hook/selftest.py` | 改规则层后必跑 |
 | 接线/审计 | `python agent/hook/doctor.py` | 确认 hook 被宿主调用；`--stats`/`--denies` 审计 |
 | 文档回归/校验 | `python agent/docs/selftest_docs.py`；`ai_doc.py check` | 改文档工具或资产后必跑；`--verify` 人工终端/CI |
-| 知识库校验 | `py -3 "../agent-kit-skill/scripts/check_knowledge.py" --target .` | 改知识库条目/索引后必跑（安装包用相对路径替换，勿写本机绝对路径） |
+| 知识库校验 | `py -3 "../agent-kit-skill/scripts/check_knowledge.py" --target . --strict` | 改知识库条目/索引后必跑（安装包用相对路径替换，勿写本机绝对路径；告警未豁免会失败） |
 | 统一校验 | `py -3 "../agent-kit-skill/scripts/check_all.py" --target .` | 自动跑存在的编译/自测/文档/知识库/verify，缺项显式跳过 |
 
 ## 模块
@@ -74,6 +74,7 @@ def handle_callback(req):
 - ✅ 可做：改 `app/` 业务代码与 `tests/` 测试。
 - ⚠️ 先问：改 `pyproject.toml`/依赖、改数据库表结构或迁移、改对外回调协议、改 `agent/docs` 结构、批量重构；删除、发布等不可逆动作先确认再执行。
 - 🚫 不做：手改生成物或构建目录 `dist/`；提交密钥与本地数据库。
+- 受保护路径（`agent/hook`、`agent/state`）与上游组件升级一律走人工终端：安装/升级用产物包 `scripts/install.py`（`--only hook|knowledge` 或全量），agent 不直接改；源仓库自举同理（改 `agent/hook` 由人工终端应用补丁或人工编辑）。
 
 ## 提交
 
@@ -82,7 +83,7 @@ def handle_callback(req):
 
 ## 文档
 
-- 真源为 `agent/docs`，用 `ai_doc.py` 读写（`search`/`get`/`new`/`edit`/`set`，禁手写编号；新会话先 `--read-only brief`；plan 用 `--read-only`）；提交前 `dump` + `export`；`docs.db` 不入库，删库后 `load --in agent/docs/docs.dump.sql` 重建。
+- 真源为 `agent/docs`，用 `ai_doc.py` 读写（`search`/`get`/`new`/`edit`/`set`，禁手写编号；新会话先 `--read-only brief`；plan 用 `--read-only`）；提交前 `dump` + `export`；`docs.db` 与本地预览 `agent/view/` 不入库（预览可 `export --view --out agent/view` 重建），删库后 `load --in agent/docs/docs.dump.sql` 重建。
 - 查文档用 `ai_doc.py --read-only search`；查知识库加 `--scope knowledge`。
 
 ## 知识库

@@ -2492,9 +2492,10 @@ def _():
 def _():
     log = "which file can I move to here?\n" * 300
     for marker in (" do", " /do"):
-        eq(mode.classify(log + "请修复这个问题。" + marker), "build")
+        for ok_msg in ("请修复这个问题。", "只看日志。", "请修复 page.py 的 bug。"):
+            eq(mode.classify(log + ok_msg + marker), "build", ok_msg)
         for msg in ("不要", "What should I", log + "修复这个问题吗", log + "请不要修改",
-                    log + "只看日志", '“' + log + "执行", "'''" + log + "继续",
+                    '“' + log + "执行", "'''" + log + "继续",
                     chr(96) * 3 + "\n" + log + "修复"):
             eq(mode.classify(msg + marker), "plan", msg[-22:])
 
@@ -2526,6 +2527,109 @@ def _():
     with patch.object(proc_guard, "_alive", return_value=False):
         eq(proc_guard.pending()[0]["status"], "exited")
         eq(proc_guard.clear_scope(exited=True), 1)
+
+
+@case("105 classify 撇号/独立行/否定边界与 explain 原因码")
+def _():
+    log3 = "can't build\ncan't test\ncan't run\n"
+    for extra in ("请你收尾。", "请你同步。", "只看日志。"):
+        eq(mode.classify(log3 + extra + " do"), "build", extra)
+    eq(mode.classify("can't build\ncan't test\n请你收尾。 /do"), "build", "/do")
+    eq(mode.classify(log3 + "请修复 page.py 的 bug。 do"), "build", "混合末行")
+    eq(mode.classify("'''" + log3 + "继续 do"), "plan", "孤立引号仍保守")
+    eq(mode.classify("log: users'\n请你收尾。 do"), "plan", "末尾撇号按未闭合引号")
+    eq(mode.classify(log3 + "please don't fix it. do"), "plan", "英文否定任意位置")
+    eq(mode.classify(log3 + "请修复 don't 的问题。 do"), "plan", "独立行英文否定")
+    eq(mode.classify(log3 + "请不要修改。 do"), "plan", "中文否定独立行")
+    eq(mode.classify(log3 + "修复这个问题吗。 do"), "plan", "中文疑问独立行")
+    eq(mode.classify("What should I do"), "plan", "英文问句")
+    eq(mode.classify("优化。do"), "build", "既有")
+    eq(mode.classify("帮我改这个 do"), "build", "既有")
+    eq(mode.classify_detail("修复 don't do"), ("plan", "negation"), "原因码")
+    eq(mode.classify_detail("can't\n请你收尾。 do"), ("build", "ok"), "原因码 ok")
+    eq(mode.classify_detail("do。"), ("plan", "no-marker"), "原因码 no-marker")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        mode.cmd_explain(argparse.Namespace(message="请你收尾。 do"))
+    if "build（ok）" not in out.getvalue():
+        raise AssertionError("explain 输出异常：%s" % out.getvalue())
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        mode.cmd_explain(argparse.Namespace(message="'未闭合 do"))
+    if "plan（quote）" not in out.getvalue():
+        raise AssertionError("explain 未闭合原因异常：%s" % out.getvalue())
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": 'py -3 agent/hook/mode.py explain "x"'}}, mode="plan")
+    eq(code, C.ALLOW, "plan 下 explain 应放行：%s" % rule)
+
+
+@case("106 注入分层：按消息触发改动契约与外搜提醒，build 与默认全量兜底")
+def _():
+    pfile = TMP / pending.PENDING_NAME
+    if pfile.exists():
+        pfile.unlink()
+
+    def ctx_for(text):
+        orig_b, orig_t = mode._brief_summary, mode._trigger_summary
+        mode._brief_summary = lambda root=None: ""
+        mode._trigger_summary = lambda root=None: ""
+        C.clear_modes()
+        old = sys.stdin
+        try:
+            sys.stdin = io.StringIO(json.dumps({"prompt": text, "session_id": "s-106"}))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                mode.cmd_set(argparse.Namespace(
+                    msg=None, stdin_json=True, allow_download=False,
+                    revoke_download=False))
+            raw = out.getvalue().strip()
+            return json.loads(raw)["hookSpecificOutput"]["additionalContext"]
+        finally:
+            sys.stdin = old
+            mode._brief_summary, mode._trigger_summary = orig_b, orig_t
+            C.clear_modes()
+
+    ctx = ctx_for("看看这个文件")
+    if "结构判定" in ctx or "外搜" in ctx:
+        raise AssertionError("纯问答 plan 轮应省略改动契约与外搜提醒：%s" % ctx)
+    if "问答确认≠授权" not in ctx or "验证档" not in ctx:
+        raise AssertionError("plan 基础契约不应省略：%s" % ctx)
+    ctx = ctx_for("帮我改 classify")
+    if "结构判定" not in ctx or "外搜" in ctx:
+        raise AssertionError("改动类消息应注入结构判定且不注入外搜：%s" % ctx)
+    ctx = ctx_for("查一下最新版本")
+    if "外搜" not in ctx or "结构判定" in ctx:
+        raise AssertionError("检索类消息应注入外搜提醒：%s" % ctx)
+    ctx = ctx_for("修复这个 bug。do")
+    if "结构判定" not in ctx or "外搜" not in ctx or "happy path" not in ctx:
+        raise AssertionError("build 轮应恒全量注入：%s" % ctx)
+    ctx = ctx_for("日志 can't\n请你收尾。 do")
+    if "结构判定" not in ctx or "判定原因" in ctx:
+        raise AssertionError("修复后独立行 build 不应给误拒原因：%s" % ctx)
+    ctx = ctx_for("修复 don't 的 bug do")
+    if "判定原因" not in ctx or "验证档" not in ctx:
+        raise AssertionError("plan 被拒应注入判定原因：%s" % ctx)
+    for m in ("plan", "build"):
+        if len(mode.render_context(m)) > 400:
+            raise AssertionError("默认全量注入仍应 ≤400：%d" % len(mode.render_context(m)))
+
+
+@case("107 doctor 宿主覆盖提醒按宿主配置输出")
+def _():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        eq(doctor.host_coverage(root), [], "无宿主配置应为空")
+        (root / ".trae").mkdir()
+        (root / ".trae" / "hooks.json").write_text("{}", encoding="utf-8")
+        notes = doctor.host_coverage(root)
+        if len(notes) != 1 or "DeleteFile" not in notes[0]:
+            raise AssertionError("Trae 覆盖提醒异常：%r" % notes)
+        (root / ".codex").mkdir()
+        (root / ".codex" / "hooks.json").write_text("{}", encoding="utf-8")
+        notes = doctor.host_coverage(root)
+        if len(notes) != 2 or "apply_patch" not in notes[1]:
+            raise AssertionError("Codex 覆盖提醒异常：%r" % notes)
 
 
 def main() -> int:

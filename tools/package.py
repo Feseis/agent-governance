@@ -12,7 +12,7 @@
   CHANGELOG.md               （来自 skill/CHANGELOG.md）
   使用说明书.md
   references/*.md
-  scripts/{install,verify}.py
+  scripts/*.py
   assets/agent/{hook,docs}
   assets/agent/knowledge/    （来自 agent/knowledge）
   assets/agent/CHANGELOG.md  （来自 skill/CHANGELOG.md，随 install 进目标仓库）
@@ -61,7 +61,7 @@ FILES = [
 ]
 
 GITIGNORE = ("agent/state/\nagent/docs/docs.db\nagent/docs/docs.db-*\n"
-             "agent/docs/backup/\n__pycache__/\nAGENTS.md.bak-*\n")
+             "agent/docs/backup/\nagent/view/\n__pycache__/\nAGENTS.md.bak-*\n")
 
 
 def sha12(path: Path) -> str:

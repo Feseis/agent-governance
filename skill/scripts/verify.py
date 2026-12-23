@@ -18,6 +18,10 @@ import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _paths  # noqa: E402
+
 MECHANISM_WORDS = ("末词", "末 token", "do 结尾", "以 do 结尾", "以独立 do",
                    "末尾加 do", "末尾加 /do")
 MECHANISM_RE = re.compile(r"(?<![A-Za-z])/do(?![A-Za-z])")
@@ -205,7 +209,10 @@ def hook_issues(target: Path, hooks: dict) -> list:
 def main() -> int:
     p = argparse.ArgumentParser(description="verify agent-kit installation")
     p.add_argument("--target", required=True)
+    p.add_argument("--skill-dir", default="",
+                   help="技能包根目录（默认取 AGENT_KIT_SKILL_DIR 或本脚本所在包）")
     args = p.parse_args()
+    skill_root = _paths.skill_root(getattr(args, "skill_dir", ""))
 
     target = Path(args.target).expanduser().resolve()
     rows = []
@@ -411,8 +418,7 @@ def main() -> int:
         ok = proc.returncode == 0
         m = re.search(r"(\d+)/(\d+)\s*通过", detail)
         actual = int(m.group(1)) if m else None
-        ref_self = (Path(__file__).resolve().parents[1] / "assets" / "agent"
-                    / "hook" / "selftest.py")
+        ref_self = skill_root / "assets" / "agent" / "hook" / "selftest.py"
         baseline = None
         if ref_self.is_file():
             ref_text = ref_self.read_text(encoding="utf-8", errors="replace")
@@ -451,7 +457,7 @@ def main() -> int:
         print("%s  %-*s  %s" % ("PASS" if ok else "FAIL", width, name, detail))
 
     warnings = []
-    product_changelog = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
+    product_changelog = skill_root / "CHANGELOG.md"
     target_changelog = target / "agent" / "CHANGELOG.md"
     prod_date = _top_changelog_date(product_changelog)
     tgt_date = _top_changelog_date(target_changelog)

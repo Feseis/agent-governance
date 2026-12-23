@@ -130,6 +130,12 @@ UPSTREAM_DOC_FILES = (
 )
 PACKAGING_FILES = ("AGENTS.md", "docs/使用说明书.md", "skill/SKILL.md")
 PACKAGING_WORDS = ("自动", "agent-kit-skill", "CHANGELOG")
+BOOTSTRAP_FILES = (
+    "AGENTS.md", "AGENTS.md.template", "skill/assets/example-AGENTS.md",
+    "docs/使用说明书.md", "skill/references/01-模型与边界.md", "skill/SKILL.md",
+    "agent/hook/README.md",
+)
+BOOTSTRAP_WORDS = ("自举", "人工终端")
 
 
 def count_cases(path: Path) -> int:
@@ -374,6 +380,13 @@ def check(root: Path) -> list:
         for word in PACKAGING_WORDS:
             if word not in text:
                 errors.append("%s 缺少自动重建产物/fall 自主同步口径（需含「%s」）" % (rel, word))
+    for rel in BOOTSTRAP_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in BOOTSTRAP_WORDS:
+            if word not in text:
+                errors.append("%s 缺少自举/升级人工终端契约口径（需含「%s」）" % (rel, word))
 
     for prefix, label in (("- 自动本地提交：", "提交行"),
                           ("- 收尾回执四行", "回执行")):

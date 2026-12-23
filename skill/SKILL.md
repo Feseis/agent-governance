@@ -31,7 +31,7 @@ python scripts/install.py --target <目标仓库>
 python scripts/install.py --target <目标仓库> --only hook --force
 ```
 
-`install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`scripts/*.py` 均在打包产物目录执行，`--target` 指向目标仓库；目标仓库只安装 `agent/`，不含 `scripts/`；`--only hook --force` 也会同步 `agent/CHANGELOG.md` 并刷新 `agent/UPSTREAM.md`。
+`install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`scripts/*.py` 均在打包产物目录执行，`--target` 指向目标仓库；目标仓库只安装 `agent/`，不含 `scripts/`；`--only hook --force` 也会同步 `agent/CHANGELOG.md` 并刷新 `agent/UPSTREAM.md`。脚本支持 `--skill-dir` 或环境变量 `AGENT_KIT_SKILL_DIR` 指定技能包目录（默认取脚本所在包）；安装器生成/追加 `AGENTS.md` 与刷新 `agent/UPSTREAM.md` 时把 `<agent-kit-skill>` 回填为相对本仓库的技能包路径（同盘可算时；跨盘保留占位，不写绝对路径）。源仓库自举同理走人工终端：改 `agent/hook` 由人工终端应用补丁或人工编辑，不放行 build 直接升级。
 
 它会做五件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、生成/刷新 `agent/UPSTREAM.md` 接入说明（上下游定义、文件归属、来源版本与升级命令，勿手改）、按 `--host` 写 `.trae/hooks.json` 与/或 `.codex/hooks.json`、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
 
@@ -48,7 +48,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 5. **被拒了怎么办**：一句话——被 hook 拒绝就停，给出方案或提问，不得换写法绕过。
 6. **收尾判断**：模板固定写入——按内容性质做三问（与是否改代码/是否 build/是否 plan 无关，含外部教程/调研提炼的可复用技法）；先查目标库 `00-索引.md`；遗留项/后续动作（占位入口、延后取舍、已知限制、框架缺陷、用户说以后做、被 plan 拒的检查）用挂起账本 `pending.py` 或 todo 记录，发现即记、不得只写进决策后果/回复；plan 可用 `pending.py add/list` 登记，build 开头/交付前 drain（转 T-xxx/D-/知识库或带理由 drop）；回执固定四行（docs/knowledge/todo/审查/场景，无则写无，plan 写待写入，todo 可写 P-xxx 挂起项），禁止只写「无需沉淀」；详见 `references/03-文档资产.md`。
 7. **复述对齐**：模板固定写入——接到需求先复述理解与边界，确认后再动手；`verify.py` 以建议项检查 AGENTS.md 是否包含该规则。
-8. **根因/重构原则**：模板固定写入——改动先写「结构判定：根因/同类结构影响面/落点与不重构理由/边界矩阵」；触发条件为新增或修改字段、增删分支/档位/兜底、误拒漏拒、跨文件协议；能从结构或机制解决就整体重构并覆盖可预见边界，不做逐条补救式修改；问答工具确认不等于授权。语义无法由 hook 机械判定，由 `mode.py` 每轮注入触发清单与结构判定四格、交付前边界矩阵提醒，并纳入 selftest/一致性守卫。
+8. **根因/重构原则**：模板固定写入——改动先写「结构判定：根因/同类结构影响面/落点与不重构理由/边界矩阵」；触发条件为新增或修改字段、增删分支/档位/兜底、误拒漏拒、跨文件协议；能从结构或机制解决就整体重构并覆盖可预见边界，不做逐条补救式修改；问答工具确认不等于授权。语义无法由 hook 机械判定，由 `mode.py` 按消息分层注入：plan 基础契约每轮，改动类消息加结构判定四格与边界矩阵、检索类消息加外搜提醒、build 轮恒全量（默认参数全量兜底），并纳入 selftest/一致性守卫。
 
 **不要写**：阶段判定规则、`do` 机制、仓库结构概览、状态与进度、lint 已覆盖的风格、通用工程常识、linter/hook 已强制的规则、变更迁移记录。
 判定逻辑住在 `agent/hook` 里；把它抄进 AGENTS.md 等于给自己制造第二份会过期的真源。
@@ -66,7 +66,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 ## 3 验收（缺一不可）
 
 ```bash
-python agent/hook/selftest.py              # 104/104 通过
+python agent/hook/selftest.py              # 107/107 通过
 python agent/hook/doctor.py                # 判定通过，最近 10 分钟有宿主调用记录
 python agent/docs/ai_doc.py check          # 0 项不通过（结构校验）
 python agent/docs/ai_doc.py --read-only brief  # 会话启动视图，可按需加 --task "关键词" 或 --path 相对路径
@@ -92,8 +92,8 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 - 它不提升任务成功率。社区实测：上下文文件类手段不提升解决率、还会增加约 20% 成本；本模型只做反向的事——把约束从提示词搬进代码。
 - AI 检索用 `ai_doc.py --read-only search`（零命中时按 `triggers.json` 顶层 `aliases` 扩展、CJK 二元部分匹配并给建议词，`--json` stdout 纯净；`get --summary` 输出摘要；search 提示 `--kind`/`--status`），查知识库加 `--scope knowledge`，预览命令见 references/03。
 - 知识库是可选的通用原则层：`agent/knowledge` 不在受保护路径，plan 下只读、build 授权轮内可迭代更新；它不替代 `agent/docs` 的项目事实与决策。
-- 改动判定协议（触发条件+结构判定四格+边界矩阵）与挂起账本随模板与 `mode.py` 每条消息注入进入项目，并纳入 selftest/一致性守卫；问答工具确认≠授权，项目自定义检查脚本在 plan 被拒属设计拒绝（留授权轮/人工终端，未执行记 `blocked-check`）；详见 `references/01`、`references/03`。
-- 验证分级：动代码前先定验证档（D/T0–T3），按档通过即停；失败先分产品缺陷/测试脚本或夹具/环境，不靠一次性重型 harness 补信任；交付可见性：声明在界面/编辑器可见的交付按 T2 至少核对入口可达与目标可见，API 200/后端校验不等于界面可见；完整协议见 `references/01-模型与边界.md`「验证分级与停止条件」，`mode.py` 在 plan/build 契约中每轮注入简短提醒。
+- 改动判定协议（触发条件+结构判定四格+边界矩阵）与挂起账本随模板与 `mode.py` 注入进入项目（分层：plan 基础每轮、改动类/检索类按消息特征追加、build 恒全量），并纳入 selftest/一致性守卫；问答工具确认≠授权，项目自定义检查脚本在 plan 被拒属设计拒绝（留授权轮/人工终端，未执行记 `blocked-check`）；`mode.py explain "<消息>"` 给出判 plan 的原因码；详见 `references/01`、`references/03`。
+- 验证分级：动代码前先定验证档（D/T0–T3），按档通过即停；失败先分产品缺陷/测试脚本或夹具/环境，不靠一次性重型 harness 补信任；交付可见性：声明在界面/编辑器可见的交付按 T2 至少核对入口可达与目标可见，API 200/后端校验不等于界面可见；完整协议见 `references/01-模型与边界.md`「验证分级与停止条件」，`mode.py` 在 plan/build 契约中每轮注入简短提醒（plan 基础、build 全量）。
 - 版本控制：任务/决策完成自动本地提交（commit）作小步检查点，提交前跑最小确定性验证；默认不推送，用户消息末词 do 授权后可普通 `git push`，force、远端变更与整仓还原仍由规则层拦截（`R-GIT-PUSH`/`R-GIT-REMOTE`/`R-GIT-REWRITE`）；受保护路径（`agent/hook`、`agent/state`）不纳入 agent 提交，`install.py` 结束时输出人工终端交接命令（重装 + `git add`/`commit`），回执 `todo` 行列一条人工待办命令；详见 `references/06-版本控制与提交.md`。
 - 职责迁移/旧脚本废弃：入口写死当前保存/调用链路并禁用旧 API；`triggers.json` 的 `scope` 覆盖归属资产路径（不只代码路径）；旧脚本标 `legacy` 或删除（会批量删数据的优先移除）；清理旧名残留；迁移后冒烟写进可执行检查（清单见 `agent/knowledge/README.md`「职责迁移与旧脚本废弃」）。
 

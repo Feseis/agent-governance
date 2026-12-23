@@ -219,10 +219,17 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     bad_bits = ("C:" + "/", "C:" + "\\", "/" + "Users/", "/" + "home/")
     if any(bit in up_text for bit in bad_bits):
         raise CiError("agent/UPSTREAM.md 含本机绝对路径")
+    if "<agent-kit-skill>" in up_text or "../agent-kit-skill" not in up_text:
+        raise CiError("agent/UPSTREAM.md 未回填技能包相对路径")
     up_bytes = upstream.read_bytes()
     agents = target / "AGENTS.md"
     text = agents.read_text(encoding="utf-8")
+    if "<agent-kit-skill>" in text or "../agent-kit-skill/scripts/check_knowledge.py" not in text:
+        raise CiError("AGENTS.md 未回填技能包相对路径占位")
     agents.write_text(re.sub(r"\{\{[^}]+\}\}", "demo", text), encoding="utf-8")
+    gi = (target / ".gitignore").read_text(encoding="utf-8")
+    if "agent/view/" not in gi:
+        raise CiError(".gitignore 未包含 agent/view/")
     run("安装验证", [pkg / "scripts" / "verify.py", "--target", target])
     check_reachability(pkg, target)
     run("统一校验入口", [pkg / "scripts" / "check_all.py", "--target", target])
@@ -300,7 +307,7 @@ def main() -> int:
             print("[ci] 文档库校验")
             print("  跳过（尚无 docs.db）")
         run("知识库校验", [ROOT / "skill" / "scripts" / "check_knowledge.py",
-                          "--target", ROOT])
+                          "--target", ROOT, "--strict"])
 
         tmp_root = Path(tempfile.mkdtemp(prefix="agkit-ci-"))
         pkg = tmp_root / "agent-kit-skill"

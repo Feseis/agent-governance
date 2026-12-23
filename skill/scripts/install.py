@@ -23,8 +23,13 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _paths  # noqa: E402
+
 HERE = Path(__file__).resolve().parents[1]
 ASSETS = HERE / "assets"
+SKILL_PLACEHOLDER = "<agent-kit-skill>"
 
 # 宿主 → hook 配置文件（模板来自 assets/hooks/<host>.json）
 HOST_FILES = {
@@ -83,8 +88,27 @@ def _snapshot_digest(path: Path) -> str:
     return "assets/SNAPSHOT.txt sha256=%s" % hashlib.sha256(data).hexdigest()[:12]
 
 
+def relative_skill_dir(target: Path) -> str:
+    """技能包相对目标仓库根的 POSIX 路径；跨盘/无法计算返回空串（保留占位）。"""
+    try:
+        rel = os.path.relpath(HERE, target)
+    except ValueError:
+        return ""
+    if not rel or rel == ".":
+        return ""
+    return rel.replace("\\", "/")
+
+
+def fill_skill_placeholder(text: str, target: Path) -> str:
+    """把模板里的 <agent-kit-skill> 回填为相对本仓库的技能包路径（幂等，不写绝对路径）。"""
+    rel = relative_skill_dir(target)
+    if not rel:
+        return text
+    return text.replace(SKILL_PLACEHOLDER, rel)
+
+
 def render_upstream(text: str, assets: Path) -> str:
-    """填充接入说明模板：只取产物内稳定信息，不写本机路径或当前时间。"""
+    """填充接入说明模板：只取产物内稳定信息，不写本机绝对路径或当前时间。"""
     values = {
         "{{VERSION}}": _changelog_date(assets / "agent" / "CHANGELOG.md"),
         "{{SELFTEST}}": _selftest_baseline(assets / "agent" / "hook" / "selftest.py"),
@@ -101,6 +125,7 @@ def ensure_upstream(target: Path, dry: bool) -> tuple:
     if not src.is_file():
         return "缺少模板 assets/UPSTREAM.md.template（请用重新打包的产物）", False
     text = render_upstream(src.read_text(encoding="utf-8"), ASSETS)
+    text = fill_skill_placeholder(text, target)
     dst = target / "agent" / "UPSTREAM.md"
     old = dst.read_text(encoding="utf-8", errors="replace") if dst.is_file() else None
     if old == text:
@@ -212,7 +237,7 @@ def split_sections(md: str) -> list:
 def ensure_agents(target: Path, dry: bool, append: bool = False) -> str:
     src = ASSETS / "AGENTS.md.template"
     dst = target / "AGENTS.md"
-    tpl = src.read_text(encoding="utf-8")
+    tpl = fill_skill_placeholder(src.read_text(encoding="utf-8"), target)
 
     if not dst.exists():
         if not dry:
@@ -297,11 +322,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--append-agents", action="store_true",
                    help="已存在 AGENTS.md 时追加缺失章节（默认不改原文）")
     p.add_argument("--no-verify", action="store_true")
+    p.add_argument("--skill-dir", default="",
+                   help="技能包根目录（默认取 AGENT_KIT_SKILL_DIR 或本脚本所在包）")
     return p
 
 
 def main() -> int:
     args = build_parser().parse_args()
+    global HERE, ASSETS
+    HERE = _paths.skill_root(getattr(args, "skill_dir", ""))
+    ASSETS = HERE / "assets"
 
     target = Path(args.target).expanduser().resolve()
     if not target.is_dir():

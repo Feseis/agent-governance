@@ -6,7 +6,7 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 104/104）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 107/107）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
@@ -14,6 +14,12 @@
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
 
 ---
+
+## 2026-12-24（外部评审采纳：授权判定修正、注入分层、自举/升级人工终端契约与生成物降噪）
+
+- 改动：① `mode.py` 授权判定结构性修正——`classify_detail` 返回 `(mode, rule)`，单引号统计忽略词内撇号（两侧均为 ASCII 字母/数字，如 `can't`），多行消息末行含 CJK 即独立执行行（去掉动词白名单，与单行一致），英文否定词任意位置拦截；新增 `mode.py explain "<消息>"`（只读白名单）并把 plan 被拒原因附注入上下文；`render_context` 增加 `change/web` 开关，`cmd_set` 按消息特征在 plan 轮省略改动判定契约或外搜提醒（build 恒全量、默认参数全量兜底），合并挂起提示并压缩外搜文案；`doctor.py` 新增宿主覆盖提醒（Trae DeleteFile / Codex apply_patch）；`selftest.py` 更新用例 102 并新增 105–107（104→107），`agent/hook/README.md` 同步。② 自举/升级人工终端契约写入根 `AGENTS.md`、模板/示例、`使用说明书` §7/§8、`references/01`、`SKILL.md`、`agent/hook/README.md`，`tools/check_consistency.py` 新增守卫；不下放 build 放行升级通道。③ `agent/view/` 改为本地派生预览默认不入库（新装 `.gitignore` 与 `package.py` 追加项；源仓库取消跟踪 5 个文件，本地保留，R13 存在才校验不变）；根 `AGENTS.md` 与模板同步。④ `install.py` 生成/追加 `AGENTS.md` 与刷新 `agent/UPSTREAM.md` 时把 `<agent-kit-skill>` 回填为目标仓库相对路径（同盘；跨盘保留占位；幂等）；新增 `skill/scripts/_paths.py`（`--skill-dir` > `AGENT_KIT_SKILL_DIR` > 脚本所在包）并接入 `install/verify/check_all`；`UPSTREAM.md.template` 文案同步。⑤ `tools/ci.py` 知识库校验加 `--strict`；新增 `.gitattributes`（LF）；`ai_doc.py` 三处 `read_text` 加 `errors="replace"`；模板/示例/文档命令加 `--strict`；决策 D-037。注：本轮由维护者临时停用 Hook 直接落地，契约不变（日常自举/升级仍走人工终端）。
+- 升级：下游用新版产物 `install.py` 重装/升级（`--only hook --force` 由人工终端执行）；`AGENTS.md` 占位行可手工更新或用新装自动回填；既有项目 `agent/view/` 可按需 `git rm --cached` 5 个文件并加入 `.gitignore`（本地预览保留、`export --view --out agent/view` 可重建）；`check_knowledge --strict` 告警/未声明豁免会阻断（需补豁免或修复）；多行消息末行为纯中文 + `do` 现与单行一致判 build（否定/疑问仍 plan），误拒可用 `mode.py explain` 查看原因。
+- 验证：`python agent/hook/selftest.py`（107/107）、`python agent/docs/selftest_docs.py`（31/31）、`python agent/docs/ai_doc.py check --verify`、`python tools/check_consistency.py`、`python tools/ci.py`。
 
 ## 2026-12-24（更新完成自动重建产物；fall 自行读取升级提示）
 
