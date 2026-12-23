@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（稳定导出与批量读取）
+
+- 改动：索引只保存更新日期，停留天数由 brief 计算。导出和 R13 共用批量渲染，重复导出跳过内容相同的文件。dump 兼容旧时间戳头。
+- 升级：更新 docs 后运行一次 ai_doc.py dump 和 export，无需迁移数据库。
+- 验证：python agent/docs/selftest_docs.py，python agent/docs/ai_doc.py check。
+
 ## 2026-12-23（新增源仓库离线工作流指南）
 
 - 改动：新增 `docs/workflow.html`，用三个任务演示授权、验证与经验继承，提供安装指南、消息判定和同一操作的双模式对照。

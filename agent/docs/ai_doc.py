@@ -204,6 +204,8 @@ def dump_body(conn) -> list:
 def write_text_lf(path: Path, text: str) -> None:
     """统一以 LF 原子写出文本（Windows 也不产生 CRLF），避免半截文件。"""
     path = Path(path)
+    if path.is_file() and not path.is_symlink() and path.read_bytes() == text.encode("utf-8"):
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp.%d" % os.getpid())
     try:
@@ -220,7 +222,7 @@ def write_text_lf(path: Path, text: str) -> None:
 
 def dump_db(conn, path: Path = None) -> Path:
     path = Path(path) if path else DUMP
-    lines = ["-- agent docs dump (%s)" % datetime.now().isoformat(timespec="seconds")]
+    lines = ["-- agent docs dump"]
     lines.extend(dump_body(conn))
     write_text_lf(path, "\n".join(lines) + "\n")
     return path
@@ -331,9 +333,8 @@ def render_brief(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_index(conn) -> str:
-    """生成 export/00-索引.md：随 export 提交、任何模型可直接读的派生索引。"""
-    docs = rows(conn, "SELECT id,kind,title,status,updated FROM doc ORDER BY id")
+def render_index(docs: list) -> str:
+    """只导出稳定字段，随日期变化的停留天数由 brief 实时计算。"""
     by_kind = defaultdict(list)
     for d in docs:
         by_kind[d["kind"]].append(d)
@@ -359,15 +360,7 @@ def render_index(conn) -> str:
     section("生效规范", [d for d in by_kind["spec"] if d["status"] == "生效"])
     todos = [d for d in by_kind["todo"] if d["status"] == "待办"]
     todos.sort(key=lambda d: (d.get("updated") or "", d["id"]))
-    lines.append("## 待办")
-    if not todos:
-        lines.append("（无）")
-    for d in todos:
-        age = _age_days(d["updated"])
-        tag = "，停留 %d 天" % age if age >= 0 else ""
-        lines.append("- [%s](%s.md) %s（更新 %s%s）" % (
-            d["id"], d["id"], d["title"], d["updated"], tag))
-    lines.append("")
+    section("待办", todos)
     recent = [d for d in docs if d["status"] in ("生效", "待办")]
     recent.sort(key=lambda d: (d.get("updated") or "", d["id"]), reverse=True)
     section("最近更新", recent[:10])
@@ -435,10 +428,6 @@ def build_view_data(conn) -> dict:
             "docs": items}
 
 
-def render_view_json(conn) -> str:
-    return json.dumps(build_view_data(conn), ensure_ascii=False, indent=2) + "\n"
-
-
 def embed_json(data) -> str:
     """内嵌 JSON 到 <script>：转义 < > & 与行分隔符，避免正文提前闭合标签。"""
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -447,27 +436,36 @@ def embed_json(data) -> str:
             .replace("\u2029", "\\u2029"))
 
 
-def render_view_html(conn) -> str:
+def render_view_html(data) -> str:
     if not TEMPLATE.is_file():
         raise FileNotFoundError("缺少查看页模板：agent/docs/%s" % TEMPLATE.name)
     template = TEMPLATE.read_text(encoding="utf-8")
     if DATA_PLACEHOLDER not in template:
         raise ValueError("查看页模板缺少数据占位符：%s" % DATA_PLACEHOLDER)
-    return template.replace(DATA_PLACEHOLDER, embed_json(build_view_data(conn)))
+    return template.replace(DATA_PLACEHOLDER, embed_json(data))
+
+
+def reading_files(conn):
+    """导出与 R13 共用一次批量读取和相同的渲染顺序。"""
+    data = build_view_data(conn)
+    for doc in data["docs"]:
+        links = sorted(doc["outgoing"], key=lambda link: (link["rel"], link["id"]))
+        yield doc["id"] + ".md", render_md(doc, doc["sections"], [
+            {"to_id": link["id"], "rel": link["rel"]} for link in links])
+    yield EXPORT_INDEX, render_index(data["docs"])
+    yield VIEW_JSON, json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    yield VIEW_HTML, render_view_html(data)
 
 
 def export_all(conn, out_dir: Path = None) -> tuple:
-    """写出阅读层：md 镜像、00-索引.md、docs.json、index.html。"""
+    """写出阅读层，跳过内容相同的文件。"""
     out = Path(out_dir) if out_dir else (DOCS / "export")
-    out.mkdir(parents=True, exist_ok=True)
-    docs = rows(conn, "SELECT id FROM doc ORDER BY id")
-    for d in docs:
-        doc, sections, links = load_doc(conn, d["id"])
-        write_text_lf(out / ("%s.md" % d["id"]), render_md(doc, sections, links))
-    write_text_lf(out / EXPORT_INDEX, render_index(conn))
-    write_text_lf(out / VIEW_JSON, render_view_json(conn))
-    write_text_lf(out / VIEW_HTML, render_view_html(conn))
-    return out, len(docs)
+    count = 0
+    for name, content in reading_files(conn):
+        write_text_lf(out / name, content)
+        if name.endswith(".md") and name != EXPORT_INDEX:
+            count += 1
+    return out, count
 
 
 def auto_sync_export(conn) -> None:
@@ -937,36 +935,19 @@ def cmd_check(args) -> int:
     export_dir = DOCS / "export"
     if export_dir.is_dir():
         expected_mirrors = {"%s.md" % d["id"] for d in docs} | {EXPORT_INDEX}
-        for d in docs:
-            doc, sections, links = load_doc(conn, d["id"])
-            mirror = export_dir / ("%s.md" % d["id"])
-            if not mirror.exists():
-                fail("R13", d["id"], "export 镜像缺失：运行 ai_doc.py export")
-            elif mirror.read_text(encoding="utf-8", errors="replace") != render_md(doc, sections, links):
-                fail("R13", d["id"], "export 镜像与 DB 不一致：运行 ai_doc.py export")
-        idx = export_dir / EXPORT_INDEX
-        if not idx.exists():
-            fail("R13", EXPORT_INDEX, "export 索引缺失：运行 ai_doc.py export")
-        elif idx.read_text(encoding="utf-8", errors="replace") != render_index(conn):
-            fail("R13", EXPORT_INDEX, "export 索引与 DB 不一致：运行 ai_doc.py export")
+        try:
+            for name, expected in reading_files(conn):
+                path = export_dir / name
+                label = "索引" if name == EXPORT_INDEX else "镜像"
+                if not path.is_file():
+                    fail("R13", name, "export %s缺失：运行 ai_doc.py export" % label)
+                elif path.read_text(encoding="utf-8") != expected:
+                    fail("R13", name, "export %s与 DB 不一致：运行 ai_doc.py export" % label)
+        except (OSError, ValueError) as exc:
+            fail("R13", "export", "无法核对阅读层：%s" % exc)
         for extra in sorted(export_dir.glob("*.md")):
             if extra.name not in expected_mirrors:
                 fail("R13", extra.stem, "export 存在孤立镜像：%s" % extra.name)
-        json_path = export_dir / VIEW_JSON
-        if not json_path.exists():
-            fail("R13", VIEW_JSON, "export 视图数据缺失：运行 ai_doc.py export")
-        elif json_path.read_text(encoding="utf-8", errors="replace") != render_view_json(conn):
-            fail("R13", VIEW_JSON, "export 视图数据与 DB 不一致：运行 ai_doc.py export")
-        html_path = export_dir / VIEW_HTML
-        try:
-            expected_html = render_view_html(conn)
-        except (OSError, ValueError) as exc:
-            fail("R13", VIEW_HTML, "无法生成查看页：%s" % exc)
-        else:
-            if not html_path.exists():
-                fail("R13", VIEW_HTML, "export 查看页缺失：运行 ai_doc.py export")
-            elif html_path.read_text(encoding="utf-8", errors="replace") != expected_html:
-                fail("R13", VIEW_HTML, "export 查看页与 DB 不一致：运行 ai_doc.py export")
 
     pending = [d for d in docs if (d.get("verify") or "").strip()]
     verify_wanted = bool(getattr(args, "verify", False)) and not read_only

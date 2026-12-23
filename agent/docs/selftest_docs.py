@@ -13,6 +13,7 @@ import json
 import shutil
 import sys
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -378,7 +379,7 @@ def _():
     seed(updated=A.today())
     conn = A.connect()
     rows_ = [
-        ("T-001", "todo", "旧待办", "待办", 1, "2026-11-27"),
+        ("T-001", "todo", "旧待办", "待办", 1, (A.date.today() - A.timedelta(days=1)).isoformat()),
         ("T-002", "todo", "新待办", "待办", 2, A.today()),
         ("T-003", "todo", "搁置项", "搁置", 3, A.today()),
         ("S-001", "spec", "规范项", "生效", 1, A.today()),
@@ -387,7 +388,7 @@ def _():
         conn.execute(
             "INSERT INTO doc(id,kind,title,status,seq,created,updated) "
             "VALUES(?,?,?,?,?,?,?)",
-            (doc_id, kind, title, status, seq, "2026-01-01", updated))
+            (doc_id, kind, title, status, seq, updated, updated))
         required = A.REQUIRED.get(kind, [])
         for i, name in enumerate(required, start=1):
             conn.execute(
@@ -432,6 +433,14 @@ def _():
             raise AssertionError("导出索引缺少 %s：%s" % (want, idx_text))
     if b"\r\n" in idx.read_bytes():
         raise AssertionError("导出索引应统一 LF")
+    with contextlib.closing(A.connect()) as conn:
+        queries = []
+        conn.set_trace_callback(queries.append)
+        with patch.object(A, "_age_days", side_effect=AssertionError("静态索引依赖当前日期")), \
+                patch.object(A.os, "replace", side_effect=AssertionError("重复写入未变文件")):
+            A.export_all(conn)
+            eq(len([q for q in queries if q.startswith("SELECT")]), 4, "批量读取")
+            A.dump_db(conn)
     code, out = run(A.cmd_check, verify=False, read_only=False)
     eq(code, 0, out)
 
