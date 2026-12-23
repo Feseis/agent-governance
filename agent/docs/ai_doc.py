@@ -828,6 +828,88 @@ def cmd_graph(args) -> int:
     return 0
 
 
+def anchors(doc):
+    """查询与 R11 使用相同的锚点分隔规则。"""
+    return [p.strip() for p in re.split(r"[;,]", doc.get("anchor") or "") if p.strip()]
+
+
+def repo_path(value: str) -> str:
+    """统一两种分隔符，按当前文件系统规则比较完整路径段。"""
+    return os.path.normcase(os.path.normpath(value.replace("\\", "/"))).replace("\\", "/")
+
+
+def focus_data(conn, task, path, limit):
+    """优先直接命中，路径检索再补一跳双向关联。只查证据，不执行条目命令。"""
+    query = (path if path is not None else task).strip()
+    if not query:
+        raise ValueError("查询不能为空")
+    docs = {d["id"]: d for d in rows(conn, "SELECT * FROM doc ORDER BY id")}
+    ranked = {}
+    if path is not None:
+        key = repo_path(query)
+        if key.startswith(("/", "../")) or key == ".." or re.match(r"^[A-Za-z]:", key):
+            raise ValueError("请使用仓库内相对路径")
+        for ident, doc in docs.items():
+            paths = [repo_path(p) for p in anchors(doc)]
+            if key in paths:
+                ranked[ident] = (3, "精确锚点")
+            elif any(key == "." or p == "." or p.startswith(key + "/") or
+                     key.startswith(p + "/") for p in paths):
+                ranked[ident] = (2, "同一路径段")
+        direct = set(ranked)
+        pairs = [(r["from_id"], r["to_id"]) for r in rows(conn, "SELECT * FROM link ORDER BY from_id,to_id")]
+        pairs.extend((i, d["supersedes"]) for i, d in docs.items() if d["supersedes"])
+        for a, b in pairs:
+            for src, dst in ((a, b), (b, a)):
+                if src in direct and dst in docs:
+                    ranked.setdefault(dst, (1, "关联 " + src))
+    else:
+        words = set(query.casefold().split())
+        bodies = defaultdict(list)
+        for s in rows(conn, "SELECT doc_id,body FROM section"):
+            bodies[s["doc_id"]].append(s["body"] or "")
+        for ident, doc in docs.items():
+            fields = (doc["title"], doc["anchor"] or "", "\n".join(bodies[ident]))
+            hits = [sum(w in field for w in words) for field in map(str.casefold, fields)]
+            if any(hits):
+                reason = "、".join(name for name, n in zip(("标题", "锚点", "正文"), hits) if n)
+                ranked[ident] = (4 * hits[0] + 2 * hits[1] + hits[2], reason)
+
+    latest = {}
+    for r in rows(conn, "SELECT target,ok,run_at FROM check_result WHERE rowid IN "
+                        "(SELECT MAX(rowid) FROM check_result WHERE rule='R12' GROUP BY target)"):
+        latest[r["target"]] = {"ok": bool(r["ok"]), "at": r["run_at"]}
+    result = {"notice": "文档是历史记录，当前行为请核对代码或运行证据。", "groups": {}}
+    for status in STATUS:
+        ids = [i for i in ranked if docs[i]["status"] == status]
+        if not ids:
+            continue
+        ids.sort(key=lambda i: (ranked[i][0], docs[i]["updated"], i), reverse=True)
+        items = []
+        for ident in ids[:limit]:
+            doc = docs[ident]
+            paths = anchors(doc)
+            items.append({"id": ident, "title": doc["title"], "updated": doc["updated"],
+                          "match": ranked[ident][1], "verify": latest.get(ident),
+                          "anchors_ok": all((ROOT / p).exists() for p in paths) if paths else None})
+        result["groups"][status] = {"total": len(ids), "items": items}
+    return result
+
+
+def render_focus(data):
+    lines = [data["notice"]]
+    for status, group in data["groups"].items():
+        warning = "请勿沿用 " if status in ("已删除", "已废弃") else ""
+        lines.append("%s%s（显示 %d/%d）" % (warning, status, len(group["items"]), group["total"]))
+        for d in group["items"]:
+            anchor = {None: "无锚点", True: "锚点存在", False: "锚点缺失"}[d["anchors_ok"]]
+            v = d["verify"]
+            check = ("通过" if v["ok"] else "失败") + " " + v["at"] if v else "无记录"
+            lines.append("  %s %s（%s，%s，%s，verify %s）" %
+                         (d["id"], d["title"], d["updated"], d["match"], anchor, check))
+    return "\n".join(lines if data["groups"] else lines + ["无匹配条目"]) + "\n"
+
+
 def cmd_brief(args) -> int:
     """会话启动视图：只读、可 --json；无库明确报错，不建库。"""
     days = int(getattr(args, "days", 7))
@@ -835,9 +917,15 @@ def cmd_brief(args) -> int:
     if days < 0 or limit < 1:
         print("--days 必须 >= 0，--limit 必须 >= 1", file=sys.stderr)
         return 2
+    task, path = getattr(args, "task", None), getattr(args, "path", None)
+    focused = task is not None or path is not None
     try:
         with closing(open_read_conn(args)) as conn:
-            data = brief_data(conn, days=days, limit=limit)
+            data = (focus_data(conn, task, path, limit) if focused else
+                    brief_data(conn, days=days, limit=limit))
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     except FileNotFoundError:
         return _no_db()
     except sqlite3.OperationalError as exc:
@@ -846,7 +934,7 @@ def cmd_brief(args) -> int:
     if getattr(args, "json", False):
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
-        print(render_brief(data), end="")
+        print(render_focus(data) if focused else render_brief(data), end="")
     return 0
 
 
@@ -886,9 +974,25 @@ def cmd_check(args) -> int:
         if revs.get(d["id"], 0) < 1:
             fail("R9", d["id"], "缺少 rev 记录")
 
+    obsolete = {d["id"] for d in docs if d["status"] in ("已删除", "已废弃")}
+    live = {d["id"] for d in docs if d["status"] == "生效"}
+    stale, replacements = set(), {(d["id"], d["supersedes"]) for d in docs}
     for l in rows(conn, "SELECT * FROM link"):
         if l["to_id"] not in ids:
             fail("R5", l["from_id"], "引用不存在：%s" % l["to_id"])
+        if l["rel"] == "cites" and l["from_id"] in live and l["to_id"] in obsolete:
+            stale.add((l["from_id"], l["to_id"]))
+        if l["rel"] == "supersedes":
+            replacements.add((l["from_id"], l["to_id"]))
+    for src, dst in sorted(stale):
+        fail("R14", src, "引用已废弃或已删除条目：%s" % dst)
+    if getattr(args, "review", False):
+        for src in sorted(live):
+            body = "\n".join(s["body"] or "" for s in secs[src])
+            refs = set(re.findall(r"(?<![A-Za-z0-9_-])[A-Z]-[0-9]{3,}(?![A-Za-z0-9_-])", body))
+            for dst in sorted(refs & obsolete):
+                if (src, dst) not in stale and (src, dst) not in replacements:
+                    print("复核 R14 %s 正文提及 %s，可能是历史说明" % (src, dst))
 
     for d in docs:
         seen, cur = set(), d["id"]
@@ -924,11 +1028,7 @@ def cmd_check(args) -> int:
             fail("R10", "dump", "dump 与 DB 内容不一致，运行 ai_doc.py dump")
 
     for d in docs:
-        anchor = (d.get("anchor") or "").strip()
-        if not anchor:
-            continue
-        missing = [p.strip() for p in re.split(r"[;,]", anchor)
-                   if p.strip() and not (ROOT / p.strip()).exists()]
+        missing = [p for p in anchors(d) if not (ROOT / p).exists()]
         if missing:
             fail("R11", d["id"], "锚点路径不存在：%s" % ", ".join(missing))
 
@@ -951,6 +1051,7 @@ def cmd_check(args) -> int:
 
     pending = [d for d in docs if (d.get("verify") or "").strip()]
     verify_wanted = bool(getattr(args, "verify", False)) and not read_only
+    passed = []
     if verify_wanted:
         for d in pending:
             cmd = (d.get("verify") or "").strip()
@@ -967,9 +1068,13 @@ def cmd_check(args) -> int:
                 tail = (proc.stderr or proc.stdout or "").strip().splitlines()
                 fail("R12", d["id"], "校验失败(exit %d)：%s%s" % (
                     proc.returncode, cmd, ("；" + tail[-1][:120]) if tail else ""))
+            else:
+                passed.append(d["id"])
 
     if not read_only:                    # 只读模式不写 telemetry
         run_at = datetime.now().isoformat(timespec="seconds")
+        conn.executemany("INSERT INTO check_result VALUES(?,?,?,?,?)",
+                         [(run_at, "R12", ident, 1, "") for ident in passed])
         for f in failures:
             conn.execute("INSERT INTO check_result VALUES(?,?,?,?,?)",
                          (run_at, f["rule"], f["target"], 0, f["detail"]))
@@ -1171,12 +1276,16 @@ def build_parser() -> argparse.ArgumentParser:
     gr.set_defaults(func=cmd_graph)
 
     br = add("brief", help="会话启动视图：待办、近 N 天更新与入口（只读）")
+    focus = br.add_mutually_exclusive_group()
+    focus.add_argument("--task", help="空格分隔关键词，匹配标题、锚点或正文")
+    focus.add_argument("--path", help="按仓库相对路径查询锚点与一跳关联")
     br.add_argument("--days", type=int, default=7, help="近期更新窗口天数（默认 7）")
     br.add_argument("--limit", type=int, default=8, help="列表最多显示条数（默认 8）")
     br.add_argument("--json", action="store_true", help="结构化输出")
     br.set_defaults(func=cmd_brief)
 
     c = add("check", help="跑规则校验")
+    c.add_argument("--review", action="store_true", help="额外提示正文中提及的失效编号")
     c.add_argument("--verify", action="store_true",
                    help="执行每个条目的 verify 命令（人工终端/CI 用；agent 非只读会被拒）")
     c.set_defaults(func=cmd_check)

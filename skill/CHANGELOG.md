@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（按任务回溯与失效引用检查）
+
+- 改动：brief 支持 --task 或 --path，按状态报告命中原因、锚点及最近的校验记录。R14 检查失效的 cites，正文提及用 check --review 复核。
+- 升级：更新 docs，无需改 hook 或迁移数据库。旧库没有成功记录时需结合历史时间判断。
+- 验证：python agent/docs/selftest_docs.py（18/18），python agent/docs/ai_doc.py --read-only check --review。
+
 ## 2026-12-23（稳定导出与批量读取）
 
 - 改动：索引只保存更新日期，停留天数由 brief 计算。导出和 R13 共用批量渲染，重复导出跳过内容相同的文件。dump 兼容旧时间戳头。

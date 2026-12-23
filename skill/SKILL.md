@@ -69,7 +69,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 python agent/hook/selftest.py              # 96/96 通过
 python agent/hook/doctor.py                # 判定通过，最近 10 分钟有宿主调用记录
 python agent/docs/ai_doc.py check          # 0 项不通过（结构校验）
-python agent/docs/ai_doc.py --read-only brief  # 会话启动视图
+python agent/docs/ai_doc.py --read-only brief  # 会话启动视图，可按需加 --task "关键词" 或 --path 相对路径
 ```
 
 `ai_doc.py check --verify` 会执行条目内 verify 命令，与 `mode.py set/reset`、`proc_guard record/clear` 同属 `R-STATE-WRITE`，由人工终端/CI 执行。

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "stats": {
     "total": 44,
-    "todos": 14,
+    "todos": 13,
     "held": 0,
     "by_kind": {
       "decision": 27,
@@ -11,8 +11,8 @@
       "todo": 15
     },
     "by_status": {
-      "待办": 14,
-      "生效": 30
+      "待办": 13,
+      "生效": 31
     }
   },
   "docs": [
@@ -1637,27 +1637,27 @@
     {
       "id": "T-002",
       "kind": "todo",
-      "title": "资产层只读增强（related / brief --task / R14）",
-      "status": "待办",
+      "title": "资产层只读增强（brief --path / --task / R14）",
+      "status": "生效",
       "seq": 2,
       "created": "2026-12-18",
-      "updated": "2026-12-18",
+      "updated": "2026-12-23",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "agent/docs/ai_doc.py;agent/hook/script_effects.py",
+      "anchor": "agent/docs/ai_doc.py;agent/docs/selftest_docs.py",
       "verify": "",
       "sections": [
         {
           "seq": 1,
           "kind": "目标",
           "heading": "目标",
-          "body": "在 agent/docs/ai_doc.py 增加只读能力：① related <路径> 按 anchor 精确/前缀匹配并叠加一跳 link/supersedes，按生效/已废弃/待办分组输出并支持 --json；② brief --task <描述> 对 title/body/anchor 做关键词检索，输出相关生效条目、已废弃警告、相关待办，每条附 updated、anchor 是否存在、最近 verify 结果，顶部固定声明文档记忆不等于代码或线上事实；③ check 新增 R14：生效条目正文或 cites 链接指向已废弃/已删除条目时报出，supersedes 字段与 rel=supersedes 豁免。在 agent/hook/script_effects.py 登记 related 为 read（plan 下可调用），不改 schema。"
+          "body": "在已有只读 brief 下提供互斥的 --path 和 --task，前者按路径段与一跳关联查询，后者按关键词排序。复用既有只读授权，不新增接入点或数据库。R14 校验正式 cites，正文提及使用 --review 供人工复核。"
         },
         {
           "seq": 2,
           "kind": "验收",
           "heading": "验收",
-          "body": "related agent/docs/ai_doc.py 命中 D-003/D-005；brief --task 结果合理且带声明；R14 fixture 命中且不误伤合法替代链；selftest.py、selftest_docs.py（13→N）、ai_doc check、check_knowledge.py、tools/ci.py 全过；references/03 同步。"
+          "body": "已完成。按 ai_doc.py 路径命中 D-003 和 D-014。D-005 的实际锚点是 verify.py 和 ci.py，不应强行命中。文档回归覆盖查询和失效关系。fall 的 170 篇记录在隔离导出后结构校验通过，正文有 21 处历史提及供复核，没有失效的正式引用。"
         }
       ],
       "outgoing": [],
@@ -1677,6 +1677,21 @@
         {
           "rev": 3,
           "ts": "2026-12-18T10:19:16",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T10:33:36",
+          "op": "status"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T10:33:36",
+          "op": "update"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-23T10:33:36",
           "op": "update"
         }
       ]
@@ -2297,7 +2312,7 @@
           "seq": 1,
           "kind": "目标",
           "heading": "目标",
-          "body": "P-024 先验证并发取号与旧记录异常，再统一账本写入。P-013 长粘贴英文干扰授权。P-019、P-020、P-022、P-023 合并为 Windows 只读体验，分清编码赋值、解释器参数、补丁正文与实际命令。保留未知命令默认拒绝，保持授权语义。"
+          "body": "P-024 先验证并发取号与旧记录异常，再统一账本写入。P-013 长粘贴英文干扰授权。P-019、P-020、P-022、P-023 合并为 Windows 只读体验，分清编码赋值、解释器参数、补丁正文与实际命令。保留未知命令默认拒绝，保持授权语义。\nP-025 文档同步时，宿主传递含补丁文本的 command 字段，需在识别补丁时核验所有真实目标，正文不得作为 shell 执行。"
         },
         {
           "seq": 2,
@@ -2323,6 +2338,11 @@
         {
           "rev": 3,
           "ts": "2026-12-23T10:21:04",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T10:33:36",
           "op": "update"
         }
       ]

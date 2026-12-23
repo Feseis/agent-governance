@@ -99,6 +99,9 @@ def _():
     code, out = run(A.cmd_check, verify=True, read_only=False)
     eq(code, 0, out)
     eq(marker.exists(), True, "--verify 应执行")
+    with contextlib.closing(A.connect(True)) as conn:
+        result = A.focus_data(conn, "示例", None, 1)
+        eq(result["groups"]["生效"]["items"][0]["verify"]["ok"], True)
     if "未执行" in out:
         raise AssertionError("执行后不应再提示未执行：%s" % out)
 
@@ -586,6 +589,71 @@ def _():
         raise AssertionError("未启用 export 的项目不应被自动创建阅读层")
     code, out = run(A.cmd_check, verify=False, read_only=False)
     eq(code, 0, out)
+
+
+@case("16 按路径查找精确锚点、目录和一跳，兼容反斜杠且不误匹配同前缀目录")
+def _():
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE doc SET anchor='src/main/file.py;other'")
+        for n, anchor in enumerate(("src/main2", "src/main", None, None, None), 2):
+            conn.execute("INSERT INTO doc(id,kind,title,status,anchor,created,updated) "
+                         "VALUES(?, 'decision','其他','生效',?,?,?)",
+                         ("D-%03d" % n, anchor, A.today(), A.today()))
+        conn.execute("UPDATE doc SET supersedes='D-004' WHERE id='D-001'")
+        conn.execute("INSERT INTO link VALUES('D-005','D-004','cites')")
+        conn.execute("INSERT INTO link VALUES('D-006','D-001','blocks')")
+        conn.commit()
+    before = check_result_count()
+    for path in (r"src\main\file.py", "./src/main/"):
+        code, out = run(A.cmd_brief, path=path, json=True, read_only=True)
+        eq(code, 0, out)
+        items = json.loads(out)["groups"]["生效"]["items"]
+        eq(sorted(i["id"] for i in items), ["D-001", "D-003", "D-004", "D-006"])
+        eq(items[0]["match"], "精确锚点")
+    eq(check_result_count(), before)
+    for path in (" ", "../x", r"C:\foo"):
+        eq(run(A.cmd_brief, path=path)[0], 2)
+
+
+@case("17 任务查询只读、关键词排序、分组限量与空结果")
+def _():
+    seed(verify="不得运行")
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE doc SET anchor='foo/Bar'")
+        conn.execute("INSERT INTO doc(id,kind,title,status,created,updated) "
+                     "SELECT 'D-002',kind,'正文','生效',created,updated FROM doc")
+        conn.commit()
+    with patch.object(A.subprocess, "run", side_effect=AssertionError("意外执行")):
+        for term in ("示例", "bar", "正文", "示例 BAR"):
+            code, out = run(A.cmd_brief, task=term, json=True, limit=1)
+            eq(code, 0, out)
+            group = json.loads(out)["groups"]["生效"]
+            eq(group["total"], 2 if term == "正文" else 1)
+            eq(len(group["items"]), 1)
+            eq(group["items"][0]["id"], "D-002" if term == "正文" else "D-001")
+        eq(run(A.cmd_brief, task="  ")[0], 2)
+        eq("无匹配" in run(A.cmd_brief, task="%" * 4096)[1], True)
+
+
+@case("18 失效引用、替代关系与正文历史说明分流")
+def _():
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+                     "SELECT 'D-002',kind,title,'已删除',2,created,updated FROM doc")
+        conn.execute("INSERT INTO section SELECT 'D-002',seq,kind,heading,body FROM section")
+        A.add_rev(conn, "D-002", "create", {})
+        conn.execute("UPDATE section SET body='旧 D-002，另有 D-0020' WHERE doc_id='D-001'")
+        for rel in (None, "supersedes", "cites"):
+            if rel:
+                conn.execute("INSERT INTO link VALUES('D-001','D-002',?)", (rel,))
+            conn.commit()
+            A.dump_db(conn)
+            code, out = run(A.cmd_check, read_only=True, review=True)
+            eq(code, 2 if rel == "cites" else 0, out)
+            eq(out.count("R14"), 0 if rel == "supersedes" else 1, out)
+        eq("请勿沿用" in run(A.cmd_brief, task="示例")[1], True)
 
 
 def main() -> int:
