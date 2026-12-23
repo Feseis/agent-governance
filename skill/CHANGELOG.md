@@ -6,7 +6,7 @@
 ## 如何确认当前版本
 
 1. 看 `<repo>/agent/CHANGELOG.md`（或 skill 产物的 `CHANGELOG.md`）最上面一条的日期；
-2. 跑 `python agent/hook/selftest.py`，看用例数（当前 96/96）；
+2. 跑 `python agent/hook/selftest.py`，看用例数（当前 104/104）；
 3. 产物源可用 `assets/SNAPSHOT.txt` 的逐文件哈希前 12 位核对；目标仓库用 `scripts/verify.py --target <repo>` 与 selftest 确认安装完整。
 
 ## 条目格式
@@ -14,6 +14,12 @@
 每条按顺序写：日期、改了什么、升级既有项目要做什么、验证命令。只记录真实发生过的改动，不补造历史。
 
 ---
+
+## 2026-12-23（安装路径与宿主配置校验）
+
+- 改动：verify 按事件分别核对默认和 Windows 命令中的脚本路径，检查 AGENTS.md 行内相对链接，标明关联工作树。探针退出时回收临时状态。协议校验覆盖本页的当前规则用例数。源仓库新增 evaluation/replay.py，供维护者只读对照下游导出及提示长度。
+- 升级：从新版打包目录运行 verify，无需重装即可检查已有配置。按提示修正断链和错接，改过命令后重新核对宿主信任。
+- 验证：源码运行 `python tools/ci.py`，产物运行 `python scripts/verify.py --target <项目目录>`。
 
 ## 2026-12-23（会话、账本与补丁判定）
 

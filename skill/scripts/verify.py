@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import unquote
 
 MECHANISM_WORDS = ("末词", "末 token", "do 结尾", "以 do 结尾", "以独立 do",
                    "末尾加 do", "末尾加 /do")
@@ -83,6 +84,94 @@ def _protected_dirty(target: Path) -> list:
     return [ln for ln in proc.stdout.splitlines() if ln.strip()]
 
 
+def workspace_kind(target: Path) -> str:
+    """区分独立目录、主工作区与使用 commondir 的关联工作树。"""
+    git_meta = target / ".git"
+    if not git_meta.exists():
+        return "独立目录"
+    if git_meta.is_file():
+        try:
+            raw = git_meta.read_text(encoding="utf-8", errors="replace").strip()
+            if raw.startswith("gitdir:") and (target / raw[7:].strip() / "commondir").is_file():
+                return "关联 worktree"
+        except (OSError, ValueError):
+            return "Git 工作区类型未知"
+    return "Git 工作区"
+
+
+def local_links(target: Path, text: str) -> tuple:
+    """检查正文行内链接。只探测仓库内的文件，跳过纯锚点和代码示例。"""
+    target = target.resolve()
+    errors, skipped = [], 0
+    fence = ""
+    for n, line in enumerate(text.splitlines(), 1):
+        marker = re.match(r"^\s*(~{3,}|`{3,})", line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence):
+                fence = ""
+            continue
+        if fence:
+            continue
+        line = re.sub(r"(`+).+?\1", "", line)
+        for match in re.finditer(r"\[[^\]\n]*\]\(\s*(?:<([^>]+)>|((?:\([^\s()]*\)|[^\s()])+))"
+                                 r"""(?:\s+["'][^"']*["'])?\s*\)""", line):
+            href = match[1] or match[2]
+            path = unquote(re.split(r"[?#]", href, 1)[0]).replace("\\", "/")
+            if not path:
+                continue
+            if re.match(r"^(?:[a-zA-Z][\w+.-]*:|/)", path):
+                skipped += 1
+                continue
+            try:
+                resolved = (target / path).resolve()
+                if not resolved.is_relative_to(target):
+                    skipped += 1
+                    continue
+                if resolved.exists():
+                    continue
+            except (OSError, RuntimeError, ValueError):
+                pass
+            errors.append("AGENTS.md:%d 链接不可达：%s" % (n, href))
+    return errors, skipped
+
+
+def hook_issues(target: Path, hooks: dict) -> list:
+    """只检查声明，不执行宿主命令。分别核对两个事件和平台覆盖命令。"""
+    issues = []
+    # 识别安装器两种平台的命令、相对路径及指向本工作区的绝对路径。
+    prefix = re.escape(target.resolve().as_posix().rstrip("/"))
+    pattern = re.compile(
+        r"""(?:^|[\s'"])(?:(?:\.|\$root|%s)/)?((?:agent|scripts)/[\w./-]+\.py)(?=$|[\s'";)])""" % prefix)
+    for event, script in (("UserPromptSubmit", "mode.py"), ("PreToolUse", "gate.py")):
+        expected = "agent/hook/" + script
+        groups = hooks.get(event)
+        found = False
+        for group in groups if isinstance(groups, list) else []:
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            for item in entries if isinstance(entries, list) else []:
+                if not isinstance(item, dict) or item.get("type", "command") != "command":
+                    continue
+                fields = ["command"] + (["commandWindows"] if "commandWindows" in item else [])
+                matched = []
+                for field in fields:
+                    cmd = item.get(field)
+                    paths = pattern.findall(cmd.replace("\\", "/")) if isinstance(cmd, str) else []
+                    matched.append(expected in paths)
+                    for path in paths:
+                        if ".." in Path(path).parts:
+                            continue
+                        if not (target / path).is_file():
+                            issues.append("%s.%s 缺少 %s" % (event, field, path))
+                if any(matched) and not all(matched):
+                    issues.append("%s 平台命令不一致" % event)
+                found |= all(matched)
+        if not found:
+            issues.append("%s 未接到 %s" % (event, expected))
+    return sorted(set(issues))
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="verify agent-kit installation")
     p.add_argument("--target", required=True)
@@ -112,13 +201,14 @@ def main() -> int:
         except Exception as exc:
             check("%s hooks.json 可解析" % name, False, str(exc))
             continue
-        events = list((data.get("hooks") or {}).keys())
-        cmds = json.dumps(data, ensure_ascii=False)
-        check("%s 两个事件都接上" % name,
+        config = data.get("hooks") if isinstance(data, dict) else None
+        config = config if isinstance(config, dict) else {}
+        events = list(config)
+        check("%s 声明两个事件" % name,
               {"PreToolUse", "UserPromptSubmit"} <= set(events),
               "实际：" + ", ".join(events or ["无"]))
-        check("%s gate 与 mode 都在命令里" % name,
-              "gate.py" in cmds and "mode.py" in cmds)
+        problems = hook_issues(target, config)
+        check("%s 事件对应脚本及路径" % name, not problems, "；".join(problems))
     if not found_hosts:
         check("hook 配置（宿主）", True,
               "未检测到 .trae/hooks.json 或 .codex/hooks.json，跳过；见 references/02-宿主接入.md")
@@ -130,7 +220,7 @@ def main() -> int:
     check(".gitignore 含忽略规则", gi_ok,
           "" if gi_ok else "缺少 agent/docs/docs.db 等条目")
 
-    # 3 AGENTS.md 不泄漏机制，且自身不腐化
+    # 3a AGENTS.md 形态、预算和本地引用
     agents = target / "AGENTS.md"
     leak = []
     if agents.exists():
@@ -157,7 +247,7 @@ def main() -> int:
               "" if not long_lines else
               "超长行：%s；请换行或迁出细则" % "、".join(
                   "第 %d 行(%d 字)" % item for item in long_lines[:5]))
-        bad_refs = []
+        bad_refs, skipped = local_links(target, text)
         for m in re.finditer(r"agent/knowledge/([A-Za-z0-9._-]+)/", text):
             lib = m.group(1)
             if lib.startswith("_"):
@@ -170,8 +260,8 @@ def main() -> int:
                 doc_id = m.group(1)
                 if not (export_dir / (doc_id + ".md")).is_file():
                     bad_refs.append("文档编号不存在：%s" % doc_id)
-        check("AGENTS.md 引用的知识库/文档编号存在", not bad_refs,
-              "；".join(sorted(set(bad_refs))))
+        check("AGENTS.md 链接和索引引用", not bad_refs,
+              "%s，跳过外部链接 %d 个。%s" % (workspace_kind(target), skipped, "；".join(sorted(set(bad_refs)))))
         multi = []
         for i, ln in enumerate(lines):
             if len(re.findall(r"agent/knowledge/[A-Za-z0-9._-]+/", ln)) >= 2:
@@ -301,20 +391,17 @@ def main() -> int:
     gate = target / "agent" / "hook" / "gate.py"
     mode = target / "agent" / "hook" / "mode.py"
     if gate.exists() and mode.exists():
-        state = Path(tempfile.mkdtemp(prefix="agkit-verify-"))
-        env = dict(os.environ, AGENT_KIT_STATE=str(state))
-        env.pop("AGENT_KIT_HOST", None)
-        event = json.dumps({"tool": "Write", "tool_input": {"file_path": "x.txt"}})
-
-        deny = run([sys.executable, str(gate)], target, stdin=event, env=env)
-        check("plan 下写操作被拒（退出码 2）", deny.returncode == 2,
-              "实际 %d" % deny.returncode)
-
-        run([sys.executable, str(mode), "set", "--msg", "probe do"], target,
-            stdin="", env=env)
-        allow = run([sys.executable, str(gate)], target, stdin=event, env=env)
-        check("build 下写操作放行（退出码 0）", allow.returncode == 0,
-              "实际 %d" % allow.returncode)
+        with tempfile.TemporaryDirectory(prefix="agkit-verify-") as state:
+            env = {"AGENT_KIT_STATE": state, "AGENT_KIT_HOST": "0"}
+            event = json.dumps({"tool": "Write", "tool_input": {"file_path": "x.txt"}})
+            deny = run([sys.executable, str(gate)], target, stdin=event, env=env)
+            check("plan 下写操作被拒（退出码 2）", deny.returncode == 2,
+                  "实际 %d" % deny.returncode)
+            setup = run([sys.executable, str(mode), "set", "--msg", "probe do"], target,
+                        stdin="", env=env)
+            allow = run([sys.executable, str(gate)], target, stdin=event, env=env)
+            check("build 下写操作放行（退出码 0）", setup.returncode == allow.returncode == 0,
+                  "模式设置 %d，闸门 %d" % (setup.returncode, allow.returncode))
 
     width = max(len(n) for n, _, _ in rows)
     for name, ok, detail in rows:

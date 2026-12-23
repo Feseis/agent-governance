@@ -330,6 +330,11 @@ def check(root: Path) -> list:
     hook_readme = require_file(root / "agent" / "hook" / "README.md")
     if hook_readme is not None and ("%d 组" % hook_n) not in hook_readme:
         errors.append("agent/hook/README.md 缺少当前用例数 %d 组" % hook_n)
+    changelog = require_file(root / "skill" / "CHANGELOG.md")
+    if changelog is not None:
+        header = changelog.partition("\n---\n")[0]
+        if "当前 %s" % hook_nn not in header:
+            errors.append("skill/CHANGELOG.md 版本说明需更新规则自测计数为 %s" % hook_nn)
 
     allowed_pass = {hook_nn, docs_nn}
     for rel in COUNT_HOOK_FILES:

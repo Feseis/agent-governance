@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -155,6 +156,37 @@ def check_source_no_personal_paths() -> None:
     print("  通过")
 
 
+def check_reachability(pkg: Path, target: Path) -> None:
+    """复用临时安装，负例不改宿主配置，不额外执行目标命令。"""
+    verify = runpy.run_path(str(pkg / "scripts" / "verify.py"))
+    links = verify["local_links"]
+    issues = verify["hook_issues"]
+    fixture = target.parent / "worktree"
+    fixture.mkdir()
+    (fixture / ".git").write_text("gitdir: meta", encoding="utf-8")
+    (fixture / "meta").mkdir()
+    (fixture / "meta" / "commondir").write_text("..", encoding="utf-8")
+    text = ("[手册](guide%20v1.md#example) [外链](https://example.org) [锚点](#intro)\n"
+            "[跨仓库](../other/docs.md) `[示例](skip)`\n~~~\n[示例](skip)\n~~~")
+    errors, skipped = links(fixture, text)
+    if (verify["workspace_kind"](fixture) != "关联 worktree" or skipped != 2
+            or len(errors) != 1 or "AGENTS.md:1" not in errors[0] or "guide%20v1.md" not in errors[0]):
+        raise CiError("关联 worktree 失效链接定位异常：%s" % errors)
+    (fixture / "guide v1.md").touch()
+    if links(fixture, text)[0]:
+        raise CiError("有效链接误报")
+    if links(target, "[手册](agent/hook/README.md) [脚本](agent/docs/ai_doc.py)")[0]:
+        raise CiError("安装目录内的文档与脚本应可达")
+    config = json.loads((target / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]
+    prompt, tool = config["UserPromptSubmit"], config["PreToolUse"]
+    if not issues(target, {"UserPromptSubmit": tool, "PreToolUse": prompt}):
+        raise CiError("未识别两个事件的脚本错接")
+    prompt[0]["hooks"][0]["commandWindows"] = "python scripts/missing.py"
+    if "scripts/missing.py" not in " ".join(issues(target, config)):
+        raise CiError("未定位平台命令中缺失的脚本")
+    print("[ci] 关联 worktree 链接、事件错接与平台路径检查通过")
+
+
 def smoke_install(pkg: Path, parent: Path) -> None:
     target = parent / "target"
     target.mkdir(parents=True, exist_ok=True)
@@ -163,6 +195,7 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     text = agents.read_text(encoding="utf-8")
     agents.write_text(re.sub(r"\{\{[^}]+\}\}", "demo", text), encoding="utf-8")
     run("安装验证", [pkg / "scripts" / "verify.py", "--target", target])
+    check_reachability(pkg, target)
 
     hooks_path = target / ".codex" / "hooks.json"
     installed = json.loads(hooks_path.read_text(encoding="utf-8"))

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "stats": {
     "total": 44,
-    "todos": 11,
+    "todos": 10,
     "held": 0,
     "by_kind": {
       "decision": 27,
@@ -11,8 +11,8 @@
       "todo": 15
     },
     "by_status": {
-      "待办": 11,
-      "生效": 33
+      "待办": 10,
+      "生效": 34
     }
   },
   "docs": [
@@ -1602,10 +1602,10 @@
       "id": "T-001",
       "kind": "todo",
       "title": "环境可达性检查（verify.py）",
-      "status": "待办",
+      "status": "生效",
       "seq": 1,
       "created": "2026-12-18",
-      "updated": "2026-12-18",
+      "updated": "2026-12-23",
       "supersedes": null,
       "deleted_at": null,
       "anchor": "skill/scripts/verify.py;tools/ci.py",
@@ -1615,13 +1615,13 @@
           "seq": 1,
           "kind": "目标",
           "heading": "目标",
-          "body": "在 skill/scripts/verify.py 增加两项确定性检查：① 解析 AGENTS.md 标准 Markdown 相对链接（跳过外链与锚点，不解析 Obsidian 双链），以 realpath 校验目标存在并输出当前是否为 worktree；② 从 .trae/hooks.json 命令中抽取 agent/...py、scripts/...py 路径并核对存在。外链或无法本地解析的跨仓库路径跳过并提示，不算失败。校验项由 19 增至 21，同步 docs/使用说明书.md、skill/references/04-排障与验收.md 与 CHANGELOG。"
+          "body": "在 verify 既有的引用检查和事件检查里覆盖 AGENTS.md 行内相对链接、关联工作树、Trae 和 Codex 的事件脚本及 Windows 命令。不运行配置内的命令，跨仓库链接提示跳过。检查总数随宿主数量变化，无需增加单独入口。"
         },
         {
           "seq": 2,
           "kind": "验收",
           "heading": "验收",
-          "body": "构造主仓链接有效、worktree 链接失效两个 fixture，后者 FAIL 并点名文件与链接目标；外链不误报；py -3 tools/ci.py 全过（verify 21/21，跳过 hooks 20/20）。"
+          "body": "临时安装夹具覆盖有效链接、工作树失效链接与行号定位、跨仓库和外部链接、代码示例、事件互换、平台命令缺失脚本。本仓库和 fall 的两个宿主均通过静态路径核对。运行时接线另见 T-003。"
         }
       ],
       "outgoing": [],
@@ -1642,6 +1642,21 @@
           "rev": 3,
           "ts": "2026-12-18T10:19:14",
           "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T14:40:36",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T14:40:36",
+          "op": "update"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-23T14:40:36",
+          "op": "status"
         }
       ]
     },
@@ -1776,7 +1791,7 @@
       "status": "待办",
       "seq": 4,
       "created": "2026-12-18",
-      "updated": "2026-12-18",
+      "updated": "2026-12-23",
       "supersedes": null,
       "deleted_at": null,
       "anchor": "evaluation/pilot/README.md",
@@ -1793,6 +1808,12 @@
           "kind": "验收",
           "heading": "验收",
           "body": "形成可复跑评测资产与报告（位于 evaluation/），至少能在接入前后拉开可量化差异；真实试点有真实使用记录回传并按 M-001 留痕。"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-23 新增 evaluation/replay.py 与 evaluation/roadmap.md 对照结果。使用同一份 fall 快照，171 篇文档的导出 SELECT 由 523 降至 4。独立工作树断链、会话隔离与并发登记已进入回归，真实试点仍需采集沟通和返工数据。"
         }
       ],
       "outgoing": [],
@@ -1812,6 +1833,11 @@
         {
           "rev": 3,
           "ts": "2026-12-18T10:19:26",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T14:40:36",
           "op": "update"
         }
       ]
@@ -2115,7 +2141,7 @@
       "status": "待办",
       "seq": 10,
       "created": "2026-12-20",
-      "updated": "2026-12-20",
+      "updated": "2026-12-23",
       "supersedes": null,
       "deleted_at": null,
       "anchor": "docs/使用说明书.md;agent/knowledge/README.md;agent/hook/mode.py",
@@ -2125,13 +2151,13 @@
           "seq": 1,
           "kind": "目标",
           "heading": "目标",
-          "body": "按使用说明书 §7.4，在已接入的真实项目（fall）同步本轮模板/规则后试跑外部检索入库协议与每轮外搜提醒：确认 AGENTS 知识库段指针、来源/检索日期字段、plan 只读与 build 落盘、无匹配库处理、提醒文案在真实项目无矛盾或误报。当前环境无 fall 目录，待有环境时执行。"
+          "body": "按使用说明书 §7.4，在 fall 侧人工升级后复核外部检索入库协议与每轮提醒。核对知识库入口、来源和检索日期字段、只读与写入边界以及无匹配库时的处理。"
         },
         {
           "seq": 2,
           "kind": "验收",
           "heading": "验收",
-          "body": "在 fall 从产物目录人工终端同步 hook+knowledge（--only hook,knowledge --force --host none）并核对 selftest 当前基线（81/81）、verify 20/20、check_knowledge；试跑一条外部检索入库（build）与 plan 只读待写入路径并记录结果；若发现模板/协议冲突则回流修订后再打包。"
+          "body": "在 fall 人工同步组件后以当前产物的 selftest、verify 与知识库校验为准。用真实需要外部资料的任务核对 build 入库和 plan 待写入。仅做静态只读回放不能视为通过。"
         }
       ],
       "outgoing": [],
@@ -2156,6 +2182,16 @@
         {
           "rev": 4,
           "ts": "2026-12-20T19:25:38",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T14:40:37",
+          "op": "update"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-23T14:40:37",
           "op": "update"
         }
       ]
@@ -2276,7 +2312,7 @@
       "status": "待办",
       "seq": 13,
       "created": "2026-12-21",
-      "updated": "2026-12-21",
+      "updated": "2026-12-23",
       "supersedes": null,
       "deleted_at": null,
       "anchor": "prompts/07-AGENTS瘦身.md",
@@ -2293,6 +2329,12 @@
           "kind": "验收",
           "heading": "验收",
           "body": "fall 跑新版 verify.py --target .：字符 ≤6000（硬 8000）、单行 ≤240、无场景入口多库告警、引用存在；check_knowledge.py --target . --strict、ai_doc.py check、doctor、selftest 全过；迁出内容有明确去向。"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-23 只读对照 fall 的 AGENTS.md，5035 字符，最长行 251 字符。总量符合软预算，单行超过 240 字建议值。未变更下游，迁移完整性与实际接线仍待 fall 侧验收。"
         }
       ],
       "outgoing": [],
@@ -2312,6 +2354,11 @@
         {
           "rev": 3,
           "ts": "2026-12-21T10:34:31",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T14:40:37",
           "op": "update"
         }
       ]
