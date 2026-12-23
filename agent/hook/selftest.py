@@ -15,12 +15,16 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import _common as C
+import doctor
 import fs_guard
 import gate
 import mode
@@ -2363,6 +2367,133 @@ def _():
     code, rule, _, _ = gate.decide(ev, mode="build")
     eq(code, C.DENY, "code")
     eq(rule, "R-PROTECTED", "rule")
+
+
+@case("97 同一账本并发登记编号唯一，同时关闭只成功一次")
+def _():
+    with tempfile.TemporaryDirectory() as tmp, patch.object(C, "state_dir", return_value=Path(tmp)):
+        barrier = Barrier(8)
+
+        def add(i):
+            barrier.wait(timeout=10)
+            return pending.add_item("todo", str(i))["id"]
+
+        def close(_):
+            try:
+                pending.resolve_item("P-001", "T-001")
+                return 1
+            except ValueError as exc:
+                if "未找到打开状态" not in str(exc):
+                    raise
+                return 0
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            ids = list(pool.map(add, range(16)))
+            eq(len(set(ids)), 16)
+            eq(sum(pool.map(close, range(4))), 1)
+        eq(len(pending.open_items()), 15)
+
+
+@case("98 账本末行缺换行可继续写，重号和坏行可见且阻止追加")
+def _():
+    with tempfile.TemporaryDirectory() as tmp, patch.object(C, "state_dir", return_value=Path(tmp)):
+        path = Path(tmp) / pending.PENDING_NAME
+        pending.add_item("todo", "旧记录")
+        line = path.read_bytes().rstrip()
+        path.write_bytes(line)
+        eq(pending.add_item("todo", "新记录")["id"], "P-002")
+        eq(len(pending.open_items()), 2)
+        for bad in (line, b"{"):
+            body = line + b"\n" + bad
+            path.write_bytes(body)
+            eq("异常" in mode._pending_summary(), True)
+            try:
+                pending.add_item("todo", "不能静默丢数据")
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("损坏账本不应继续取号")
+            eq(path.read_bytes(), body)
+
+
+@case("99 补丁 command 字段按实际目标检查，教学正文不误触命令守卫")
+def _():
+    text = ("*** Begin Patch\n*** Update File: AGENTS.md\n@@\n"
+            "+agent/hook/mode.py\n+pip install foo\n+rm -rf demo\n*** End Patch")
+    for key in ("command", "cmd", "input"):
+        ev = {"tool": "apply_patch", "tool_input": {key: text}}
+        eq(gate.decide(ev, mode="build")[0], C.ALLOW)
+        eq(gate.decide(ev, mode="plan")[0], C.DENY)
+        ev["tool_input"][key] = text.replace("AGENTS.md", "agent/hook/mode.py")
+        eq(gate.decide(ev, mode="build")[1], "R-PROTECTED")
+    eq(C.extract_command({"tool": "shell", "command": text}), text)
+
+
+@case("100 补丁移动、删除、混合命令和未知目标保持拒绝")
+def _():
+    for body in ("*** Delete File: *.md", "*** Delete File: agent/docs",
+                 "*** Update File: x\n*** Move to: agent/hook/y",
+                 "*** Add File: x\n+x\n*** Update File: agent/hook/y", "bad"):
+        ev = {"tool": "apply_patch", "command": "*** Begin Patch\n%s\n*** End Patch" % body}
+        eq(gate.decide(ev, mode="build")[0], C.DENY, body)
+    ev = {"tool": "apply_patch", "tool_input": {"command": "git status",
+          "input": "*** Begin Patch\n*** Add File: x\n+x\n*** End Patch"}}
+    eq(gate.decide(ev, mode="build")[0], C.DENY)
+
+
+@case("101 Windows 只读 UTF-8 参数与控制台赋值、写入、未知参数分流")
+def _():
+    def decide(cmd):
+        return gate.decide({"tool": "shell", "command": cmd}, mode="plan")
+    for flag in ("-X utf8", "-Xutf8"):
+        eq(decide("py -3 %s agent/hook/pending.py list" % flag)[0], C.ALLOW)
+        eq(decide("python %s agent/docs/ai_doc.py --read-only brief --task 导入" % flag)[0], C.ALLOW)
+        eq(decide("python %s agent/docs/ai_doc.py new --title x" % flag)[0], C.DENY)
+    eq(decide("python -X unknown agent/hook/pending.py list")[0], C.DENY)
+    eq(decide("Get-Content -Encoding UTF8 README.md")[0], C.ALLOW)
+    result = decide("[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content README.md")
+    eq(result[0], C.DENY)
+    eq("Get-Content -Encoding UTF8" in result[3], True, result[3])
+
+
+@case("102 长日志后独立执行行与否定、问句、引号、围栏")
+def _():
+    log = "which file can I move to here?\n" * 300
+    for marker in (" do", " /do"):
+        eq(mode.classify(log + "请修复这个问题。" + marker), "build")
+        for msg in ("不要", "What should I", log + "修复这个问题吗", log + "请不要修改",
+                    log + "只看日志", '“' + log + "执行", "'''" + log + "继续",
+                    chr(96) * 3 + "\n" + log + "修复"):
+            eq(mode.classify(msg + marker), "plan", msg[-22:])
+
+
+@case("103 消息槽证据与固定上下文预算，消息原文不入槽")
+def _():
+    payload = json.dumps({"session_id": "probe", "prompt": "private sample do"})
+    with patch.dict(os.environ, AGENT_KIT_HOST="1"), patch.object(sys, "stdin", io.StringIO(payload)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            mode.cmd_set(argparse.Namespace(msg=None, stdin_json=True))
+    slot = C.load_mode("probe")
+    eq("private" in str(slot), False)
+    eq("已观察到" in doctor.prompt_evidence([slot], slot["ts"], 10), True)
+    eq("窗口外" in doctor.prompt_evidence([slot], slot["ts"] + 700, 10), True)
+    eq("未确认" in doctor.prompt_evidence([{"ts": 5}], 10, 10), True)
+    for name in ("plan", "build"):
+        eq(len(mode.render_context(name)) <= 400, True)
+
+
+@case("104 进程探测失败保留待确认，探活恢复可正常关闭")
+def _():
+    proc_guard._save([])
+    proc_guard.record("npm run dev", 123)
+    with patch.object(proc_guard, "_alive", return_value=None):
+        item = proc_guard.pending()[0]
+        eq(item["status"], "running")
+        eq(item["needs_confirm"], True)
+        eq(proc_guard.clear_scope(exited=True), 0)
+    with patch.object(proc_guard, "_alive", return_value=False):
+        eq(proc_guard.pending()[0]["status"], "exited")
+        eq(proc_guard.clear_scope(exited=True), 1)
 
 
 def main() -> int:

@@ -27,9 +27,17 @@
 | `net_guard.py` | 下载与依赖拉取红线 | 被 gate 调用 |
 | `script_effects.py` | 治理脚本效果单一真源（子命令/写面/选项解析/脚本身份） | 被 cmd_policy 调用 |
 | `proc_guard.py` | 长时进程登记与残留检查（running/exited/stale 状态机） | 被 gate 调用 / 收尾时手动 |
-| `selftest.py` | 96 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
+| `selftest.py` | 104 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
 | `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、审计 `--stats`/`--denies`/`--since`/`--rules`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
 | `sqlite_ro.py` | 受控只读 sqlite 查询（URI `mode=ro` + `query_only` + authorizer 仅允许读；单条 SQL、拒绝点命令与写函数、行数上限）；plan/build 只读放行 | 需要只读取数时（替代直接 `sqlite3`） |
+
+## 消息、补丁和并发
+
+粘贴英文日志后，另起一行写明中文执行要求，例如“请修复这个问题。do”。仅此类独立行缩小英文助动词的匹配范围，未闭合引号和代码围栏仍检查全文。否定和疑问保留只读。新会话槽只保留消息摘要哈希，不保存原话尾部。doctor 分列消息槽和工具审计，并按当前数据估算固定、常规和首轮注入字符数。
+
+完整的 apply_patch 补丁即使用 command 字段传递，也只分析声明的增改删和移动目标。缺少目标或混入独立命令时拒绝。Shell 中的命令照常检查。Windows 读取中文文件可用 Get-Content -Encoding UTF8。已登记的 Python 入口支持 -X utf8，其他解释器参数仍按原策略处理。
+
+pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关闭，再追加并同步。超时、重号、坏行会报错，先人工核对原始记录。锁文件可以保留，进程退出自动释放。不要让新旧版本同时写同一账本。
 
 ## 判定顺序
 
@@ -43,19 +51,19 @@
    - `exec`：任意脚本与解释器（`python -c`、未知 `-m` 模块、自定义脚本、`sh -c` 等）；
    - `eval`：含 `$(`、反引号、`<(`、`>(` 等命令替换；
    - `unknown`：其他；引号未闭合直接判为解析失败（fail-closed）。
+3b. git 策略（所有模式）：`git push` 拒绝（`R-GIT-PUSH`）；`git remote add/remove/rm/rename/set-url/set-branches/set-head/prune` 拒绝（`R-GIT-REMOTE`）；`git reset`、`git checkout/restore/switch`（`-b`/`-c` 创建分支豁免）、`git stash`（`list`/`show` 豁免）、`git apply/merge/rebase/cherry-pick/revert/clean/am` 拒绝（`R-GIT-REWRITE`）；powershell/cmd 包装段做同样规则的字符串兜底。`git add`/`git commit` 等本地操作在 build 放行。
 4. 状态写判定（所有模式）：命中 `state` 段即拒（`R-STATE-WRITE`），状态与条目 verify 只由宿主事件、人工终端或 CI 管理。
 5. 未解析写目标判定：`write` 段的写目标含变量动态展开、通配或命令替换时拒（`R-UNRESOLVED-TARGET`）；同命令内 `VAR=字面量` / PowerShell `$var = 字面量` 可静态传播。
 6. 受保护路径判定（所有模式）：只读段永远放行；`write`/`delete` 段只看声明或解析出的真实写入/删除/移动目标；`exec`/`eval`/`unknown` 段看命令里的路径参数（build 下 `exec`/`eval` 另做行内路径字样兜底）。路径按 realpath 比较，覆盖 `..`、反斜杠、盘符、大小写、8.3 短名与符号链接/junction。命中即拒（`R-PLAN-PROTECTED` / `R-PROTECTED`）。`protected_paths` 配置优先：即使对白名单脚本，真实写目标落在受保护范围仍拒。plan 下含控制流（`for/while/if` 等）的命令先归因 `R-PLAN-SHELL`（控制流提示），不再被循环头/体里的路径字样误判 `R-PLAN-PROTECTED`；build 下仍保留受保护路径 token 兜底。
-6b. git 策略（所有模式）：`git push` 拒绝（`R-GIT-PUSH`）；`git remote add/remove/rm/rename/set-url/set-branches/set-head/prune` 拒绝（`R-GIT-REMOTE`）；`git reset`、`git checkout/restore/switch`（`-b`/`-c` 创建分支豁免）、`git stash`（`list`/`show` 豁免）、`git apply/merge/rebase/cherry-pick/revert/clean/am` 拒绝（`R-GIT-REWRITE`）；powershell/cmd 包装段做同样规则的字符串兜底。`git add`/`git commit` 等本地操作在 build 放行。
 7. plan 模式下：
    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
    - 已知写命令（gradle/git 写/pip/curl 等）→ 拒绝（`R-PLAN-CMD`）；
-   - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only`，控制流提示拆成单条只读命令，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；
+   - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only`，控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；
    - 未知工具 → 拒绝（`R-PLAN-UNKNOWN`）。
 8. 删除红线、网络红线（与模式无关）。
 9. 登记长时进程，放行。
 
-所有拒绝的 hint 末尾附统一动作：被拒即停，不拆命令、不换工具/语言重试，给方案或请用户以 `do` 授权。
+所有拒绝的 hint 末尾附统一动作：被拒即停，不拆命令、不换工具/语言重试，说明原因与方案，仅需写入或执行时申请 `do`。
 
 只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
 治理脚本按“子命令 + 参数实例”声明效果（选项重复取最后值、`allow_abbrev=False`）：
@@ -145,7 +153,7 @@ payload / data / event_data             -> 包裹层，会自动展开
 - **文件写了不等于生效**：还要在 设置 > Hooks 里启用项目 Hook 并信任目录；否则配置不会执行。排障看 输出 面板的 `Agent Hooks` 日志。
 - 上面的命令是 PowerShell 语法（Windows）。macOS/Linux 把 `$env:AGENT_KIT_HOST='1';` 换成 `AGENT_KIT_HOST=1`，`py -3` 换成 `python3`。
 
-**所有宿主通用的一条**：如果宿主没有用户消息事件，就只能由 agent 主动调 `mode.py set`——**这时闸门强度取决于 agent 是否照做，不构成强制**。默认不按时间过期，也就是漏调会一直沿用上一次判定。要兜底有两条路：接上消息事件，或把 `config.json` 的 `mode_ttl_min` 设成正数启用绝对上限。
+- 缺少用户消息事件时，已有授权可能延续。请恢复接线，必要时由人工终端重置。agent 自行调用 `mode.py set/reset` 会被拒绝。
 
 ## 宿主工具覆盖检查
 
@@ -182,7 +190,7 @@ payload / data / event_data             -> 包裹层，会自动展开
 
 | 路径 | 内容 |
 |---|---|
-| `modes/s-<hash>.json` | 每个会话一个槽：`{mode, msg_sha, session_id, ts, tail, authorized_download}` |
+| `modes/s-<hash>.json` | 每个会话一个槽：`{mode, msg_sha, session_id, ts, host_prompt, authorized_download}` |
 | `modes/manual.json` | 人工终端通配槽（`session_id="*"`） |
 | `config.json` | `{mode_ttl_min, allow_network, protected_paths, proc_nopid_stale_hours, proc_retention_days}`；`mode_ttl_min: 0` = 不按时间过期；无 pid 登记超 `proc_nopid_stale_hours`（默认 2）标 stale 默认忽略，`exited/stale` 超 `proc_retention_days`（默认 30）保存时清理 |
 | `audit.jsonl` | 每次判定的追加日志（含放行，带 mode / rule / host / session 会话指纹 / cmd 命令摘要，超过 2MB 轮转） |
@@ -212,4 +220,4 @@ python agent/hook/selftest.py
 
 Windows 上若 `python` 是应用商店占位符，用 `py -3 agent\hook\selftest.py`。
 
-96 组全过才允许装进宿主。覆盖：在既有 79 组基础上新增交付可见性注入（build 上下文含交付可见性/入口可达/目标可见、API 200≠可见）与验证分级与停止条件注入（验证档/停止条件/通过即停与失败归类）；此前包含触发摘要统一预算渲染（6 库 16–26 字长 hint 不静默丢弃/可截断带 `…`/元数据守恒、库数×hint 长度矩阵不丢库不超预算、极端骨架 over_budget 显式省略）与改动判定协议注入（触发条件/结构判定四格/边界矩阵/happy path 提醒）（用例总数 79，后续扩至 82）；此前包含触发清单 `hint` 注入与 `note` 不注入、`sqlite_ro.py` 只读查询拒绝写 SQL/PRAGMA/ATTACH/多语句/点命令/写函数及 plan 白名单与直接 `sqlite3` 提示、doctor `--since`/`--denies`/指纹统计/挂起项展示与 pending 摘要无损短标签、引号/转义词法（转义 `$` 与单引号/引号内字面量、活跃变量/命令替换/通配边界、受保护路径仍拒、引号内重定向往返）、`netstat` 只读诊断管道放行与写重定向/未知命令拒绝、audit 规则指纹与 `cmd_len`/`reason` 脱敏断言、会话挂起账本（plan 可 add/list、resolve/drop 仅 build、编号/长度/未知子命令边界、上下文原则词/挂起摘要/问答确认≠授权注入）、触发摘要 L2 带短 scope 关键词、非 shell 工具 `script` 字段不按命令解析与 BrowserEvaluate 只读放行、plan 只读控制流归因（`R-PLAN-SHELL`）与 build 受保护兜底、`install.py --only hook --force` 同步 `CHANGELOG.md`、触发摘要 L1/L2 标注 `actions` 需自查断言；更早包含 git 推送/远端变更/整仓还原全模式拦截与 build 下本地 commit、只读子命令放行断言、`triggers.json` 摘要生成/截断/缺失与每次用户消息注入、PowerShell `-Command` 内层只读语义与会话首轮 brief 摘要注入、只读 `date`/`get-date` 与 plan/build 上下文复述对齐提醒；其余包括治理脚本只读动作/状态写、ai_doc 写目标与自由文本分离/`--out` 越界与动态目标拒绝、只读动词写出口与常量传播/动态目标 fail-closed、plan 控制流提示与赋值/只读管道放行、Schedule 只读 action、受保护路径解析、proc_guard 状态机（stale/待确认/坏记录/选择性清理/只读契约）、install.py 写面声明（hook 受保护、docs/knowledge/dry-run 放行、重复选项与缩写）、`-m` 模块调用与脚本身份（规范模块生效、影子模块与仓库外同名脚本 fail-closed）；原有覆盖包括末词闸门与 `/do`、成对中文引号、Windows 路径写法、Shell 复合只读命令与 PowerShell 输出命令、非文件写工具 plan 放行与 Agent/DeferExecuteTool 拒绝、中文句读分隔与英文问句防空转、尾标点与大写、否定与代码块、plan 下写文件/构建命令/git 写/安装下载、plan 下未知工具、plan 下受保护路径、plan 下只读命令放行、plan 下只读看源码、plan 下诊断脚本、plan 下 shell 写操作、管道/命令替换绕过、单 `&` 与引号内管道、git 只读子命令收紧、PowerShell 只读 cmdlet、删除单文件/目录/通配/递归、三种删除写法、授权下载与跨会话失效、未绑定会话回落 plan、build 下治理文件只读、状态缺失、长任务不因时间过期、换会话不继承授权、下载授权不被新消息撤销、只读工具精确白名单、空事件拒绝、内部异常 fail-closed、进程残留判定、审计字段、放行审计心跳、`.github` 不被误伤、宿主 stdin JSON 取原话、Trae 标准工具名映射、ai_doc 只读标记、跨会话授权互不覆盖、无会话消息不落盘与人工通配、会话槽有界清理、本机回环 HTTP 豁免、proc_guard 只读检查、audit 会话指纹与命令摘要、受保护路径按目标判定（`.git` 只读放行/真实写入仍拒/行内代码兜底/只读重定向放行）、任意执行 plan 设计拒绝、删除按分段与显式目标判定（复合命令不误伤/多文件点名允许/通配递归仍拒）、cd 目录跟踪、find -delete/-exec 拒绝、行内字符串拼接兜底、diff/cmp 等只读动词与引号内重定向/空设备/heredoc/赋值边界、audit 命令摘要脱敏。
+104 组全过才允许装进宿主。用例名称和验收条件见 `selftest.py`，包括并发取号、损坏账本、补丁目标、中文执行行、进程探测失败、消息证据和提示预算。

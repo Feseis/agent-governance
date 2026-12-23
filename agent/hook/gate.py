@@ -1,7 +1,7 @@
 """总闸：mode + 工具 + 命令 → 放行或拒绝。
 
 宿主 PreToolUse 事件从 stdin 进来，判定结果用退出码表达。
-fail-closed：状态缺失 / 过期 / 事件不可解析 / 工具未知，一律按最严格处理。
+无有效授权回落 plan。普通未知工具在 plan 下拒绝，build 仍检查参数和各守卫。
 
 Shell 命令由 cmd_policy 解析成段后按能力（read/write/delete/state/exec/unknown）判定；
 受保护路径只看真实写入/删除目标与非只读命令里的路径参数，不再整串子串匹配。
@@ -40,7 +40,7 @@ PLAN_DENY_CMDS = [
     r"\bdeploy\b",
 ]
 
-STOP_HINT = "被拒即停：不要拆命令、换工具或换语言重试；给方案或请用户以 do 授权"
+STOP_HINT = "被拒即停，勿拆命令或换工具绕过。说明原因与方案，仅需写入或执行时申请 do"
 
 GIT_REMOTE_MUTATIONS = {"add", "remove", "rm", "rename", "set-url",
                         "set-branches", "set-head", "prune"}
@@ -202,7 +202,7 @@ def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
     if any((s.get("verb") or "") in P.CONTROL_FLOW_WORDS for s in segments):
         return (C.DENY, "R-PLAN-SHELL",
                 "plan 模式下只允许只读命令：%s" % cmd[:80],
-                "plan 不支持控制流（for/while/if 等），请拆成单条只读命令")
+                "plan 不支持控制流（for/while/if 等），请先说明所需检查和替代方案")
     bad = next((s for s in segments if s["cap"] != "read"), None)
     cap = bad["cap"] if bad else "unknown"
     shown = (bad.get("raw") if bad else cmd) or cmd
@@ -217,7 +217,9 @@ def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
                 "plan 模式下只允许只读命令（非只读段：%s）" % shown[:120], hint)
     if cap == "unknown":
         hint = "未识别命令不在只读白名单；改用只读工具/白名单命令，或让用户以 do 授权"
-        if "sqlite3" in cmd:
+        if "outputencoding" in shown.lower():
+            hint = "控制台编码赋值改变会话状态。读取中文文件可预先选 Get-Content -Encoding UTF8，Python 只读入口支持 -X utf8"
+        elif "sqlite3" in cmd:
             hint = ("直接 sqlite3 无法静态保证只读；改用 "
                     "py -3 agent/hook/sqlite_ro.py --db <库> --sql \"SELECT ...\"")
         return (C.DENY, "R-PLAN-SHELL",
@@ -284,7 +286,10 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
     elif kind == "shell":
         analysis = {"ok": False, "segments": [], "all_read": False}
 
-    if kind != "shell" and not cmd:
+    if tool.lower() == "apply_patch" and (cmd or not C.patch_paths(event)):
+        return _with_stop((C.DENY, "R-PATCH-INPUT", "无法确认补丁目标或混入独立命令",
+                           "请核对宿主传入的补丁格式"))
+    if kind != "shell" and (not cmd or C.patch_paths(event)):
         guarded = C.hits_protected(event, config)
         if guarded:
             rule = "R-PLAN-PROTECTED" if mode == "plan" else "R-PROTECTED"

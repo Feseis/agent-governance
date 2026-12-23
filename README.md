@@ -66,7 +66,7 @@ __pycache__/
 | 检查 | 命令 | 期望 |
 |---|---|---|
 | 全量校验 | `py -3 tools/ci.py` | 退出码 0，自检/打包哈希/临时安装全过 |
-| hook 逻辑 | `python agent/hook/selftest.py` | 96/96 通过 |
+| hook 逻辑 | `python agent/hook/selftest.py` | 104/104 通过 |
 | hook 接线 | `python agent/hook/doctor.py` | 判定通过，审计有记录 |
 | 闸门生效 | 发一条不以 do 结尾的消息，要求改文件 | 被拒或只出方案，无文件变化 |
 | 闸门放行 | 同一条消息末尾加 do | 正常写入 |
@@ -88,16 +88,16 @@ __pycache__/
 
 ## 已知限制
 
-- 宿主若不提供用户消息事件，`mode.py` 只能由 agent 主动调用；漏调时状态不变，会一直沿用上一次判定（默认不按时间过期）。
+- 缺少用户消息事件时，已有授权可能延续。请恢复接线，必要时由人工终端重置。agent 自行调用 `mode.py set/reset` 会被拒绝。
 - plan 是单向门：治理文件（`agent/hook`、状态目录）在所有模式下对 agent 只读，agent 无法改 `mode.py`、`config.json` 或 hook 代码提权；出口只有用户下一条 `do`/`/do` 或人工终端执行。
 - 模式状态按会话分槽（`modes/`）：不同会话互不覆盖、互不继承；写入时清理超过 30 天未更新的槽，会话槽超过 100 个时清理最旧槽（保留 manual 与当前槽）。被清理会话下落回 plan，需要重发 `do`。
 - plan 模式只放行白名单内的只读命令与只读工具，自定义脚本（含知识库「可执行检查」）会被拒（`R-PLAN-SHELL`），属设计拒绝；放到 build 授权轮/交付链路执行，不要绕过。
 - 没有影子模式（默认直接拦截）：误判只能改脚本，所以 `selftest.py` 是唯一安全网，改动规则后必须重跑。
-- `ai_doc.py` 的检索是 `LIKE`，数据量大时可升级为 FTS5（`schema.sql` 末尾有注释）。
+- `ai_doc.py --read-only brief` 可按 `--task` 关键词或 `--path` 路径查找相关记录，`search` 保留原来的 `LIKE` 查询。
 - `verify` 是会执行的命令，只写你自己信任的内容；它证明"结论仍成立"，不证明"结论正确"。
 - 删除红线只判定"是否显式点名具体文件"（不含目录/通配/递归），不判断该文件是否重要——重要性请写进 `config.json` 的 `protected_paths`。
 - 宿主 Hook 覆盖不全：Trae 实测 `DeleteFile` 不触发 PreToolUse，可在 plan 下删除文件，绕过删除红线与写保护；`TodoWrite`、`Agent` 外层也不触发，但前者不碰文件系统、后者子代理内部的写工具仍受控。未覆盖的写/删工具必须在宿主侧禁用、开启审批或用 OS 只读权限/沙箱隔离；Trae 的 `deleteToolApproval` 兜底步骤见 `skill/references/05-宿主权限兜底.md`。
-- Codex 边界：`apply_patch` 是否触发 `PreToolUse` 尚未在本机实测（已知缺口，兜底靠 Codex 自身审批/沙箱）；Codex 的沙箱与审批是启动期设定，`do` 只决定 hook 判定、不会放宽沙箱；shell 工具常被包成 `bash -lc "…"`，闸门已解包（只读命令在 plan 下放行）。
+- Codex 边界：本机审计已观察到 `apply_patch` 事件，其他版本和环境需分别核实，未覆盖时靠 Codex 审批/沙箱；Codex 的沙箱与审批是启动期设定，`do` 只决定 hook 判定、不会放宽沙箱；shell 工具常被包成 `bash -lc "…"`，闸门已解包（只读命令在 plan 下放行）。
 - 效果未经基准测试：本套只保证机制可执行，不保证提升任务成功率。
 
 ## 发布形态

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import subprocess
@@ -104,16 +105,21 @@ def _save(items: list) -> None:
     C.save_json(C.state_dir() / C.PROCS_NAME, _prune(items))
 
 
-def _alive(pid: int) -> bool:
+def _alive(pid: int):
+    """仅有明确退出证据时返回 False，权限不足和探测错误留待确认。"""
     if pid <= 0:
         return False
+    if pid == os.getpid():
+        return True
     try:
         if os.name == "nt":
-            out = subprocess.run(
-                ["tasklist", "/FI", "PID eq %d" % pid, "/NH"],
-                capture_output=True, text=True, timeout=10,
-            ).stdout or ""
-            return str(pid) in out
+            probe = subprocess.run(
+                ["tasklist", "/FI", "PID eq %d" % pid, "/NH", "/FO", "CSV"],
+                capture_output=True, text=True, errors="replace", timeout=10)
+            if probe.returncode or not probe.stdout.strip():
+                return None
+            return any(len(row) > 1 and row[1] == str(pid)
+                       for row in csv.reader(probe.stdout.splitlines()))
         try:
             os.kill(pid, 0)
             return True
@@ -121,10 +127,8 @@ def _alive(pid: int) -> bool:
             return True
         except ProcessLookupError:
             return False
-        except OSError:
-            return False
-    except Exception:
-        return False
+    except (OSError, subprocess.SubprocessError, csv.Error):
+        return None
 
 
 def is_long_running(cmd: str) -> bool:
@@ -189,8 +193,12 @@ def pending(save: bool = True, stale_hours: float = None) -> list:
         if pid > 0:
             alive = _alive(pid)
             it["alive"] = alive
-            if not alive:
+            if alive is False:
                 it["status"] = "exited"
+            if alive is None:
+                it["needs_confirm"] = True
+            else:
+                it.pop("needs_confirm", None)
             out.append(it)
             continue
         it["alive"] = None
@@ -303,7 +311,7 @@ def main() -> int:
     if args.strict:
         residual = []
         if unknown:
-            residual.append("%d 个无 pid 登记待人工确认" % len(unknown))
+            residual.append("%d 个进程登记待人工确认" % len(unknown))
         if stale and not args.ignore_stale:
             residual.append("%d 个过期无 pid 登记（stale）" % len(stale))
         if residual:
@@ -312,7 +320,7 @@ def main() -> int:
             return C.DENY
         return C.ALLOW
     if unknown:
-        print("[agent-hook] %d 个无 pid 登记待人工确认（--strict 计入残留）" % len(unknown),
+        print("[agent-hook] %d 个进程登记待人工确认（--strict 计入残留）" % len(unknown),
               file=sys.stderr)
     return C.ALLOW
 

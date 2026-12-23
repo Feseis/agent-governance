@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 import _common as C
+import mode
 import pending as pending_store
 import proc_guard
 import trigger_digest as TD
@@ -26,6 +27,17 @@ AGENTS_MAX_CHARS = 8000
 
 def _line(label: str, value: str) -> None:
     print("%-12s %s" % (label, value))
+
+
+def prompt_evidence(slots, now, window):
+    """仅报告宿主标记的消息槽，旧槽与手工槽不能证明宿主已接通。"""
+    times = [s["ts"] for s in slots if s.get("host_prompt") is True
+             and isinstance(s.get("ts"), (float, int)) and 0 < s["ts"] <= now]
+    if not times:
+        return "未确认（无宿主消息槽，旧版槽需新消息刷新）"
+    age = (now - max(times)) / 60
+    return "%s，%.1f 分钟前（不证明宿主已消费上下文）" % (
+        "已观察到消息事件" if age <= window else "仅有窗口外记录", age)
 
 
 def agents_issues(root: Path) -> list:
@@ -213,6 +225,13 @@ def main() -> int:
 
     manual = C.load_mode(C.MANUAL_SESSION)
     slots = C.list_modes()
+    _line("消息事件", prompt_evidence(slots, time.time(), args.window))
+    pending_text, brief, triggers = mode._pending_summary(), mode._brief_summary(root), trig.get("text", "")
+    for name in ("plan", "build"):
+        _line("注入字符 " + name, "固定 %d / 常规 %d / 首轮 %d（按当前数据估算）" % (
+            len(mode.render_context(name)),
+            len(mode.render_context(name, pending_text, "", triggers)),
+            len(mode.render_context(name, pending_text, brief, triggers))))
     ttl = float(cfg.get("mode_ttl_min") or 0)
     if not manual and not slots:
         _line("mode", "无状态（按 plan 处理）")
@@ -245,23 +264,28 @@ def main() -> int:
     _line("进程", "%d 运行中 / %d 待确认 / %d 过期无 pid（已忽略）" % (
         len(running), len(confirm), len(stale)))
     if confirm:
-        _line("提示", "%d 个无 pid 登记待人工确认；先 py -3 agent/hook/proc_guard.py check --read-only 核对，确认无用后在人工终端执行 py -3 agent/hook/proc_guard.py clear --stale（或 clear）清理（--strict 计入残留）" % len(confirm))
+        _line("提示", "%d 个进程登记待人工确认，请用 proc_guard.py check --read-only 核对（--strict 计入残留）" % len(confirm))
     if stale:
         _line("提示", "%d 个过期无 pid 登记已忽略；人工终端执行 py -3 agent/hook/proc_guard.py clear --stale 清理（下次登记长时进程时也会自动清理）" % len(stale))
 
-    pending_items = pending_store.open_items()
+    try:
+        pending_items = pending_store.open_items()
+    except (OSError, ValueError) as exc:
+        _line("挂起项", "无法读取：%s" % exc)
+        ok = False
+        pending_items = None
     pending_stale = []
     now_ts = time.time()
-    for it in pending_items:
+    for it in pending_items or []:
         try:
             ts = datetime.strptime(it.get("ts") or "", "%Y-%m-%dT%H:%M:%S")
             if now_ts - ts.timestamp() > pending_store.PENDING_STALE_DAYS * 86400:
                 pending_stale.append(it)
         except Exception:
             pass
-    if not pending_items:
+    if pending_items == []:
         _line("挂起项", "无")
-    else:
+    elif pending_items:
         stale_ids = {it.get("id") for it in pending_stale}
         _line("挂起项", "%d 项未关闭 / %d 项陈旧（>%d 天）" % (
             len(pending_items), len(pending_stale), pending_store.PENDING_STALE_DAYS))

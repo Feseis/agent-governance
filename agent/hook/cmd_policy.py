@@ -150,6 +150,12 @@ def _python_exec_spec(args: list, cwd: str = None, env: dict = None) -> dict:
         a = args[i]
         if a in ("-V", "--version"):
             return {"cap": "read"}
+        if a == "-X" and i + 1 < len(args) and args[i + 1] == "utf8":
+            i += 2
+            continue
+        if a == "-Xutf8":
+            i += 1
+            continue
         if PY_FLAG_RE.match(a):
             i += 1
             continue

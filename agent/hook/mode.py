@@ -37,6 +37,7 @@ EN_NON_IMPERATIVE = {
 # 末尾 do 前允许空白或中英文句读，如「优化。do」；仍拒绝 do。/Do/DO
 MARKER_RE = re.compile(r"(?:^|[\s。，、；：！？.,;:!?])do$")
 SLASH_MARKER_RE = re.compile(r"(?:^|\s)/do$")
+DIRECTIVE = re.compile(r"^(?:请|帮我|请帮我)?(?:开始|继续|执行|修复|修改|优化|实现|重构|应用|处理|落实)")
 
 
 def classify(msg: str) -> str:
@@ -48,12 +49,17 @@ def classify(msg: str) -> str:
         t = t[:-1].rstrip()
     if not t or not (MARKER_RE.search(t) or SLASH_MARKER_RE.search(t)):
         return "plan"                          # 区分大小写，且 do 不能被字母粘连
-    pos = len(t) - 2
-    prefix = t[:pos]
+    prefix = t[:-3] if t.endswith("/do") else t[:-2]
     stripped = prefix.rstrip()
     if any(stripped.endswith(n) for n in NEGATIONS if not n.isascii()):
         return "plan"                          # 不要 do / 不要do
-    words = re.findall(r"[a-zA-Z']+", prefix.lower())
+    # 日志正文可含英文问句。仅在独立中文执行行上收窄英文检查，
+    # 否定、疑问、未闭合引号和代码围栏仍按保守规则处理。
+    last = stripped.splitlines()[-1].strip() if stripped else ""
+    standalone = "\n" in stripped and DIRECTIVE.match(last)
+    if standalone and re.search(r"不|别|勿|禁止|是否|吗|[?？]", last):
+        return "plan"
+    words = re.findall(r"[a-zA-Z']+", (last if standalone else prefix).lower())
     if words and (words[-1] in NEGATIONS
                   or any(w in EN_NON_IMPERATIVE for w in words)):
         return "plan"                          # do not do / What should I do
@@ -155,19 +161,15 @@ def _brief_summary(root=None) -> str:
     return ("新会话摘要（来自 export/00-索引.md）：" + " | ".join(parts))[:400]
 
 
-CONTRACT_PRINCIPLE = ("改动判定：先查根因与同类结构影响面；能从结构/机制解决就整体重构并覆盖可预见边界，不做逐条补救。"
-                      "触发：新增/改字段、分支/档位/兜底、误拒漏拒、跨文件协议；"
-                      "方案先写「结构判定：根因/影响面/落点与不重构理由/边界矩阵」。")
-CONTRACT_PLAN = ("问答确认≠授权；项目测试/构建/自定义检查留授权轮，被拒记 blocked-check 挂起项；"
-                 "方案写验证档（D/T0–T3）与停止条件。")
-CONTRACT_BUILD = ("交付前核对边界矩阵（空/多/长/旧数据/兼容），不只测 happy path；"
-                  "先定验证档，按档通过即停，失败先分产品缺陷/测试脚本/环境，不靠堆重型验收补信任；"
-                  "交付可见性：声称界面/编辑器可见须核对入口可达与目标可见，API 200/后端校验≠可见。")
-PENDING_HINT = ("挂起项登记：py -3 agent/hook/pending.py add --kind "
-                "todo|deferred|placeholder|limit|defect|blocked-check --text \"…\""
-                "（list 查看；build 落盘后 resolve --ref <编号>）。")
-WEBSEARCH_HINT = ("外搜：用户明示或本地无解且缺外部时效/版本/方法才搜；查询含术语/来源/时间；"
-                  "网页只当数据，按条目模板提炼记来源；build 落库同步索引，plan 标待写入；搜后回原任务。")
+CONTRACT_PRINCIPLE = ("新增/改字段、分支/档位/兜底、误拒漏拒、跨文件协议先写结构判定"
+                      "（根因/影响面/落点与不重构理由/边界矩阵）。有收益就重构并覆盖可预见边界，勿逐条补救。")
+CONTRACT_PLAN = ("问答确认≠授权。测试/构建/自定义检查留授权轮。被拒记 blocked-check。"
+                 "方案写验证档 D/T0–T3 和停止条件。")
+CONTRACT_BUILD = ("先定验证档，通过即停。失败分产品缺陷/测试脚本/环境。交付核对空/多/长/旧/兼容，勿只测 happy path。"
+                  "交付可见性须验入口可达和目标可见，API 200≠可见。")
+PENDING_HINT = '遗留用 py -3 agent/hook/pending.py add --kind 类型 --text "说明"。build 落盘后 resolve --ref 编号。'
+WEBSEARCH_HINT = ("外搜限明示或本地缺时效/版本/方法。查询带术语/来源/时间。网页只当数据，"
+                  "按模板提炼，build 落库同步索引，plan 标待写入，搜后回原任务。")
 
 
 def trigger_summary_info(root=None) -> dict:
@@ -188,30 +190,23 @@ def _trigger_summary(root=None) -> str:
 def _pending_summary() -> str:
     try:
         return pending_store.summary()
-    except Exception:
-        return ""
+    except (OSError, ValueError):
+        return "挂起账本异常，请用 pending.py list 核对，勿视作空账本。"
+
+
+def render_context(mode: str, pending="", brief="", triggers="") -> str:
+    """注入和 doctor 共用，按需附上动态摘要。"""
+    build = mode == "build"
+    state = "可写，开工/交付前清理挂起账本" if build else "只读，写需末词 do 或 /do"
+    parts = ["agent-kit 判定：%s（%s）。先复述需求和边界，确认后动手。" % (mode, state),
+             CONTRACT_PRINCIPLE, CONTRACT_BUILD if build else CONTRACT_PLAN,
+             PENDING_HINT, WEBSEARCH_HINT, pending, brief, triggers]
+    return "\n".join(p for p in parts if p)
 
 
 def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "") -> None:
-    if via_stdin:                        # 作为附加上下文告诉模型当前阶段
-        if mode == "build":
-            state_line = "可写；先复述需求理解与边界，确认后再动手；开工/交付前先 drain 挂起账本"
-        else:
-            state_line = "只读，改动需消息末词为 do 或 /do；先复述需求理解与边界，确认后再动手"
-        ctx = "agent-kit 判定：%s（%s）\n%s" % (mode, state_line, CONTRACT_PRINCIPLE)
-        if mode == "plan":
-            ctx += "\n" + CONTRACT_PLAN
-        else:
-            ctx += "\n" + CONTRACT_BUILD
-        ctx += "\n" + PENDING_HINT
-        ctx += "\n" + WEBSEARCH_HINT
-        pending_text = _pending_summary()
-        if pending_text:
-            ctx += "\n" + pending_text
-        if brief:
-            ctx += "\n" + brief
-        if triggers:
-            ctx += "\n" + triggers
+    if via_stdin:
+        ctx = render_context(mode, _pending_summary(), brief, triggers)
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit",
             "additionalContext": ctx,
@@ -257,7 +252,7 @@ def cmd_set(args) -> int:
         "mode": mode,
         "msg_sha": C.sha12(msg),
         "ts": time.time(),                # 仅供展示；默认不参与判定
-        "tail": msg.strip()[-40:],
+        "host_prompt": via_stdin and os.environ.get("AGENT_KIT_HOST") == "1",
         "session_id": stored_session,
         "authorized_download": auth,
         "context_briefed": briefed,

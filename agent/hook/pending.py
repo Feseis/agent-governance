@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
+from contextlib import contextmanager
 
 import _common as C
 
@@ -41,25 +43,54 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
+@contextmanager
+def _writing():
+    """同一账本的读改写共用内核锁。文件保留，进程退出会自动释放锁。"""
+    lock = C.state_dir(create=True) / (PENDING_NAME + ".lock")
+    with lock.open("a+b") as fh:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            acquire = lambda: msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            acquire = lambda: fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                acquire()
+                break
+            except (BlockingIOError, PermissionError) as exc:
+                if time.monotonic() >= deadline:
+                    raise ValueError("挂起账本锁超时，请稍后重试") from exc
+                time.sleep(0.01)
+        # 关闭文件释放锁，不删除锁文件，避免另一个写者拿到不同的锁。
+        yield
+
+
 def _load_events():
     path = C.state_dir(create=False) / PENDING_NAME
-    if not path.is_file():
-        return path, []
-    events = []
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except Exception:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return path, []
-    for line in lines:
+    events, seen = [], set()
+    for n, line in enumerate(raw.split("\n"), 1):
         line = line.strip()
         if not line:
             continue
         try:
             rec = json.loads(line)
-        except Exception:
-            continue
-        if isinstance(rec, dict) and rec.get("ev") in ("add", "resolve", "drop"):
-            events.append(rec)
+        except ValueError as exc:
+            raise ValueError("挂起账本第 %d 行损坏，请人工核对" % n) from exc
+        if (not isinstance(rec, dict) or rec.get("ev") not in ("add", "resolve", "drop")
+                or not ID_RE.fullmatch(str(rec.get("id", "")))):
+            raise ValueError("挂起账本第 %d 行格式异常，请人工核对" % n)
+        if rec["ev"] == "add":
+            if rec["id"] in seen:
+                raise ValueError("挂起账本第 %d 行重复编号 %s，请人工核对" % (n, rec["id"]))
+            seen.add(rec["id"])
+        events.append(rec)
     return path, events
 
 
@@ -109,8 +140,15 @@ def open_items() -> list:
 
 def _append(rec: dict) -> None:
     path = C.state_dir(create=True) / PENDING_NAME
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    with path.open("a+b") as fh:
+        prefix = b""
+        if fh.tell():
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                prefix = b"\n"
+        fh.write(prefix + json.dumps(rec, ensure_ascii=False).encode("utf-8") + b"\n")
+        fh.flush()
+        os.fsync(fh.fileno())
 
 
 def _next_id(events: list) -> str:
@@ -123,6 +161,7 @@ def _next_id(events: list) -> str:
     return "P-%03d" % (max_n + 1)
 
 
+@_writing()
 def add_item(kind: str, text: str, target: str = "") -> dict:
     kind = str(kind or "").strip()
     if kind not in KINDS:
@@ -130,7 +169,8 @@ def add_item(kind: str, text: str, target: str = "") -> dict:
     text = _clean(text, MAX_TEXT, "text")
     target = _clean(target, MAX_TARGET, "target", required=False)
     _path, events = _load_events()
-    if len(open_items()) >= MAX_OPEN:
+    items, _ = _fold(events)
+    if sum(i["status"] == "open" for i in items.values()) >= MAX_OPEN:
         raise ValueError("挂起项已达上限 %d，请先在 build 轮 drain" % MAX_OPEN)
     rec = {
         "ev": "add",
@@ -144,6 +184,7 @@ def add_item(kind: str, text: str, target: str = "") -> dict:
     return {k: rec[k] for k in ("id", "kind", "text", "target", "ts")}
 
 
+@_writing()
 def _close(pid: str, ev: str, ref: str = "", reason: str = "") -> dict:
     pid = str(pid or "").strip()
     _path, events = _load_events()
@@ -289,7 +330,7 @@ def main(argv=None) -> int:
         item = drop_item(args.id, args.reason)
         print("%s 已放弃（%s）" % (item["id"], item.get("reason") or "-"))
         return 0
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         print("[pending] %s" % exc, file=sys.stderr)
         return 1
 

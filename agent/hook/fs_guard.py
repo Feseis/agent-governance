@@ -55,8 +55,9 @@ def _check_paths(paths: list, guards: list, base: str = None) -> tuple:
 def check(event: dict) -> tuple:
     """返回 (code, rule, reason, hint)；None 表示通过。"""
     guards = C.protected_guards()
-    if _is_delete_tool(event):
-        paths = C.extract_paths(event)
+    deletes = C.patch_deletes(event)
+    if _is_delete_tool(event) or deletes:
+        paths = C.extract_paths(event) if _is_delete_tool(event) else deletes
         if not paths:
             return (C.DENY, "R-FS-NOTARGET", "无法确认删除目标是具体文件", "显式给出文件路径")
         for raw in paths:

@@ -315,6 +315,10 @@ def extract_command(event: dict) -> str:
         for src in (inp, event):
             v = src.get(k) if isinstance(src, dict) else None
             if isinstance(v, str) and v.strip():
+                # Codex 也会用 command 传补丁。只识别专用工具的完整补丁，
+                # shell 中的同名文本仍必须走完整命令分析。
+                if tool.lower() == "apply_patch" and is_patch_text(v):
+                    continue
                 return v
             if isinstance(v, list) and v:
                 return " ".join(str(x) for x in v)
@@ -348,6 +352,19 @@ def extract_paths(event: dict) -> list:
 PATCH_BEGIN = "*** Begin Patch"
 PATCH_FILE_RE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$", re.M)
 PATCH_MOVE_RE = re.compile(r"^\*\*\* Move to:\s*(.+?)\s*$", re.M)
+PATCH_DELETE_RE = re.compile(r"^\*\*\* Delete File:[ \t]*(.+?)[ \t]*\r?$", re.M)
+
+
+def is_patch_text(text: str) -> bool:
+    lines = text.strip().splitlines()
+    return len(lines) >= 3 and lines[0] == PATCH_BEGIN and lines[-1] == "*** End Patch"
+
+
+def patch_deletes(event: dict) -> list:
+    if "patch" not in tool_name(event).lower():
+        return []
+    return [m.group(1).strip() for text in _patch_texts(event)
+            for m in PATCH_DELETE_RE.finditer(text)]
 
 
 def _patch_texts(event: dict) -> list:
