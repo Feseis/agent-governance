@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（更新完成自动重建产物；fall 自行读取升级提示）
+
+- 改动：确立上游发布时序——源仓库更新完成且 `tools/ci.py` 全过后，同轮自动执行 `tools/package.py --to ..\agent-kit-skill` 重建产物并核对 `SNAPSHOT`（无需另轮确认），不等待 fall 试跑；fall 侧由用户按 `agent/CHANGELOG.md` 升级提示自行同步验证。同步根 `AGENTS.md` 命令表与非常规约定、`docs/使用说明书.md` §7.2/§7.4、`skill/SKILL.md` §6、`skill/references/03` 协议同步清单与 `tools/check_consistency.py` 守卫（D-036 修订 D-002 的试跑时序，其余不变）。
+- 升级：无下游新增动作；本次已补重建 `..\agent-kit-skill` 产物；下游按各自 `CHANGELOG.md` 升级提示同步。
+- 验证：`python tools/ci.py`（含临时打包与安装验证）、`python tools/check_consistency.py`、`python agent/docs/ai_doc.py check`；产物核对 `assets/SNAPSHOT.txt` 与临时安装验证。
+
 ## 2026-12-23（安装产物上下游边界与接入清单：agent/UPSTREAM.md）
 
 - 改动：`install.py` 从产物 `assets/UPSTREAM.md.template` 生成/刷新 `agent/UPSTREAM.md`（上游/下游定义、单向发布、来源版本=产物 CHANGELOG 顶部日期、规则自检基线、SNAPSHOT 摘要、文件归属清单、升级与反馈命令；统一 `<agent-kit-skill>` 相对占位，不写本机绝对路径与当前时间，重复安装字节一致），全量与 `--only` 模式均刷新并纳入人工交接 `git add`；`AGENTS.md.template` 与 `skill/assets/example-AGENTS.md` 第 3 行改为指向 `agent/UPSTREAM.md` 与上游包 `references/`（不随安装入仓库），知识库/统一校验行改用 `<agent-kit-skill>` 占位；`verify.py` 新增 `agent/UPSTREAM.md` 就位硬项与 AGENTS.md 绝对路径/不可达脚本引用建议告警（`<agent-kit-skill>` 占位不误报）；`package.py` 打包新模板，`tools/ci.py` 覆盖生成、无个人路径、重复安装幂等、`--only` 补生成与告警正反例；`tools/check_consistency.py` 增加上游模板与文档提及守卫；使用说明书/SKILL/references/03/06-反馈同步；verify 检查数 24/26/23→26/28/25，selftest 与文档自检计数不变。

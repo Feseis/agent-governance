@@ -101,8 +101,9 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 
 本目录是**产物**，不是开发地。开发在源项目 `agent-kit` 里进行：`agent/` 是规则与资产代码，`skill/` 是本文档与安装器的模板。
 
-- 要改这个 skill，先改源项目，再重新打包覆盖：
+- 要改这个 skill，先改源项目；每次更新完成且 `tools/ci.py` 全过后，同轮自动重新打包覆盖（无需另轮确认）：
   `python tools/package.py --to ../agent-kit-skill`
+- 产物/目标仓库的 `CHANGELOG.md` 是下游升级说明；fall 等接入项目由用户按更新提示自行同步验证。
 - 安装/升级只能用打包产物目录里的 `scripts/install.py`（源仓库 `skill/scripts/install.py` 因 `assets/agent` 未生成会报错退出，不会静默复制 0 个文件）
 - **不做双向同步，也不检测漂移**：`assets/SNAPSHOT.txt` 只用来识别这份产物是哪一版（文件数、每个文件的哈希前 12 位）；
 - 每次改动规则、模板或文档后，在源仓库 `skill/CHANGELOG.md` 顶部补一条（改了什么 / 升级动作 / 验证命令），随打包同步到产物根 `CHANGELOG.md` 与目标仓库 `agent/CHANGELOG.md`；

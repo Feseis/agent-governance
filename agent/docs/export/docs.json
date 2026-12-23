@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 62,
-    "active": 61,
-    "effective": 37,
+    "total": 63,
+    "active": 62,
+    "effective": 38,
     "pending": 4,
     "todos": 4,
     "completed": 15,
@@ -104,13 +104,13 @@
     "historical": 1,
     "archived": 1,
     "by_kind": {
-      "decision": 35,
+      "decision": 36,
       "manual": 1,
       "spec": 1,
       "todo": 25
     },
     "by_status": {
-      "生效": 37,
+      "生效": 38,
       "待办": 4,
       "已完成": 15,
       "搁置": 5,
@@ -118,7 +118,7 @@
     },
     "by_kind_status": {
       "decision": {
-        "生效": 35
+        "生效": 36
       },
       "manual": {
         "生效": 1
@@ -221,6 +221,22 @@
       "incoming": [],
       "mentions": [],
       "mentioned_by": [
+        {
+          "id": "D-036",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        },
         {
           "id": "M-001",
           "origin": "mention",
@@ -3155,6 +3171,85 @@
         {
           "rev": 4,
           "ts": "2026-12-23T23:52:54",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "D-036",
+      "kind": "decision",
+      "title": "更新完成自动重建产物与 fall 自主同步",
+      "status": "生效",
+      "seq": 36,
+      "created": "2026-12-24",
+      "updated": "2026-12-24",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "AGENTS.md;docs/使用说明书.md;skill/SKILL.md;tools/package.py;tools/check_consistency.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "用户明确要求：agent-kit 每次更新完成后自动重建 ../agent-kit-skill，不再另开一轮对话；fall 侧由用户让 fall 自己读取更新提示词同步。原 D-002 与使用说明书 §7.4 要求先在 fall 试跑再打包，与新的发布时序不一致。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 源仓库改动完成且 tools/ci.py 全过（自检、打包哈希、临时安装验证）后，同轮自动执行 py -3 tools/package.py --to ..\\agent-kit-skill 重建产物并核对 SNAPSHOT，无需另轮确认；未通过 ci.py 的改动不得打包。2) 不等待 fall 试跑；fall 等接入项目由用户按产物/目标仓库 agent/CHANGELOG.md 的升级说明自行读取并同步验证。3) 同步 AGENTS.md 命令表与非常规约定、使用说明书 §7.2/§7.4、SKILL §6、references/03 协议同步清单；tools/check_consistency.py 增加自动重建/CHANGELOG 口径守卫；CHANGELOG 顶部补条目。4) 源仓库提交仍自动本地 commit、不自动 push；产物目录如为 git 仓库可在重建后本地 commit（不 push）。"
+        },
+        {
+          "seq": 3,
+          "kind": "影响",
+          "heading": "影响",
+          "body": "D-002 中「先 fall 试跑再打包」的时序由本决策修订，其余（fall 仍为真实验证场、模板需实际验证）不变；tools/ci.py 的临时安装验证继续作为打包前置门槛；本次重建产物包含 717b28b 与 D-036 变更。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-002",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-24T00:05:19",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-24T00:05:28",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-24T00:05:30",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-24T00:05:32",
           "op": "update"
         }
       ]

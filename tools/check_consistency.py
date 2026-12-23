@@ -128,6 +128,8 @@ UPSTREAM_WORDS = ("上游", "下游", "单向", "只读", "项目自有", "升�
 UPSTREAM_DOC_FILES = (
     "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
 )
+PACKAGING_FILES = ("AGENTS.md", "docs/使用说明书.md", "skill/SKILL.md")
+PACKAGING_WORDS = ("自动", "agent-kit-skill", "CHANGELOG")
 
 
 def count_cases(path: Path) -> int:
@@ -365,6 +367,13 @@ def check(root: Path) -> list:
             continue
         if "agent/UPSTREAM.md" not in text:
             errors.append("%s 未说明接入清单 agent/UPSTREAM.md" % rel)
+    for rel in PACKAGING_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in PACKAGING_WORDS:
+            if word not in text:
+                errors.append("%s 缺少自动重建产物/fall 自主同步口径（需含「%s」）" % (rel, word))
 
     for prefix, label in (("- 自动本地提交：", "提交行"),
                           ("- 收尾回执四行", "回执行")):
