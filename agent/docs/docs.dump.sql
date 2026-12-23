@@ -77,7 +77,7 @@ INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,a
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-002','todo','资产层只读增强（brief --path / --task / R14）','已完成',2,'2026-12-18','2026-12-23',NULL,NULL,'agent/docs/ai_doc.py;agent/docs/selftest_docs.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-003','todo','doctor 消息事件接线确认','已完成',3,'2026-12-18','2026-12-23',NULL,NULL,'agent/hook/doctor.py;agent/hook/mode.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-004','todo','效果证据与真实试点','搁置',4,'2026-12-18','2026-12-23',NULL,NULL,'evaluation/pilot/README.md',NULL);
-INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-005','todo','公开化补强','待办',5,'2026-12-18','2026-12-23',NULL,NULL,'tools/ci.py;README.md',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-005','todo','公开化补强','已完成',5,'2026-12-18','2026-12-23',NULL,NULL,'tools/ci.py;README.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-006','todo','高风险模块设计评审（Task Build / 外部只读索引）','搁置',6,'2026-12-18','2026-12-23',NULL,NULL,NULL,NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-007','todo','知识库触发机制第二阶段观测与后续评估','搁置',7,'2026-12-18','2026-12-23','T-023',NULL,'evaluation/design/trigger-refactor.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-008','todo','Phase 2 宿主探针与设计（PreToolUse 路径提醒/压缩重注/子 agent/交付阻塞）','搁置',8,'2026-12-19','2026-12-23',NULL,NULL,'agent/hook/gate.py;agent/hook/mode.py;evaluation/design/trigger-refactor.md',NULL);
@@ -97,6 +97,7 @@ INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,a
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-022','todo','当前状态可见性（brief 与注入带出 open pending）','已完成',22,'2026-12-23','2026-12-23',NULL,NULL,'agent/docs/ai_doc.py;agent/hook/pending.py;agent/hook/mode.py;agent/docs/selftest_docs.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-023','todo','触发摘要动态裁剪（按 cwd/提示词/动作命中）','已废弃',23,'2026-12-23','2026-12-23',NULL,NULL,'agent/hook/trigger_digest.py;agent/hook/mode.py;agent/hook/selftest.py;agent/knowledge/README.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-024','todo','预览与检索易用性（正文提及跳转/get --summary）','已完成',24,'2026-12-23','2026-12-23',NULL,NULL,'agent/docs/preview_template.html;agent/docs/ai_doc.py;agent/docs/selftest_docs.py',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-025','todo','上游反馈四项（fall 转交：UPSTREAM/悬空引用/绝对路径/接入记录）','待办',25,'2026-12-23','2026-12-23',NULL,NULL,'AGENTS.md.template;skill/scripts/install.py;skill/scripts/verify.py',NULL);
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-001',1,'背景','背景','旧模板把「硬约束表」「工作流」和重复的「失败不得声称完成」放进索引层，出现自相矛盾、跳到无标题编号才能找到文档、缺少边界分层等问题；fall 接入后集中暴露。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-001',2,'决策','决策','模板重构为命令前置、模块、场景入口、代码风格、边界三层、提交、验证与未覆盖情形；不复述 hook 已强制的规则，面向填表人的提示移回文档，行数目标 ≤90；场景入口写真实路径或带标题条目。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-002',1,'背景','背景','R10 多行正文误报、场景入口引用不存在的知识库等问题在源仓库自测中未暴露，由 fall 实战接入才发现。');
@@ -304,7 +305,8 @@ INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-004',3,'进展','进
 2026-12-23 复核：按 D-027 与当前版本评估，报告基线可刷新，真实试点需 fall 独立工作包回传；转搁置，待 fall 侧反馈后再评估（D-033）。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-005',1,'目标','目标','面向公开仓库补齐可信度与首次安装体验：新增 GitHub Actions 在 push/PR 运行 tools/ci.py（先确认跨平台兼容）；补 issue/PR 模板与简短 CONTRIBUTING；用 v0.1.0 Release 附件 zip 做一次干净目录安装验证；核对 README 公开仓库与 Release 说明一致。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-005',2,'验收','验收','Actions 首轮全过（平台限制则文档写明并降级为本地 CI 说明）；Release 附件按 README 可完成安装并跑通 verify；贡献入口文档落盘。');
-INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-005',3,'进展','进展','2026-12-23 本地公开化完成：新增 GitHub Actions（windows-latest 运行 tools/ci.py）、issue/PR 模板、CONTRIBUTING 与 README 从 Release 安装说明；Release v0.1.0 附件已下载到临时目录完成安装并 verify 18/18 通过。剩余：用户人工终端 push 后观察 Actions 首轮结果。');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-005',3,'进展','进展','2026-12-23 本地公开化完成：新增 GitHub Actions（windows-latest 运行 tools/ci.py）、issue/PR 模板、CONTRIBUTING 与 README 从 Release 安装说明；Release v0.1.0 附件已下载到临时目录完成安装并 verify 18/18 通过。剩余：用户人工终端 push 后观察 Actions 首轮结果。
+2026-12-23 已推送 f629c17..bbeb4a9；GitHub Actions 首轮 run 51369910012 success（47s），T-005 验收通过并关闭。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-006',1,'目标','目标','在不写实现代码的前提下评审两个候选可选模块边界并出设计文档：① 显式 Task Build 最小授权（显式开启关闭、范围、撤销、结束不可恢复、跨会话恢复仅由用户原话触发，拒绝 Persistent Policy 与自动恢复）；② 外部 Markdown/Obsidian 只读索引（来源清单、指纹缓存、不替换 docs.db 真源）。包含威胁模型、拒绝清单与验收矩阵。
 P-018 范围、失效、撤销只进入设计评审。斜杠指令兼容性另见 T-008。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-006',2,'验收','验收','两份设计评审文档落盘（evaluation/ 或 agent/docs）；明确开关、存储位置、与现有不变量及 fail-closed 的相容性和不做什么；未获确认前不进入实现。');
@@ -372,6 +374,8 @@ INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-023',3,'进展','进
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-024',1,'目标','目标','fall 实测：search 结果仅截断一行摘要、需逐条 get，且不知已有 --kind/--status；get 无 --summary（已有 --section）；预览页正文 D/T 编号仍是纯文本，仅侧栏关系提及可点击；fall 已启用 agent/view。需：预览正文提及可点击跳转；ai_doc get --summary；search 命中段定位与 --kind/--status 提示；同义词与建议词仍归 T-017。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-024',2,'验收','验收','预览页正文提及可跳转且离线可用；get --summary 输出摘要；search 输出命中章节/定位并提示过滤参数；selftest_docs 新增用例；ai_doc.py check 与 tools/ci.py 通过；打包验证。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-024',3,'进展','进展','2026-12-23 复核：预览正文 D/T 提及跳转与 search 章节跳转已由 D-030/D-032 完成；本轮补 get --summary（优先决策/目标/条目/步骤段，可配 JSON）与 search 非 JSON 的 --kind/--status 提示；selftest_docs 用例 29/31；文档同步，标记已完成。');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-025',1,'目标','目标','处理 fall 转交的上游反馈四项：1) 补上游/下游定义与接入清单 agent/UPSTREAM.md；2) 清理模板 references 悬空引用；3) AGENTS.md 写死脚本绝对路径且 verify 无告警；4) install.py 增加接入记录。');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-025',2,'验收','验收','四项均有明确落盘或处理结论；模板/脚本/文档同步，tools/ci.py 全过并打包验证；不改 fall 内容。');
 INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-012','T-008','cites','mention');
 INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-013','D-012','cites','mention');
 INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-013','T-008','cites','mention');
@@ -616,6 +620,8 @@ INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-005',1,'2026-12-18T10:19:00'
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-005',2,'2026-12-18T10:19:27','update','{"section": "目标", "body": "面向公开仓库补齐可信度与首次安装体验：新增 GitHub Actions 在 push/PR 运行 tools/ci.py（先确认跨平台兼容）；补 issue/PR 模板与简短 CONTRIBUTING；用 v0.1.0 Release 附件 zip 做一次干净目录安装验证；核对 README 公开仓库与 Release 说明一致。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-005',3,'2026-12-18T10:19:28','update','{"section": "验收", "body": "Actions 首轮全过（平台限制则文档写明并降级为本地 CI 说明）；Release 附件按 README 可完成安装并跑通 verify；贡献入口文档落盘。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-005',4,'2026-12-23T21:49:50','update','{"section": "进展", "body": "2026-12-23 本地公开化完成：新增 GitHub Actions（windows-latest 运行 tools/ci.py）、issue/PR 模板、CONTRIBUTING 与 README 从 Release 安装说明；Release v0.1.0 附件已下载到临时目录完成安装并 verify 18/18 通过。剩余：用户人工终端 push 后观察 Actions 首轮结果。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-005',5,'2026-12-23T23:34:10','status','{"status": "已完成"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-005',6,'2026-12-23T23:34:12','update','{"section": "进展", "body": "2026-12-23 本地公开化完成：新增 GitHub Actions（windows-latest 运行 tools/ci.py）、issue/PR 模板、CONTRIBUTING 与 README 从 Release 安装说明；Release v0.1.0 附件已下载到临时目录完成安装并 verify 18/18 通过。剩余：用户人工终端 push 后观察 Actions 首轮结果。\n2026-12-23 已推送 f629c17..bbeb4a9；GitHub Actions 首轮 run 51369910012 success（47s），T-005 验收通过并关闭。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-006',1,'2026-12-18T10:19:01','create','{"title": "高风险模块设计评审（Task Build / 外部只读索引）", "kind": "todo"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-006',2,'2026-12-18T10:19:29','update','{"section": "目标", "body": "在不写实现代码的前提下评审两个候选可选模块边界并出设计文档：① 显式 Task Build 最小授权（显式开启关闭、范围、撤销、结束不可恢复、跨会话恢复仅由用户原话触发，拒绝 Persistent Policy 与自动恢复）；② 外部 Markdown/Obsidian 只读索引（来源清单、指纹缓存、不替换 docs.db 真源）。包含威胁模型、拒绝清单与验收矩阵。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-006',3,'2026-12-18T10:19:30','update','{"section": "验收", "body": "两份设计评审文档落盘（evaluation/ 或 agent/docs）；明确开关、存储位置、与现有不变量及 fail-closed 的相容性和不做什么；未获确认前不进入实现。"}');
@@ -737,4 +743,7 @@ INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-024',2,'2026-12-23T19:49:34'
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-024',3,'2026-12-23T19:49:36','update','{"section": "验收", "body": "预览页正文提及可跳转且离线可用；get --summary 输出摘要；search 输出命中章节/定位并提示过滤参数；selftest_docs 新增用例；ai_doc.py check 与 tools/ci.py 通过；打包验证。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-024',4,'2026-12-23T21:49:33','status','{"status": "已完成"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-024',5,'2026-12-23T21:50:37','update','{"section": "进展", "body": "2026-12-23 复核：预览正文 D/T 提及跳转与 search 章节跳转已由 D-030/D-032 完成；本轮补 get --summary（优先决策/目标/条目/步骤段，可配 JSON）与 search 非 JSON 的 --kind/--status 提示；selftest_docs 用例 29/31；文档同步，标记已完成。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-025',1,'2026-12-23T23:33:52','create','{"title": "上游反馈四项（fall 转交：UPSTREAM/悬空引用/绝对路径/接入记录）", "kind": "todo"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-025',2,'2026-12-23T23:34:00','update','{"section": "目标", "body": "处理 fall 转交的上游反馈四项：1) 补上游/下游定义与接入清单 agent/UPSTREAM.md；2) 清理模板 references 悬空引用；3) AGENTS.md 写死脚本绝对路径且 verify 无告警；4) install.py 增加接入记录。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-025',3,'2026-12-23T23:34:02','update','{"section": "验收", "body": "四项均有明确落盘或处理结论；模板/脚本/文档同步，tools/ci.py 全过并打包验证；不改 fall 内容。"}');
 COMMIT;
