@@ -237,7 +237,16 @@ def summary(limit: int = 3, max_chars: int = 220) -> str:
     full_body = "；".join(full_label(i) for i in items)
     if len(prefix + full_body + tail) <= max_chars:
         return prefix + full_body + tail
-    compact = ["%s[%s]" % (i["id"], i["kind"]) for i in items]
+    def compact_label(item):
+        label = "%s[%s]" % (item["id"], item["kind"])
+        if item.get("target"):
+            target = item["target"]
+            if len(target) > 24:
+                target = target[:23] + "…"
+            label += "→" + target
+        return label
+
+    compact = [compact_label(i) for i in items]
     compact_body = "、".join(compact)
     if len(prefix + compact_body + tail) <= max_chars:
         return prefix + compact_body + tail

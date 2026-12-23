@@ -835,10 +835,12 @@ def _():
         ("py -3 -c \"open('agent/hook/evil.txt','w').write('x')\"", "R-PROTECTED"),
     )
     for cmd, want in deny:
-        code, rule, _, _ = gate.decide(
+        code, rule, _, hint = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
         eq(rule, want, cmd)
+        if want == "R-PROTECTED" and ("人工终端" not in hint or "do" not in hint):
+            raise AssertionError("R-PROTECTED 提示应含下一步指引与末词授权提醒：%s" % hint)
     # 读受保护源码后把输出写到外部：只读源允许
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
@@ -919,10 +921,12 @@ def _():
         ("find . -name \"*.pyc\" -exec rm {} \\;", "R-FS-RECURSIVE"),
     )
     for cmd, want in deny:
-        code, rule, _, _ = gate.decide(
+        code, rule, _, hint = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
         eq(rule, want, cmd)
+        if want == "R-PROTECTED" and ("人工终端" not in hint or "do" not in hint):
+            raise AssertionError("R-PROTECTED 提示应含下一步指引与末词授权提醒：%s" % hint)
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
          "tool_input": {"command": "find agent/hook -delete"}}, mode="build")
@@ -949,10 +953,12 @@ def _():
         ("powershell -Command \"Set-Content agent/hook/x y\"", "R-PROTECTED"),
     )
     for cmd, want in deny:
-        code, rule, _, _ = gate.decide(
+        code, rule, _, hint = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
         eq(rule, want, cmd)
+        if want == "R-PROTECTED" and ("人工终端" not in hint or "do" not in hint):
+            raise AssertionError("R-PROTECTED 提示应含下一步指引与末词授权提醒：%s" % hint)
     # heredoc 内容在无法解释时按 fail-closed 处理（plan 拒绝，不因 cat 只读放行）
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
@@ -1764,6 +1770,9 @@ def _():
         pass
 
     pending.add_item("todo", "后续补齐排序规则", target="tile-art")
+    compact = pending.summary(limit=1, max_chars=70)
+    if "→tile-art" not in compact:
+        raise AssertionError("挂起摘要压缩应保留 target：%s" % compact)
     for m in ("plan", "build"):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

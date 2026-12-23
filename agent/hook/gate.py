@@ -282,7 +282,7 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
             detail = "禁止改动受保护路径：%s" % hit
             detail += "；命令：%s" % cmd[:120]
             return _with_stop((C.DENY, rule, detail,
-                               "受保护路径对 agent 只读，仅放行查看与诊断命令"))
+                               "受保护路径对 agent 只读：请在人工终端执行或出补丁交用户应用；普通文件写入需用户消息末词加 do 授权"))
     elif kind == "shell":
         analysis = {"ok": False, "segments": [], "all_read": False}
 
@@ -295,7 +295,7 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
             rule = "R-PLAN-PROTECTED" if mode == "plan" else "R-PROTECTED"
             return _with_stop((C.DENY, rule,
                                "禁止改动受保护路径：%s" % guarded,
-                               "受保护路径对 agent 只读，仅放行查看与诊断命令"))
+                               "受保护路径对 agent 只读：请在人工终端执行或出补丁交用户应用；普通文件写入需用户消息末词加 do 授权"))
 
     if mode == "plan":
         if kind == "write":
