@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（Trae 宿主接线加固与升级对齐）
+
+- 改动：Trae 钩子命令改为从 Git 根目录定位脚本、过滤 Microsoft Store 的 python.exe 别名、用 `-X utf8` 执行并回传退出码；install.py 抽出通用 `merge_host_hook`，Trae 与 Codex 一样支持旧命令原位升级并保留同组自定义 hook；CI 增加 Trae 事件错接/路径缺失负例与旧 Trae 接线升级、幂等校验。同步更新 references/02、使用说明书、04-排障与验收、06-反馈，决策记 D-028，T-003 关闭；受保护路径 `agent/hook/README.md` 的 Trae 示例待人工同步（P-026）。
+- 升级：从新版打包目录运行 `py -3 scripts/install.py --target <仓库> --host trae`（默认 `trae,codex` 会双写），无需 `--force`；Trae 设置 > Hooks 确认项目 Hook 仍启用并信任目录。
+- 验证：源码运行 `py -3 tools/ci.py`，产物运行 `py -3 scripts/verify.py --target <项目目录>`。
+
 ## 2026-12-23（安装路径与宿主配置校验）
 
 - 改动：verify 按事件分别核对默认和 Windows 命令中的脚本路径，检查 AGENTS.md 行内相对链接，标明关联工作树。探针退出时回收临时状态。协议校验覆盖本页的当前规则用例数。源仓库新增 evaluation/replay.py，供维护者只读对照下游导出及提示长度。

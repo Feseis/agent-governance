@@ -177,13 +177,15 @@ def check_reachability(pkg: Path, target: Path) -> None:
         raise CiError("有效链接误报")
     if links(target, "[手册](agent/hook/README.md) [脚本](agent/docs/ai_doc.py)")[0]:
         raise CiError("安装目录内的文档与脚本应可达")
-    config = json.loads((target / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]
-    prompt, tool = config["UserPromptSubmit"], config["PreToolUse"]
-    if not issues(target, {"UserPromptSubmit": tool, "PreToolUse": prompt}):
-        raise CiError("未识别两个事件的脚本错接")
-    prompt[0]["hooks"][0]["commandWindows"] = "python scripts/missing.py"
-    if "scripts/missing.py" not in " ".join(issues(target, config)):
-        raise CiError("未定位平台命令中缺失的脚本")
+    for rel, field in ((".trae/hooks.json", "command"), (".codex/hooks.json", "commandWindows")):
+        config = json.loads((target / rel).read_text(encoding="utf-8"))["hooks"]
+        prompt, tool = config["UserPromptSubmit"], config["PreToolUse"]
+        if not issues(target, {"UserPromptSubmit": tool, "PreToolUse": prompt}):
+            raise CiError("%s 未识别两个事件的脚本错接" % rel)
+        if field in prompt[0]["hooks"][0]:
+            prompt[0]["hooks"][0][field] = "python scripts/missing.py"
+            if "scripts/missing.py" not in " ".join(issues(target, config)):
+                raise CiError("%s 未定位平台命令中缺失的脚本" % rel)
     print("[ci] 关联 worktree 链接、事件错接与平台路径检查通过")
 
 
@@ -221,6 +223,28 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     run("重复执行 Codex 接线升级", upgrade)
     if hooks_path.read_bytes() != upgraded:
         raise CiError("重复升级修改了 Codex 接线")
+
+    trae_path = target / ".trae" / "hooks.json"
+    trae = json.loads(trae_path.read_text(encoding="utf-8"))
+    legacy_trae = {
+        "UserPromptSubmit": "$env:AGENT_KIT_HOST='1'; py -3 agent/hook/mode.py set --stdin-json",
+        "PreToolUse": "$env:AGENT_KIT_HOST='1'; py -3 agent/hook/gate.py",
+    }
+    for event in legacy_trae:
+        trae["hooks"][event][0]["hooks"].append(custom)
+    trae_expected = json.dumps(trae, ensure_ascii=False)
+    for event, command in legacy_trae.items():
+        trae["hooks"][event][0]["hooks"][0]["command"] = command
+    trae_path.write_text(json.dumps(trae), encoding="utf-8")
+
+    trae_upgrade = [pkg / "scripts" / "install.py", "--target", target, "--host", "trae"]
+    run("原位升级旧 Trae 接线", trae_upgrade)
+    trae_upgraded = trae_path.read_bytes()
+    if json.loads(trae_upgraded) != json.loads(trae_expected):
+        raise CiError("Trae 接线升级结果异常或未保留自定义 hook")
+    run("重复执行 Trae 接线升级", trae_upgrade)
+    if trae_path.read_bytes() != trae_upgraded:
+        raise CiError("重复升级修改了 Trae 接线")
 
 
 def main() -> int:

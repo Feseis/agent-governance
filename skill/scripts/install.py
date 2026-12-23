@@ -30,6 +30,25 @@ HOST_FILES = {
     "trae": Path(".trae") / "hooks.json",
     "codex": Path(".codex") / "hooks.json",
 }
+HOST_COMMAND_FIELDS = {
+    "trae": ("command",),
+    "codex": ("command", "commandWindows"),
+}
+LEGACY_HOOK_SCRIPTS = {
+    "UserPromptSubmit": "agent/hook/mode.py set --stdin-json",
+    "PreToolUse": "agent/hook/gate.py",
+}
+LEGACY_HOOK_COMMANDS = {
+    "trae": {
+        event: {"$env:AGENT_KIT_HOST='1'; py -3 " + script}
+        for event, script in LEGACY_HOOK_SCRIPTS.items()
+    },
+    "codex": {
+        event: {"AGENT_KIT_HOST=1 py -3 " + script,
+                "$env:AGENT_KIT_HOST='1'; py -3 " + script}
+        for event, script in LEGACY_HOOK_SCRIPTS.items()
+    },
+}
 DEFAULT_HOSTS = "trae,codex"
 
 
@@ -88,14 +107,8 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae") -> str:
         changed = False
         for event, groups in ours["hooks"].items():
             bucket = cur["hooks"].setdefault(event, [])
-            existing = json.dumps(bucket, ensure_ascii=False)
             for group in groups:
-                if host == "codex":
-                    changed |= merge_codex_hook(event, bucket, group)
-                    continue
-                if group["hooks"][0]["command"] not in existing:
-                    bucket.append(group)
-                    changed = True
+                changed |= merge_host_hook(host, event, bucket, group)
         if not changed:
             return "已存在，未改动"
         data = cur
@@ -109,25 +122,21 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae") -> str:
     return str(path)
 
 
-def merge_codex_hook(event: str, bucket: list, group: dict) -> bool:
+def merge_host_hook(host: str, event: str, bucket: list, group: dict) -> bool:
     """原位升级已分发的命令，保留同组的其他 hook 和用户配置。"""
     desired = group["hooks"][0]
-    legacy_script = {
-        "UserPromptSubmit": "agent/hook/mode.py set --stdin-json",
-        "PreToolUse": "agent/hook/gate.py",
-    }[event]
-    known_commands = {
-        "AGENT_KIT_HOST=1 py -3 " + legacy_script,
-        "$env:AGENT_KIT_HOST='1'; py -3 " + legacy_script,
-        desired["command"],
-    }
+    known_commands = LEGACY_HOOK_COMMANDS[host][event] | {desired["command"]}
+    fields = HOST_COMMAND_FIELDS[host]
     for existing_group in bucket:
-        for entry in existing_group["hooks"]:
-            if entry.get("type") != "command" or entry.get("command") not in known_commands:
+        entries = existing_group.get("hooks") if isinstance(existing_group, dict) else None
+        for entry in entries if isinstance(entries, list) else []:
+            if not isinstance(entry, dict) or entry.get("type") != "command":
                 continue
-            command_fields = {key: desired[key] for key in ("command", "commandWindows")}
-            changed = any(entry.get(key) != value for key, value in command_fields.items())
-            entry.update(command_fields)
+            if entry.get("command") not in known_commands:
+                continue
+            updates = {key: desired[key] for key in fields if key in desired}
+            changed = any(entry.get(key) != value for key, value in updates.items())
+            entry.update(updates)
             return changed
     bucket.append(group)
     return True

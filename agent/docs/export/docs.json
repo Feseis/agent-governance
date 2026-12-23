@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
   "stats": {
-    "total": 44,
-    "todos": 10,
+    "total": 45,
+    "todos": 9,
     "held": 0,
     "by_kind": {
-      "decision": 27,
+      "decision": 28,
       "manual": 1,
       "spec": 1,
       "todo": 15
     },
     "by_status": {
-      "待办": 10,
-      "生效": 34
+      "待办": 9,
+      "生效": 36
     }
   },
   "docs": [
@@ -1474,6 +1474,64 @@
       ]
     },
     {
+      "id": "D-028",
+      "kind": "decision",
+      "title": "Trae 宿主接线加固与升级对齐 Codex",
+      "status": "生效",
+      "seq": 28,
+      "created": "2026-12-23",
+      "updated": "2026-12-23",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": ".trae/hooks.json;skill/scripts/install.py;skill/scripts/verify.py;skill/references/02-宿主接入.md;tools/ci.py;docs/使用说明书.md",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "Codex 适配（D-026）已处理 Windows 兼容与旧命令原位升级，但 Trae 仍使用依赖当前目录和 py 的旧 PowerShell 命令，安装器对 Trae 只追加不升级，CI 也只覆盖 Codex。本轮补齐 Trae 接入面，并清理工作区残留。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) Trae 模板命令改为从 Git 根目录定位脚本、过滤 Microsoft Store 的 python.exe 别名、以 -X utf8 执行并用 exit $LASTEXITCODE 回传退出码（macOS/Linux 仍按 POSIX 形式改写）。2) install.py 抽出通用 merge_host_hook，Trae/Codex 共用原位升级逻辑，各自保留旧命令清单与命令字段；重复执行幂等并保留同组自定义 hook。3) verify.py 沿用现有路径与事件核对，CI 增加 Trae 事件错接/路径缺失负例与旧 Trae 接线升级、幂等验证。4) agent/hook/README.md 属受保护路径，其 Trae 命令示例交人工同步（P-026）。"
+        },
+        {
+          "seq": 3,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "py -3 tools/ci.py 全过（含 Trae/Codex 旧接线升级与幂等）；实际 Trae 会话已观察到消息槽 host_prompt=true 与 audit host=true。不修改闸门判定核心，不引入 host profile 抽象层。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-23T15:07:37",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-23T15:07:58",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-23T15:08:00",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T15:08:02",
+          "op": "update"
+        }
+      ]
+    },
+    {
       "id": "M-001",
       "kind": "manual",
       "title": "第三方使用反馈闭环",
@@ -1726,7 +1784,7 @@
       "id": "T-003",
       "kind": "todo",
       "title": "doctor 消息事件接线确认",
-      "status": "待办",
+      "status": "生效",
       "seq": 3,
       "created": "2026-12-18",
       "updated": "2026-12-23",
@@ -1745,7 +1803,7 @@
           "seq": 2,
           "kind": "验收",
           "heading": "验收",
-          "body": "仅有工具事件时，消息事件仍显示未确认。普通消息后能观察到接线证据且不保留原话，检查规则回归和完整 CI。\n已实现分列显示，旧槽保持未确认。隔离自测覆盖带宿主标志的消息、过期、旧槽及不保留原文。待真实宿主重新启用后观察普通消息，不能从测试推断已接通。"
+          "body": "仅有工具事件时，消息事件仍显示未确认。普通消息后能观察到接线证据且不保留原话，检查规则回归和完整 CI。已实现分列显示，旧槽保持未确认。隔离自测覆盖带宿主标志的消息、过期、旧槽及不保留原文。2026-12-23 真实 Trae 会话观察：消息槽 host_prompt=true、pre-tool audit host=true，配合 doctor 分列显示确认消息事件与工具事件均已接通。"
         }
       ],
       "outgoing": [],
@@ -1781,6 +1839,16 @@
           "rev": 6,
           "ts": "2026-12-23T10:56:54",
           "op": "update"
+        },
+        {
+          "rev": 7,
+          "ts": "2026-12-23T15:07:59",
+          "op": "update"
+        },
+        {
+          "rev": 8,
+          "ts": "2026-12-23T15:08:01",
+          "op": "status"
         }
       ]
     },
