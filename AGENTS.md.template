@@ -69,7 +69,8 @@
 
 ## 提交
 
-- 自动本地提交：任务/决策完成后自动 commit 作检查点；提交前跑最小确定性验证（无可跑验证须写明未验证）并确认 git status 不含密钥、docs.db、agent/state、备份；失败不提交；push 与发布由用户在人工终端执行，agent 不 push、不改 remote；收尾在同一授权轮内完成；受保护路径不纳入 agent 提交，由人工终端按 install.py 输出命令提交，回执 todo 行列一条人工待办命令。
+- 自动本地提交：任务/决策完成后自动 commit 作检查点；提交前跑最小确定性验证（无可跑验证须写明未验证）并确认 git status 不含密钥、docs.db、agent/state、备份；失败不提交；收尾在同一授权轮内完成；受保护路径不纳入 agent 提交，由人工终端按 install.py 输出命令提交，回执 todo 行列一条人工待办命令。
+- 推送：默认不推送，用户 do 授权后可普通 git push；force、改 remote 与发布仍由用户人工终端执行。
 
 ## 文档
 

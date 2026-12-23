@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（git 推送策略调整：默认不推送，build 授权后允许普通 push）
+
+- 改动：D-034 修订 D-009 推送口径。`gate.py` 的 `_git_policy_deny` 按模式分流：plan 下 `git push` 仍拒（`R-GIT-PUSH`，提示默认不推送、需 do 授权）；build 下普通 `git push` 放行；force push（`--force`/`-f`/`--force-with-lease`/`--force-if-includes`）仍拒；`R-GIT-REMOTE` 与 `R-GIT-REWRITE` 不变。`selftest.py` case 69 改为 plan 拒/build 普通放行/force 拒；`agent/hook/README.md`、模板/示例/根 AGENTS、README、SKILL、references/01/03/04/06、使用说明书 §4.7、workflow.html、CONTRIBUTING 与 `tools/check_consistency.py` 口径同步为「默认不推送，do 授权后可普通 push；force/remote/rewrite/发布仍归用户」。
+- 升级：源仓库在人工终端运行 `py -3 tools/apply_hook_patch.py` 后跑 `py -3 agent/hook/selftest.py`、`py -3 tools/ci.py`；下游升级用产物 `install.py --only hook --force --host none` 并同步 AGENTS.md 提交/推送段。
+- 验证：`python agent/hook/selftest.py`（104/104）、`python agent/docs/selftest_docs.py`（31/31）、`python tools/check_consistency.py`、`python tools/ci.py`。
+
 ## 2026-12-23（待办复核与收敛：检索增强、任务启动包、统一校验入口与公开化）
 
 - 改动：完成 T-017/018/019/020/021/022/024 与 T-005 本地公开化，D-033 记录复核与搁置决定。T-017 `search` 零命中时按 `triggers.json` 顶层 `aliases` 扩展、CJK 二元部分匹配（标注「部分匹配」）并在 stderr 给建议词，`--json` stdout 纯净，`check_knowledge.py` 校验 aliases；T-020 `brief --task/--path` 增加任务启动包（triggers 命中库入口、相关 open pending、`AGENTS.md` 校验命令），`brief` 文本与 JSON 带 open pending 及 target；T-024 新增 `get --summary`（优先决策/目标/条目/步骤段）与 search 非 JSON 的 `--kind/--status` 提示；T-018 新增 `skill/scripts/check_all.py` 统一校验入口（自动跑存在的检查、缺失项显式 SKIP、单一汇总与退出码）；T-019 `install.py` 结束按实际变更输出人工终端交接命令（重装 + `git add`/`commit`），模板/文档/prompts 同步受保护路径不纳入 agent 提交、回执 `todo` 行列人工待办命令；T-021 knowledge README/_template/check_knowledge 增加硬契约单一真源规范与提示；T-022 `pending.summary` 压缩保留 target、`R-PROTECTED` 提示与 selftest 断言在 `tools/apply_hook_patch.py` 人工补丁；T-005 新增 GitHub Actions（windows-latest 跑 `tools/ci.py`）、issue/PR 模板、`CONTRIBUTING.md` 与 README 从 Release 安装说明；`selftest_docs` 28→31。

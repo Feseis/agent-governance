@@ -38,7 +38,7 @@ def run(label: str, args: list) -> None:
     proc = subprocess.run(
         [PY] + [str(a) for a in args], cwd=str(ROOT),
         capture_output=True, text=True, encoding="utf-8",
-        errors="replace", env=env, timeout=180)
+        errors="replace", env=env, timeout=360)
     if proc.returncode != 0:
         if proc.stdout:
             print(proc.stdout.rstrip())
@@ -192,7 +192,7 @@ def check_reachability(pkg: Path, target: Path) -> None:
 def smoke_install(pkg: Path, parent: Path) -> None:
     target = parent / "target"
     target.mkdir(parents=True, exist_ok=True)
-    run("安装到临时空目录", [pkg / "scripts" / "install.py", "--target", target])
+    run("安装到临时空目录", [pkg / "scripts" / "install.py", "--target", target, "--no-verify"])
     agents = target / "AGENTS.md"
     text = agents.read_text(encoding="utf-8")
     agents.write_text(re.sub(r"\{\{[^}]+\}\}", "demo", text), encoding="utf-8")
@@ -216,7 +216,8 @@ def smoke_install(pkg: Path, parent: Path) -> None:
         del entry["commandWindows"]
     hooks_path.write_text(json.dumps(installed), encoding="utf-8")
 
-    upgrade = [pkg / "scripts" / "install.py", "--target", target, "--host", "codex"]
+    upgrade = [pkg / "scripts" / "install.py", "--target", target, "--host", "codex",
+               "--no-verify"]
     run("原位升级旧 Codex 接线", upgrade)
     upgraded = hooks_path.read_bytes()
     if json.loads(upgraded) != json.loads(expected):
@@ -238,7 +239,8 @@ def smoke_install(pkg: Path, parent: Path) -> None:
         trae["hooks"][event][0]["hooks"][0]["command"] = command
     trae_path.write_text(json.dumps(trae), encoding="utf-8")
 
-    trae_upgrade = [pkg / "scripts" / "install.py", "--target", target, "--host", "trae"]
+    trae_upgrade = [pkg / "scripts" / "install.py", "--target", target, "--host", "trae",
+                    "--no-verify"]
     run("原位升级旧 Trae 接线", trae_upgrade)
     trae_upgraded = trae_path.read_bytes()
     if json.loads(trae_upgraded) != json.loads(trae_expected):

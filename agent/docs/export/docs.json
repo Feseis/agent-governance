@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 59,
-    "active": 58,
-    "effective": 35,
+    "total": 60,
+    "active": 59,
+    "effective": 36,
     "pending": 5,
     "todos": 5,
     "completed": 13,
@@ -104,13 +104,13 @@
     "historical": 1,
     "archived": 1,
     "by_kind": {
-      "decision": 33,
+      "decision": 34,
       "manual": 1,
       "spec": 1,
       "todo": 24
     },
     "by_status": {
-      "生效": 35,
+      "生效": 36,
       "待办": 5,
       "已完成": 13,
       "搁置": 5,
@@ -118,7 +118,7 @@
     },
     "by_kind_status": {
       "decision": {
-        "生效": 33
+        "生效": 34
       },
       "manual": {
         "生效": 1
@@ -648,7 +648,13 @@
         }
       ],
       "outgoing": [],
-      "incoming": [],
+      "incoming": [
+        {
+          "id": "D-034",
+          "rel": "cites",
+          "origin": "manual"
+        }
+      ],
       "mentions": [],
       "mentioned_by": [],
       "superseded_by": [],
@@ -2935,6 +2941,79 @@
           "rev": 4,
           "ts": "2026-12-23T21:48:56",
           "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "D-034",
+      "kind": "decision",
+      "title": "git 推送策略调整：默认不推送，build 授权后允许普通 push",
+      "status": "生效",
+      "seq": 34,
+      "created": "2026-12-23",
+      "updated": "2026-12-23",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/gate.py;agent/hook/selftest.py;skill/references/06-版本控制与提交.md",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "D-009 原约定 push 永远由用户在人工终端执行；用户反馈原意是默认不推送、需要时 agent 应具备推送能力；build 模式本身即用户消息末词 do 的显式授权。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) plan 下 git push 继续拒绝（R-GIT-PUSH，提示默认不推送，需 do 授权）。2) build 下普通 git push 放行（含 -C/--git-dir、包装 shell、tags/直接 URL）；force push（--force/-f/--force-with-lease/--force-if-includes）仍拒（R-GIT-PUSH）。3) git remote 变更（R-GIT-REMOTE）与整仓还原/历史改写（R-GIT-REWRITE）保持拒绝；发布与 tag 仍由用户执行。4) 规则层由人工终端运行 tools/apply_hook_patch.py 应用；selftest case 69 改为 plan 拒/build 普通放行/force 拒；文档与 check_consistency 口径从「push 归用户」改为「默认不推送，do 授权后可推送」。"
+        },
+        {
+          "seq": 3,
+          "kind": "影响",
+          "heading": "影响",
+          "body": "selftest 用例数保持 104；模板/示例/根 AGENTS、README、SKILL、references/03/04/06、使用说明书、workflow.html 与 CHANGELOG 同步；下游升级需同步 agent/hook 与 AGENTS.md 提交段。"
+        }
+      ],
+      "outgoing": [
+        {
+          "id": "D-009",
+          "rel": "cites",
+          "origin": "manual"
+        }
+      ],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-23T22:26:43",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-23T22:27:02",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-23T22:27:07",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T22:27:12",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T22:27:32",
+          "op": "link"
         }
       ]
     },

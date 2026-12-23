@@ -7,7 +7,7 @@
 
 检查三类：
   1. 动态计数：统计 selftest 与 selftest_docs 的 @case 数，核对当前文档声明的 N/N；
-  2. 必需关键词：回执四行/审查场景、自动本地提交与 push 归用户、triggers.json 出现在约定文件组；
+  2. 必需关键词：回执四行/审查场景、自动本地提交与默认不推送/do 授权后推送、triggers.json 出现在约定文件组；
   3. 过期短语：扫描当前有效文档（排除 CHANGELOG、历史 export、evaluation）残留旧说法。
 """
 from __future__ import annotations
@@ -45,7 +45,8 @@ ACCEPT_FILES = (
 ACCEPT_PHRASE = "默认视为验收通过"
 COUNT_DOCS_FILES = ("AGENTS.md", "docs/使用说明书.md", "skill/references/04-排障与验收.md")
 COMMIT_RE = re.compile(r"自动本地[^\n]{0,6}(提交|commit)", re.I)
-PUSH_USER_RE = re.compile(r"(push|推送)[^\n]{0,30}用户|用户[^\n]{0,30}(push|推送)", re.I)
+PUSH_DEFAULT_RE = re.compile(r"默认不推送")
+PUSH_AUTH_RE = re.compile(r"do[^\n]{0,30}(?:授权|后)", re.I)
 PASS_COUNT_RE = re.compile(r"(?<!\d)(\d+)/\1\s*通过")
 STALE_PHRASES = (
     "三行回执", "回执固定三行", "回执三行", "不主动 `commit`", "不主动 commit",
@@ -177,8 +178,10 @@ def check(root: Path) -> list:
             continue
         if not COMMIT_RE.search(text):
             errors.append("%s 缺少「自动本地提交/commit」口径" % rel)
-        if not PUSH_USER_RE.search(text):
-            errors.append("%s 缺少「push 归用户」口径" % rel)
+        if not PUSH_DEFAULT_RE.search(text):
+            errors.append("%s 缺少「默认不推送」口径" % rel)
+        if not PUSH_AUTH_RE.search(text):
+            errors.append("%s 缺少「do 授权后可推送」口径" % rel)
 
     for rel in TRIGGER_FILES:
         text = require_file(root / rel)
