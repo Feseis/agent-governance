@@ -49,6 +49,9 @@ GIT_REWRITE_SUBS = {"reset", "apply", "merge", "rebase", "cherry-pick",
 GIT_PATH_REWRITE_SUBS = {"checkout", "restore", "switch"}
 GIT_PUSH_RAW_RE = re.compile(
     r"(?i)\bgit\b(?:\s+-[Cc]\s+\S+|\s+--(?:git-dir|work-tree)(?:=\S+)?)*\s+push\b")
+GIT_PUSH_FORCE_FLAGS = {"--force", "-f", "--force-with-lease", "--force-if-includes"}
+GIT_PUSH_FORCE_RAW_RE = re.compile(
+    r"(?i)\bpush\b[^\n]*(?:--force(?:-with-lease|-if-includes)?\b|(?:^|\s)-f\b)")
 GIT_REMOTE_RAW_RE = re.compile(
     r"(?i)\bgit\b(?:\s+-[Cc]\s+\S+)*\s+remote\b[^\n;|&]*\b"
     r"(add|remove|rm|rename|set-url|set-branches|set-head|prune)\b")
@@ -58,17 +61,25 @@ GIT_REWRITE_RAW_RE = re.compile(
 GIT_WRAPPER_VERBS = {"powershell", "pwsh", "cmd"}
 
 
-def _git_policy_deny(seg: dict):
-    """git 策略（所有模式）：push/远端变更/整仓还原归用户；本地 commit 放行。"""
+def _git_policy_deny(seg: dict, mode: str = "plan"):
+    """git 策略：默认不推送（plan 拒 push）；build 授权后允许普通 push；force/remote/rewrite 仍拒。"""
     verb = (seg.get("verb") or "").lower()
     raw = (seg.get("raw") or "")[:120]
     if verb == "git":
         sub = (seg.get("subcmd") or "").lower()
         tokens = [str(t) for t in (seg.get("tokens") or [])]
         if sub == "push":
+            forced = any(t in GIT_PUSH_FORCE_FLAGS or t.startswith("--force-with-lease=")
+                         for t in tokens)
+            if mode == "build" and not forced:
+                return None
+            if forced:
+                return (C.DENY, "R-GIT-PUSH",
+                        "强制推送仍由用户决定，agent 不执行 force push：%s" % raw,
+                        "普通 push 可在 build 授权轮执行；force push 请用户在人工终端执行")
             return (C.DENY, "R-GIT-PUSH",
-                    "推送由用户决定，agent 不执行 git push：%s" % raw,
-                    "本地 commit 已完成即可；推送请用户在人工终端执行")
+                    "默认不推送，需用户消息末词 do 授权后执行 git push：%s" % raw,
+                    "当前为 plan（默认不推送）；用户消息末词加 do 后再推送")
         if sub.startswith("remote ") and sub.split(" ", 1)[1] in GIT_REMOTE_MUTATIONS:
             return (C.DENY, "R-GIT-REMOTE",
                     "禁止修改 git 远端配置：%s" % raw,
@@ -94,15 +105,23 @@ def _git_policy_deny(seg: dict):
                     "回退、合并、补丁与清理请用户在人工终端执行；创建分支可用 git checkout -b / git switch -c")
         return None
     if verb in GIT_WRAPPER_VERBS:
-        if GIT_PUSH_RAW_RE.search(seg.get("raw") or ""):
-            return (C.DENY, "R-GIT-PUSH",
-                    "推送由用户决定，agent 不执行 git push：%s" % raw,
-                    "本地 commit 已完成即可；推送请用户在人工终端执行")
-        if GIT_REMOTE_RAW_RE.search(seg.get("raw") or ""):
+        raw_text = seg.get("raw") or ""
+        if GIT_PUSH_RAW_RE.search(raw_text):
+            if mode == "build" and not GIT_PUSH_FORCE_RAW_RE.search(raw_text):
+                pass
+            elif GIT_PUSH_FORCE_RAW_RE.search(raw_text):
+                return (C.DENY, "R-GIT-PUSH",
+                        "强制推送仍由用户决定，agent 不执行 force push：%s" % raw,
+                        "普通 push 可在 build 授权轮执行；force push 请用户在人工终端执行")
+            else:
+                return (C.DENY, "R-GIT-PUSH",
+                        "默认不推送，需用户消息末词 do 授权后执行 git push：%s" % raw,
+                        "当前为 plan（默认不推送）；用户消息末词加 do 后再推送")
+        if GIT_REMOTE_RAW_RE.search(raw_text):
             return (C.DENY, "R-GIT-REMOTE",
                     "禁止修改 git 远端配置：%s" % raw,
                     "远端由用户在人工终端配置；只读查看用 git remote -v")
-        if GIT_REWRITE_RAW_RE.search(seg.get("raw") or ""):
+        if GIT_REWRITE_RAW_RE.search(raw_text):
             return (C.DENY, "R-GIT-REWRITE",
                     "整仓还原/历史改写类 git 命令归用户：%s" % raw,
                     "回退、合并、补丁与清理请用户在人工终端执行")
@@ -255,7 +274,7 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
     if cmd:
         analysis = P.analyze(cmd)
         for seg in analysis.get("segments") or []:
-            git_deny = _git_policy_deny(seg)
+            git_deny = _git_policy_deny(seg, mode)
             if git_deny:
                 return _with_stop(git_deny)
         for seg in analysis.get("segments") or []:
