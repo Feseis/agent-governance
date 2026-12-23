@@ -624,11 +624,11 @@
     {
       "id": "D-009",
       "kind": "decision",
-      "title": "git 默认策略：自动本地 commit，push 与整仓还原归用户",
+      "title": "git 默认策略：自动本地 commit，整仓还原归用户（推送条款由 D-034 修订）",
       "status": "生效",
       "seq": 9,
       "created": "2026-12-18",
-      "updated": "2026-12-18",
+      "updated": "2026-12-23",
       "supersedes": null,
       "deleted_at": null,
       "anchor": "skill/references/06-版本控制与提交.md;AGENTS.md.template;agent/hook/gate.py",
@@ -645,6 +645,12 @@
           "kind": "决策",
           "heading": "决策",
           "body": "1. 默认自动本地 commit：任务/决策完成即 commit 作小步检查点；提交前跑最小确定性验证（不强制新增测试，无可跑验证写明未验证），失败不提交不声称完成；提交前检查 git status 不含密钥、docs.db、agent/state 等；提交后回报 commit 号与验证结果。2. push 永远由用户决定并在人工终端执行；agent 不 push、不改 remote、不发布。3. 不重写历史：整仓还原/合并/补丁类 git 命令由用户执行；分支创建 -b/-c 豁免。4. 规则层新增 R-GIT-PUSH、R-GIT-REMOTE、R-GIT-REWRITE 全模式拦截，powershell/cmd 包装做字符串兜底；selftest 68→70；文档同步模板/示例(100 行)/AGENTS.md/references 02、04、新增 06/SKILL/README/使用说明书 §4.7/CHANGELOG。5. 既有项目升级须从产物目录 install.py --only hook 同步并更新“提交”段；推送安全仍需托管侧分支保护与出网限制。\n6. 自动收尾：验证、重打包、本地 commit、回报结果在同一授权轮内自动完成，不再要求用户追加 do（授权只对当轮消息有效）。"
+        },
+        {
+          "seq": 3,
+          "kind": "修订",
+          "heading": "修订",
+          "body": "2026-12-23 推送条款修订：D-009 第 2/4 条中的 push 口径由 D-034 更新为「默认不推送，build（用户 do 授权）后可普通 git push；force push、remote 变更与整仓还原仍归用户」；自动本地 commit 与整仓还原拦截条款继续有效。"
         }
       ],
       "outgoing": [],
@@ -655,7 +661,19 @@
           "origin": "manual"
         }
       ],
-      "mentions": [],
+      "mentions": [
+        {
+          "id": "D-034",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "修订",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "mentioned_by": [],
       "superseded_by": [],
       "replacement_heads": [],
@@ -679,6 +697,16 @@
         {
           "rev": 4,
           "ts": "2026-12-18T16:01:57",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T23:38:35",
+          "op": "status"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-23T23:38:37",
           "op": "update"
         }
       ]
@@ -2985,7 +3013,19 @@
       ],
       "incoming": [],
       "mentions": [],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-009",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "修订",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
