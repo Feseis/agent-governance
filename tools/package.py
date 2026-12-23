@@ -42,8 +42,8 @@ DIRS = [
     ("agent/hook", "assets/agent/hook",
      lambda p: p.suffix == ".py" or p.name == "README.md"),
     ("agent/docs", "assets/agent/docs",
-     lambda p: p.name in ("ai_doc.py", "retrieval.py", "schema.sql", "selftest_docs.py",
-                          "view_template.html", "preview_template.html")),
+     lambda p: p.name in ("ai_doc.py", "retrieval.py", "status_model.py", "schema.sql",
+                          "selftest_docs.py", "view_template.html", "preview_template.html")),
     ("agent/knowledge", "assets/agent/knowledge", None),
 ]
 

@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -229,7 +230,7 @@ def _():
     seed()
     conn = A.connect()
     for doc_id, status in (("T-001", "待办"), ("T-002", "已废弃"),
-                           ("T-003", "搁置"), ("T-004", "已删除")):
+                           ("T-003", "搁置"), ("T-004", "已删除"), ("T-005", "已完成")):
         conn.execute(
             "INSERT INTO doc(id,kind,title,status,seq,created,updated) "
             "VALUES(?,?,?,?,?,?,?)",
@@ -242,11 +243,11 @@ def _():
 
     code, out = run(A.cmd_list, kind="todo", status=None, stale=None)
     eq(code, 0, out)
-    for gone in ("T-002", "T-003", "T-004"):
+    for gone in ("T-002", "T-003", "T-004", "T-005"):
         if gone in out:
             raise AssertionError("默认不应列出 %s：%s" % (gone, out))
-    if "T-001" not in out or "待办 1 条；搁置 1 条（仅计数，不列明细）" not in out:
-        raise AssertionError("默认应列待办并统计搁置：%s" % out)
+    if "T-001" not in out or "待办 1 条；已完成 1 条、搁置 1 条（仅计数，不列明细）" not in out:
+        raise AssertionError("默认应列待办并统计已完成/搁置：%s" % out)
 
     code, out = run(A.cmd_list, kind="todo", status="已废弃", stale=None)
     eq(code, 0, out)
@@ -803,7 +804,7 @@ def _():
         raise AssertionError("模块入口帮助缺少 search：%r" % proc.stdout[:200])
 
 
-@case("24 统一统计口径：held/held_all、活跃/归档在 brief、索引与 JSON 一致")
+@case("24 统一统计口径：held/held_all、非历史/历史在 brief、索引与 JSON 一致")
 def _():
     reset_export()
     seed()
@@ -842,7 +843,7 @@ def _():
         raise AssertionError("brief 应区分全库搁置与待办搁置：%s" % out)
 
     idx = A.render_index(data["docs"])
-    for want in ("- 文档总数：6（活跃 4 / 归档 2）", "状态分布：生效 1 / 待办 1 / 搁置 2 / 已废弃 1 / 已删除 1"):
+    for want in ("- 文档总数：6（非历史 4 / 历史 2）", "状态分布：生效 1 / 待办 1 / 搁置 2 / 已废弃 1 / 已删除 1"):
         if want not in idx:
             raise AssertionError("索引统计缺少 %s：%s" % (want, idx))
     code, out = run(A.cmd_export, out=None)
@@ -891,6 +892,246 @@ def _():
         raise AssertionError("--no-dump 应跳过预览刷新")
     if view_dir.exists():
         shutil.rmtree(view_dir)
+    reset_export()
+
+
+@case("26 状态模型：类型×状态矩阵、命令校验与 R2/R7 分流")
+def _():
+    reset_export()
+    seed()
+    eq(list(A.STATUS), ["生效", "待办", "已完成", "搁置", "已废弃", "已删除"], "STATUS 顺序")
+    meta = A.SM.model_metadata()
+    eq(meta["statuses"], list(A.STATUS), "status_model.statuses")
+    eq(meta["kinds"][3], {"id": "todo", "label": "任务"}, "任务显示名")
+
+    code, out = run(A.cmd_new, kind="todo", title="新任务", anchor=None, verify=None, no_dump=True)
+    eq(code, 0, out)
+    eq(out.strip(), "T-001", "new todo 编号")
+    code, out = run(A.cmd_new, kind="draft", title="草稿", anchor=None, verify=None, no_dump=True)
+    eq(code, 0, out)
+    eq(out.strip(), "R-001", "new draft 编号")
+    with contextlib.closing(A.connect()) as conn:
+        eq(A.one(conn, "SELECT status FROM doc WHERE id='T-001'")["status"], "待办", "todo 默认")
+        eq(A.one(conn, "SELECT status FROM doc WHERE id='R-001'")["status"], "生效", "draft 默认")
+
+    def set_status(doc_id, status):
+        return run(A.cmd_set, id=doc_id, status=status, supersedes=None, title=None,
+                   anchor=None, verify=None, sync_mentions=False, no_dump=False)
+
+    for bad in (("T-001", "生效"), ("D-001", "待办"), ("D-001", "已完成")):
+        code, out = set_status(*bad)
+        eq(code, 2, "非法组合 %s" % (bad,))
+        if "状态与类型不匹配" not in out:
+            raise AssertionError("应提示状态与类型不匹配：%s" % out)
+
+    for sec in ("目标", "验收"):
+        code, out = run(A.cmd_edit, id="T-001", section=sec, text="正文", from_file=None,
+                        after=None, before=None, create=False, append=False, no_dump=False)
+        eq(code, 0, out)
+    code, out = set_status("T-001", "已完成")
+    eq(code, 0, out)
+    code, out = set_status("T-001", "搁置")
+    eq(code, 0, out)
+    code, out = set_status("T-001", "已删除")
+    eq(code, 0, out)
+    with contextlib.closing(A.connect()) as conn:
+        row = A.one(conn, "SELECT status,deleted_at FROM doc WHERE id='T-001'")
+        eq(row["status"], "已删除", "删除状态")
+        if not row["deleted_at"]:
+            raise AssertionError("进入已删除应写入 deleted_at")
+    code, out = set_status("T-001", "待办")
+    eq(code, 0, out)
+    with contextlib.closing(A.connect()) as conn:
+        row = A.one(conn, "SELECT status,deleted_at FROM doc WHERE id='T-001'")
+        eq((row["status"], row["deleted_at"]), ("待办", None), "恢复后清空 deleted_at")
+
+    code, out = set_status("T-001", "已废弃")
+    eq(code, 0, out)
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+    code, out = set_status("D-001", "已废弃")
+    eq(code, 0, out)
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 2, out)
+    if "R7" not in out:
+        raise AssertionError("决策已废弃无后继应报 R7：%s" % out)
+    code, out = run(A.cmd_new, kind="decision", title="后继", anchor=None, verify=None, no_dump=False)
+    eq(code, 0, out)
+    d2 = out.strip()
+    code, out = run(A.cmd_set, id=d2, status=None, supersedes="D-001", title=None,
+                    anchor=None, verify=None, sync_mentions=False, no_dump=False)
+    eq(code, 0, out)
+    for sec in ("背景", "决策"):
+        code, out = run(A.cmd_edit, id=d2, section=sec, text="正文", from_file=None,
+                        after=None, before=None, create=False, append=False, no_dump=False)
+        eq(code, 0, out)
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE doc SET status='待办' WHERE id='R-001'")
+        conn.commit()
+        A.dump_db(conn)
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 2, out)
+    if "R2" not in out or "状态与类型不匹配" not in out:
+        raise AssertionError("非法类型×状态应报 R2：%s" % out)
+    reset_export()
+
+
+@case("27 旧状态模型迁移：重建 CHECK、待办生效→已完成、旧 dump 加载")
+def _():
+    reset_export()
+    old_ddl = """
+CREATE TABLE doc (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK(kind IN ('decision','todo','spec','manual','draft','archive')),
+  title TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('生效','待办','搁置','已废弃','已删除')),
+  seq INTEGER, created TEXT NOT NULL, updated TEXT NOT NULL,
+  supersedes TEXT, deleted_at TEXT, anchor TEXT, verify TEXT
+);
+CREATE TABLE section (doc_id TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
+  heading TEXT, body TEXT NOT NULL, PRIMARY KEY(doc_id, seq));
+CREATE TABLE link (from_id TEXT NOT NULL, to_id TEXT NOT NULL,
+  rel TEXT NOT NULL CHECK(rel IN ('cites','supersedes','blocks','part_of','implements')),
+  PRIMARY KEY(from_id, to_id, rel));
+CREATE TABLE rev (doc_id TEXT NOT NULL, rev INTEGER NOT NULL, ts TEXT NOT NULL,
+  op TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(doc_id, rev));
+"""
+    A.DB.unlink(missing_ok=True)
+    A.DUMP.unlink(missing_ok=True)
+    raw = sqlite3.connect(A.DB)
+    raw.executescript(old_ddl)
+    docs = [
+        ("D-001", "decision", "旧决策", "生效", 1, "2026-01-01", "2026-01-01", None),
+        ("T-001", "todo", "旧完成待办", "生效", 1, "2026-01-01", "2026-01-01", None),
+        ("T-002", "todo", "旧待办", "待办", 2, A.today(), A.today(), None),
+        ("T-003", "todo", "旧删除待办", "已删除", 3, "2026-01-01", "2026-01-02", None),
+    ]
+    for ident, kind, title, status, seq, created, updated, deleted in docs:
+        raw.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated,deleted_at) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (ident, kind, title, status, seq, created, updated, deleted))
+        for i, name in enumerate(A.REQUIRED.get(kind, []), start=1):
+            raw.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                        (ident, i, name, name, "正文"))
+        raw.execute("INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES(?,?,?,?,?)",
+                    (ident, 1, "2026-01-01T00:00:00", "create", "{}"))
+    raw.commit()
+    raw.close()
+
+    code, out = run(A.cmd_check, verify=False, read_only=True)
+    eq(code, 2, out)
+    if "R2" not in out or "状态与类型不匹配" not in out or "set --sync-mentions" not in out:
+        raise AssertionError("旧库只读 check 应提示迁移：%s" % out)
+
+    with contextlib.closing(A.connect()) as conn:
+        sql = A.one(conn, "SELECT sql FROM sqlite_master WHERE type='table' AND name='doc'")["sql"]
+        if "已完成" not in sql:
+            raise AssertionError("迁移后 doc 表 CHECK 应允许已完成：%s" % sql)
+        rows_ = {r["id"]: r for r in A.rows(conn, "SELECT id,status,deleted_at FROM doc")}
+        eq(rows_["T-001"]["status"], "已完成", "todo 生效→已完成")
+        eq(rows_["T-002"]["status"], "待办", "待办保持")
+        eq(rows_["T-003"]["status"], "已删除", "已删除保持")
+        eq(rows_["T-003"]["deleted_at"], "2026-01-02", "回填 deleted_at")
+        eq(A.one(conn, "SELECT COUNT(*) c FROM rev WHERE doc_id='T-001'")["c"], 2, "迁移写 rev")
+        A.dump_db(conn)
+    with contextlib.closing(A.connect()) as conn:
+        A.migrate(conn)
+        eq(A.one(conn, "SELECT COUNT(*) c FROM rev WHERE doc_id='T-001'")["c"], 2, "迁移幂等")
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+
+    old_dump = TMP / "old.dump.sql"
+    old_dump.write_text(
+        "-- agent docs dump\nPRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n"
+        "DROP TABLE IF EXISTS doc;\nDROP TABLE IF EXISTS section;\n"
+        "DROP TABLE IF EXISTS link;\nDROP TABLE IF EXISTS rev;\n"
+        + old_ddl.strip() + "\n"
+        "INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+        "VALUES('T-009','todo','旧转储待办','生效',1,'2026-01-01','2026-01-01');\n"
+        "INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-009',1,'目标','目标','正文');\n"
+        "INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-009',2,'验收','验收','正文');\n"
+        "INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-009',1,'2026-01-01T00:00:00','create','{}');\n"
+        "COMMIT;\n", encoding="utf-8")
+    code, out = run(A.cmd_load, inp=str(old_dump))
+    eq(code, 0, out)
+    with contextlib.closing(sqlite3.connect(A.DB)) as conn:
+        eq(conn.execute("SELECT status FROM doc WHERE id='T-009'").fetchone()[0], "已完成", "旧 dump 迁移")
+        sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='doc'").fetchone()[0]
+        if "已完成" not in sql:
+            raise AssertionError("旧 dump 加载后 CHECK 应允许已完成")
+    reset_export()
+
+
+@case("28 新状态统计与展示：已完成、状态元数据、预览与检索")
+def _():
+    reset_export()
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        extra = (
+            ("T-001", "todo", "待办任务", "待办", 1),
+            ("T-002", "todo", "已完成任务", "已完成", 2),
+            ("T-003", "todo", "搁置任务", "搁置", 3),
+            ("T-004", "todo", "废弃任务", "已废弃", 4),
+        )
+        for ident, kind, title, status, seq in extra:
+            conn.execute(
+                "INSERT INTO doc(id,kind,title,status,seq,created,updated) VALUES(?,?,?,?,?,?,?)",
+                (ident, kind, title, status, seq, A.today(), A.today()))
+            for i, name in enumerate(A.REQUIRED.get(kind, []), start=1):
+                conn.execute(
+                    "INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                    (ident, i, name, name, "正文"))
+            A.add_rev(conn, ident, "create", {})
+        conn.commit()
+        data = A.build_view_data(conn)
+        A.dump_db(conn)
+    stats = data["stats"]
+    eq((stats["total"], stats["active"], stats["historical"]), (5, 4, 1), "total/active/historical")
+    eq((stats["effective"], stats["todos"], stats["completed"], stats["held"], stats["held_all"]),
+       (1, 1, 1, 1, 1), "effective/todos/completed/held")
+    eq(stats["by_status"], {"生效": 1, "待办": 1, "已完成": 1, "搁置": 1, "已废弃": 1}, "by_status")
+    model = data["status_model"]
+    eq(model["statuses"], ["生效", "待办", "已完成", "搁置", "已废弃", "已删除"], "model.statuses")
+    eq(model["kinds"][3], {"id": "todo", "label": "任务"}, "model.kinds")
+    eq(model["recent_statuses"], ["生效", "待办", "已完成"], "model.recent_statuses")
+
+    code, out = run(A.cmd_brief, days=7, limit=8, json=False, read_only=True)
+    eq(code, 0, out)
+    if "已完成 1（仅计数）" not in out:
+        raise AssertionError("brief 应显示已完成计数：%s" % out)
+    code, out = run(A.cmd_brief, days=7, limit=8, json=True, read_only=True)
+    eq(code, 0, out)
+    eq(json.loads(out)["completed"], 1, "brief.completed")
+    code, out = run(A.cmd_list, kind="todo", status=None, stale=None)
+    eq(code, 0, out)
+    if "已完成 1 条、搁置 1 条" not in out:
+        raise AssertionError("list 应统计已完成/搁置：%s" % out)
+
+    idx = A.render_index(data["docs"])
+    for want in ("- 文档总数：5（非历史 4 / 历史 1）",
+                 "状态分布：生效 1 / 待办 1 / 已完成 1 / 搁置 1 / 已废弃 1"):
+        if want not in idx:
+            raise AssertionError("索引缺少 %s：%s" % (want, idx))
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    html = (TMP / "export" / A.VIEW_HTML).read_text(encoding="utf-8")
+    for want in ("非历史 ", "status_model", "任务"):
+        if want not in html:
+            raise AssertionError("预览页缺少新口径 %s" % want)
+    if "全库搁置" in html or "活跃 " in html:
+        raise AssertionError("预览页仍出现过期口径")
+    exported = json.loads((TMP / "export" / A.VIEW_JSON).read_text(encoding="utf-8"))
+    eq(exported["stats"]["completed"], 1, "docs.json completed")
+
+    with contextlib.closing(A.connect()) as conn:
+        hits = A.search_documents(conn, "任务", A.R.query_words("任务"), status="已完成")
+        eq([hit[1]["id"] for hit in hits], ["T-002"], "搜索已完成")
+        hits = A.search_documents(conn, "任务", A.R.query_words("任务"))
+        if any(hit[1]["id"] == "T-004" for hit in hits):
+            raise AssertionError("默认检索不应返回已废弃条目")
     reset_export()
 
 

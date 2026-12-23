@@ -34,8 +34,10 @@ from pathlib import Path
 
 try:
     from . import retrieval as R
+    from . import status_model as SM
 except ImportError:
     import retrieval as R
+    import status_model as SM
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "agent" / "docs"
@@ -46,7 +48,7 @@ BACKUP_DIR = DOCS / "backup"
 PREFIX = {"decision": "D", "todo": "T", "spec": "S",
           "manual": "M", "draft": "R", "archive": "A"}
 KIND_BY_PREFIX = {v: k for k, v in PREFIX.items()}
-STATUS = ["生效", "待办", "搁置", "已废弃", "已删除"]
+STATUS = list(SM.STATUS_ORDER)
 REQUIRED = {
     "decision": ["背景", "决策"],
     "todo": ["目标", "验收"],
@@ -57,12 +59,12 @@ REQUIRED = {
 }
 PLACEHOLDER = "（待补充）"
 
-DDL = """
+DOC_DDL = """
 CREATE TABLE IF NOT EXISTS doc (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK(kind IN ('decision','todo','spec','manual','draft','archive')),
   title TEXT NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('生效','待办','搁置','已废弃','已删除')),
+  status TEXT NOT NULL CHECK(status IN ('生效','待办','已完成','搁置','已废弃','已删除')),
   seq INTEGER,
   created TEXT NOT NULL,
   updated TEXT NOT NULL,
@@ -71,6 +73,9 @@ CREATE TABLE IF NOT EXISTS doc (
   anchor TEXT,
   verify TEXT
 );
+"""
+
+DDL = DOC_DDL + """
 CREATE TABLE IF NOT EXISTS section (
   doc_id TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
   heading TEXT, body TEXT NOT NULL, PRIMARY KEY(doc_id, seq)
@@ -159,16 +164,45 @@ def _no_db() -> int:
 
 
 def migrate(conn) -> None:
-    """老库补列：不重建，不丢数据。"""
+    """老库补列与状态模型迁移：不丢数据，可重复执行。"""
     conn.execute("BEGIN IMMEDIATE")
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(doc)")}
-    for name in ("anchor", "verify"):
-        if name not in cols:
-            conn.execute("ALTER TABLE doc ADD COLUMN %s TEXT" % name)
-    if "origin" not in {r[1] for r in conn.execute("PRAGMA table_info(link)")}:
-        conn.execute("ALTER TABLE link ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual' "
-                     "CHECK(origin IN ('manual','mention'))")
-    conn.commit()
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(doc)")}
+        for name in ("anchor", "verify"):
+            if name not in cols:
+                conn.execute("ALTER TABLE doc ADD COLUMN %s TEXT" % name)
+        if "origin" not in {r[1] for r in conn.execute("PRAGMA table_info(link)")}:
+            conn.execute("ALTER TABLE link ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual' "
+                         "CHECK(origin IN ('manual','mention'))")
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='doc'").fetchone()
+        if row and "已完成" not in (row[0] or ""):
+            _rebuild_doc_table(conn)
+        _migrate_statuses(conn)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def _rebuild_doc_table(conn) -> None:
+    """SQLite 无法直接改 CHECK：重命名旧表、按新 DDL 建表、拷贝数据、删旧表。"""
+    conn.execute("ALTER TABLE doc RENAME TO doc_legacy")
+    conn.execute(DOC_DDL.strip())
+    columns = ",".join(COLUMNS["doc"])
+    conn.execute("INSERT INTO doc(%s) SELECT %s FROM doc_legacy" % (columns, columns))
+    conn.execute("DROP TABLE doc_legacy")
+
+
+def _migrate_statuses(conn) -> None:
+    """把旧模型里已完成待办借用的「生效」迁到「已完成」，并回填 deleted_at。"""
+    migrated = rows(conn, "SELECT id FROM doc WHERE kind='todo' AND status='生效' ORDER BY id")
+    for item in migrated:
+        conn.execute("UPDATE doc SET status='已完成' WHERE id=?", (item["id"],))
+        add_rev(conn, item["id"], "status", {"status": "已完成", "migrated_from": "生效"})
+    conn.execute("UPDATE doc SET deleted_at=updated WHERE status='已删除' "
+                 "AND (deleted_at IS NULL OR deleted_at='')")
+    conn.execute("UPDATE doc SET deleted_at=NULL WHERE status!='已删除' AND deleted_at IS NOT NULL")
 
 
 def rows(conn, sql, args=()) -> list:
@@ -305,7 +339,7 @@ def brief_data(conn, days: int = 7, limit: int = 8) -> dict:
     held = stats["held"]
     cutoff = (date.today() - timedelta(days=days)).isoformat()
     recent = [d for d in docs
-              if d.get("status") in ("生效", "待办")
+              if d.get("status") in SM.RECENT_STATUSES
               and (d.get("updated") or "") >= cutoff]
     recent.sort(key=lambda d: (d.get("updated") or "", d["id"]), reverse=True)
     counts, latest = {}, {}
@@ -326,6 +360,7 @@ def brief_data(conn, days: int = 7, limit: int = 8) -> dict:
         "todos_total": len(todos),
         "held": held,
         "held_all": stats["held_all"],
+        "completed": stats["completed"],
         "recent": {"days": days, "counts": counts, "latest": latest,
                    "docs": recent_docs},
         "next_steps": [
@@ -355,11 +390,12 @@ def render_brief(data: dict) -> str:
         lines.append("搁置 %d（其中待办 %d，仅计数）" % (held_all, data["held"]))
     else:
         lines.append("搁置 %d（仅计数）" % data["held"])
+    if data.get("completed"):
+        lines.append("已完成 %d（仅计数）" % data["completed"])
     recent = data["recent"]
     counts = recent.get("counts") or {}
     latest = recent.get("latest") or {}
-    kind_names = {"decision": "决策", "spec": "规范", "todo": "待办",
-                  "manual": "手册", "draft": "草稿", "archive": "归档"}
+    kind_names = SM.KIND_LABELS
     parts = []
     for k in ("decision", "spec", "todo", "manual", "draft", "archive"):
         if counts.get(k):
@@ -379,11 +415,11 @@ def render_index(docs: list) -> str:
         by_kind[d["kind"]].append(d)
     stats = compute_stats(docs)
     lines = ["# agent/docs 索引（自动生成，勿手改）", ""]
-    lines.append("- 文档总数：%d（活跃 %d / 归档 %d）" % (
+    lines.append("- 文档总数：%d（非历史 %d / 历史 %d）" % (
         stats["total"], stats["active"], stats["historical"]))
     lines.append("- 状态分布：%s" % " / ".join(
-        "%s %d" % (status, stats["by_status"].get(status, 0))
-        for status in STATUS if stats["by_status"].get(status, 0)))
+        "%s %d" % (status, stats["by_status"][status])
+        for status in STATUS if stats["by_status"].get(status)))
     lines.append("- 生成方式：`ai_doc.py export`；修改请走 `ai_doc.py new/edit/set` 后重跑 export。")
     lines.append("")
 
@@ -401,7 +437,7 @@ def render_index(docs: list) -> str:
     todos = [d for d in by_kind["todo"] if d["status"] == "待办"]
     todos.sort(key=lambda d: (d.get("updated") or "", d["id"]))
     section("待办", todos)
-    recent = [d for d in docs if d["status"] in ("生效", "待办")]
+    recent = [d for d in docs if d["status"] in SM.RECENT_STATUSES]
     recent.sort(key=lambda d: (d.get("updated") or "", d["id"]), reverse=True)
     section("最近更新", recent[:10])
     return "\n".join(lines).rstrip("\n") + "\n"
@@ -420,7 +456,7 @@ def load_doc(conn, doc_id: str):
 # ------------------------------------------------------------------ 子命令
 
 def compute_stats(docs) -> dict:
-    """唯一统计口径：活跃/归档、旧 held 与全库 held_all 分开，避免同标签两个数。"""
+    """唯一统计口径：非历史/历史、待办/已完成/搁置分开，避免同标签两个数。"""
     by_kind, by_status = defaultdict(int), defaultdict(int)
     matrix = defaultdict(lambda: defaultdict(int))
     total = 0
@@ -429,14 +465,15 @@ def compute_stats(docs) -> dict:
         by_kind[doc["kind"]] += 1
         by_status[doc["status"]] += 1
         matrix[doc["kind"]][doc["status"]] += 1
-    status_counts = dict(sorted(by_status.items()))
-    historical = sum(status_counts.get(status, 0) for status in R.HISTORICAL_STATUS)
+    status_counts = {status: by_status[status] for status in STATUS if by_status.get(status)}
+    historical = sum(status_counts.get(status, 0) for status in SM.HISTORICAL_STATUS)
     return {
         "total": total,
-        "active": sum(status_counts.get(status, 0) for status in ("生效", "待办", "搁置")),
+        "active": total - historical,
         "effective": status_counts.get("生效", 0),
         "pending": matrix.get("todo", {}).get("待办", 0),
         "todos": matrix.get("todo", {}).get("待办", 0),
+        "completed": matrix.get("todo", {}).get("已完成", 0),
         "held": matrix.get("todo", {}).get("搁置", 0),
         "held_all": status_counts.get("搁置", 0),
         "historical": historical,
@@ -472,8 +509,8 @@ def view_data_from_records(docs, section_rows, links, rev_rows) -> dict:
             **relations[doc["id"]],
             "revs": revs.get(doc["id"], []),
         })
-    return {"schema_version": VIEW_SCHEMA_VERSION, "stats": compute_stats(docs.values()),
-            "docs": items}
+    return {"schema_version": VIEW_SCHEMA_VERSION, "status_model": SM.model_metadata(),
+            "stats": compute_stats(docs.values()), "docs": items}
 
 
 def build_view_data(conn) -> dict:
@@ -709,7 +746,7 @@ def cmd_new(args) -> int:
                            (prefix + "-%",)).fetchone()[0]
         doc_id = "%s-%03d" % (prefix, seq)
         d = today()
-        status = "待办" if kind == "todo" else "生效"
+        status = SM.default_status(kind)
         conn.execute(
             "INSERT INTO doc(id,kind,title,status,seq,created,updated) VALUES(?,?,?,?,?,?,?)",
             (doc_id, kind, args.title, status, seq, d, d))
@@ -931,8 +968,18 @@ def cmd_set(args) -> int:
             if args.status not in STATUS:
                 print("非法状态: %s（可选：%s）" % (args.status, "/".join(STATUS)), file=sys.stderr)
                 return 2
+            if not SM.is_allowed(doc["kind"], args.status):
+                print("状态与类型不匹配：%s（%s）可选：%s" % (
+                    args.status, doc["kind"], "/".join(SM.allowed_statuses(doc["kind"]))),
+                    file=sys.stderr)
+                return 2
             sets.append("status=?")
             vals.append(args.status)
+            if args.status == "已删除":
+                sets.append("deleted_at=COALESCE(deleted_at, ?)")
+                vals.append(today())
+            else:
+                sets.append("deleted_at=NULL")
             changes["status"] = args.status
         if args.supersedes:
             sets.append("supersedes=?")
@@ -1051,15 +1098,17 @@ def cmd_list(args) -> int:
                 params.append((date.today() - timedelta(days=args.stale)).isoformat())
             sql += " ORDER BY id"
             items = rows(conn, sql, params)
-            held = None
+            held = completed = None
             if todo_default and not args.stale:
                 held = one(conn, "SELECT COUNT(*) c FROM doc WHERE kind='todo' AND status='搁置'")["c"]
+                completed = one(conn, "SELECT COUNT(*) c FROM doc WHERE kind='todo' AND status='已完成'")["c"]
     except FileNotFoundError:
         return _no_db()
     for d in items:
         print("%s\t%s\t%s\t%s" % (d["id"], d["status"], d["updated"], d["title"]))
     if held is not None:
-        print("待办 %d 条；搁置 %d 条（仅计数，不列明细）" % (len(items), held))
+        print("待办 %d 条；已完成 %d 条、搁置 %d 条（仅计数，不列明细）" % (
+            len(items), completed, held))
     return 0
 
 
@@ -1170,7 +1219,7 @@ def focus_data(conn, task, path, limit):
 def render_focus(data):
     lines = [data["notice"]]
     for status, group in data["groups"].items():
-        warning = "请勿沿用 " if status in ("已删除", "已废弃") else ""
+        warning = "请勿沿用 " if SM.is_historical(status) else ""
         lines.append("%s%s（显示 %d/%d）" % (warning, status, len(group["items"]), group["total"]))
         for d in group["items"]:
             anchor = {None: "无锚点", True: "锚点存在", False: "锚点缺失"}[d["anchors_ok"]]
@@ -1234,6 +1283,9 @@ def cmd_check(args) -> int:
             fail("R1", d["id"], "seq 与编号不一致：%s vs %s" % (d["seq"], m.group(2)))
         if d["status"] not in STATUS:
             fail("R2", d["id"], "状态非法：%s" % d["status"])
+        elif not SM.is_allowed(d["kind"], d["status"]):
+            fail("R2", d["id"], "状态与类型不匹配：%s / %s（可选：%s；旧库运行 ai_doc.py set --sync-mentions 迁移）" % (
+                d["kind"], d["status"], "/".join(SM.allowed_statuses(d["kind"]))))
         if not is_date(d["created"]) or not is_date(d["updated"]):
             fail("R3", d["id"], "日期格式非法")
         elif d["updated"] < d["created"]:
@@ -1247,7 +1299,7 @@ def cmd_check(args) -> int:
         if revs.get(d["id"], 0) < 1:
             fail("R9", d["id"], "缺少 rev 记录")
 
-    obsolete = {d["id"] for d in docs if d["status"] in ("已删除", "已废弃")}
+    obsolete = {d["id"] for d in docs if d["status"] in SM.HISTORICAL_STATUS}
     live = {d["id"] for d in docs if d["status"] == "生效"}
     stale, replacements = set(), {(d["id"], d["supersedes"]) for d in docs}
     links = rows(conn, "SELECT * FROM link")
@@ -1296,7 +1348,7 @@ def cmd_check(args) -> int:
             cur = nxt
 
     for d in docs:
-        if d["status"] == "已废弃" and not any(x["supersedes"] == d["id"] for x in docs):
+        if d["status"] == "已废弃" and SM.requires_successor(d["kind"], d["status"]) and not any(x["supersedes"] == d["id"] for x in docs):
             fail("R7", d["id"], "已废弃但无后继条目")
 
     cutoff = (date.today() - timedelta(days=90)).isoformat()
@@ -1414,8 +1466,10 @@ def cmd_load(args) -> int:
         if p.exists():
             p.unlink()
     with closing(sqlite3.connect(DB)) as conn:
+        conn.row_factory = sqlite3.Row
         conn.executescript(src.read_text(encoding="utf-8"))
         conn.commit()
+        migrate(conn)
     print("已从 %s 重建 %s" % (src, DB))
     return 0
 
@@ -1483,8 +1537,13 @@ def cmd_import_md(args) -> int:
             updated = meta.get("更新时间", today())
             if not is_date(updated):
                 updated = today()
-            status = meta.get("状态") if meta.get("状态") in STATUS else (
-                "待办" if kind == "todo" else "生效")
+            raw_status = meta.get("状态")
+            if kind == "todo" and raw_status == "生效":
+                status = "已完成"
+            elif raw_status and SM.is_allowed(kind, raw_status):
+                status = raw_status
+            else:
+                status = SM.default_status(kind)
             parts = re.split(r"^##\s+", text, flags=re.M)
             sections = []
             for p in parts[1:]:

@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（状态模型 v2：类型×状态分离与已完成）
+
+- 改动：新增 `agent/docs/status_model.py` 作为类型/状态单一真源；状态新增「已完成」，限定 `todo` 使用，旧 `todo 生效` 迁移为「已完成」；`todo` 类型界面显示为「任务」；`set --status` 与 R2 校验类型×状态，R7 仅决策/规范/手册的「已废弃」强制后继；进入「已删除」维护 `deleted_at`；`migrate()` 重建旧 `doc` 表 CHECK 并迁移状态，`load` 旧 dump 后自动迁移；统计新增 `completed`，`docs.json` 增加 `status_model` 元数据，预览页改用元数据渲染，总览改为「非历史/历史」并移除「全库搁置」重复项；`selftest_docs` 25→28。
+- 升级：更新 docs 组件后运行 `python agent/docs/ai_doc.py set --sync-mentions`（自动重建 `doc` 表、把旧 todo「生效」迁移为「已完成」并更新 dump/export；启用预览会同步刷新），再运行 `python agent/docs/ai_doc.py export`；旧 JSON v1 与旧页面入口兼容。
+- 验证：`python agent/docs/selftest_docs.py`（28/28）、`python agent/hook/selftest.py`（104/104）、`python agent/docs/ai_doc.py --read-only check`、`python tools/check_consistency.py`、`python tools/ci.py`。
+
 ## 2026-12-23（补齐 ai_doc 写目标声明与下游反馈同步）
 
 - 改动：`agent/hook/script_effects.py` 的 `AI_DOC_WRITE_FIXED` 为 `new/edit/set/link/import-md` 增加 `agent/docs/export`、`agent/view` 写目标，受保护路径配置可拦截自动刷新写入；`agent/hook/selftest.py` case 57 增加受保护目标断言（用例数保持 104）；同步 `agent/hook/README.md` 写面说明与 `prompts/06-反馈.md` 的检索/预览反馈维度。

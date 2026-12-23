@@ -5,10 +5,15 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+try:
+    from . import status_model as SM
+except ImportError:
+    import status_model as SM
+
 DOC_ID = re.compile(r"(?<![A-Za-z0-9_-])[A-Z]-[0-9]{3,}(?![A-Za-z0-9_-])")
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$")
-HISTORICAL_STATUS = {"已废弃", "已删除"}
+HISTORICAL_STATUS = SM.HISTORICAL_STATUS
 
 
 def prose_lines(body):

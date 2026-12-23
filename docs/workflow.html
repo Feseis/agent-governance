@@ -479,7 +479,7 @@ const topics=[
   ['人工授权例外','工具调用会比较当前会话与人工通配槽的时间，取较新者，同一时间优先会话。没有会话 ID 的消息不写槽，工具事件仍可能读到人工通配授权。下载授权独立检查，普通新消息不会自动撤销。'],
   ['事件缺失','若只接入 PreToolUse，已有状态可能继续生效。先检查宿主接线与信任，必要时由人工终端管理模式。AI 自行执行 mode.py set/reset 会被 R-STATE-WRITE 拒绝。']],
  ['docs','file','文档资产与版本管理','agent/docs/ai_doc.py · skill/references/03-文档资产.md',
-  ['先读历史','新会话先看待办与最近更新。可用 brief --task 按关键词查询，或用 brief --path 按路径回溯。D 表示决策，S 表示规范，M 表示手册，T 表示待办。类型和状态分开记录。'],
+  ['先读历史','新会话先看待办与最近更新。可用 brief --task 按关键词查询，或用 brief --path 按路径回溯。D 表示决策，S 表示规范，M 表示手册，T 表示任务（待办事项）。类型和状态分开记录，待办完成用「已完成」。'],
   ['唯一写入口','用 ai_doc.py new 分配编号，edit 修改章节，set 更新状态和锚点，link 建立引用。docs.db 是本机工作库，不提交。docs.dump.sql 用来重建，export/ 提供 Markdown、JSON 和 HTML 阅读副本。'],
   ['校验','写入后同步 dump、export，执行 check，确认 R1–R13 中适用的检查通过。R12 只有人工终端或 CI 显式使用 check --verify 才会执行可信命令。'],
   ['cmd','py -3 agent/docs/ai_doc.py --read-only brief'],['cmd','py -3 agent/docs/ai_doc.py --read-only search 登录']],

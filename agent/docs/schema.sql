@@ -8,12 +8,12 @@ CREATE TABLE IF NOT EXISTS doc (
   id         TEXT PRIMARY KEY,              -- D-001 / T-002 / S-003
   kind       TEXT NOT NULL CHECK(kind IN ('decision','todo','spec','manual','draft','archive')),
   title      TEXT NOT NULL,
-  status     TEXT NOT NULL CHECK(status IN ('生效','待办','搁置','已废弃','已删除')),
+  status     TEXT NOT NULL CHECK(status IN ('生效','待办','已完成','搁置','已废弃','已删除')),
   seq        INTEGER,
   created    TEXT NOT NULL,                 -- ISO 日期 YYYY-MM-DD
   updated    TEXT NOT NULL,
   supersedes TEXT,                          -- 本条目替代了谁
-  deleted_at TEXT,
+  deleted_at TEXT,                          -- 进入「已删除」时写入，离开时清空
   anchor     TEXT,                          -- 关联的代码路径，多个用分号分隔（check 会验存在性）
   verify     TEXT                           -- 校验"结论是否仍成立"的命令（check 会执行）
 );

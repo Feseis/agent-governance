@@ -52,8 +52,12 @@ const {docs, stats} = data.documentation;
 const byId = new Map(docs.map(doc => [doc.id, doc]));
 const files = new Map(data.knowledge.files.map(file => [file.path, file]));
 const main = document.getElementById("main");
-const states = ["生效", "待办", "搁置", "已废弃", "已删除"];
-const kinds = {decision:"决策", todo:"待办", spec:"规范", manual:"手册", draft:"草稿", archive:"归档"};
+const model = data.documentation.status_model || {statuses:["生效","待办","已完成","搁置","已废弃","已删除"],
+  recent_statuses:["生效","待办","已完成"],
+  kinds:[{id:"decision",label:"决策"},{id:"spec",label:"规范"},{id:"manual",label:"手册"},
+    {id:"todo",label:"任务"},{id:"draft",label:"草稿"},{id:"archive",label:"归档"}]};
+const states = model.statuses;
+const kinds = Object.fromEntries(model.kinds.map(kind => [kind.id, kind.label]));
 document.getElementById("snapshot").textContent = "离线快照 " + data.snapshot;
 
 function el(tag, text, parent, cls) {
@@ -419,19 +423,21 @@ function overview() {
   const badges = el("div", null, summary, "badges");
   for (const status of states) link(badges, status + " " + (stats.by_status[status] || 0), "#/docs/" + encodeURIComponent(status), "badge");
   const active = stats.active != null ? stats.active : stats.total - stats.historical;
-  el("p", "总条目 " + stats.total + " · 活跃 " + active + " · 归档 " + stats.historical
-    + (stats.held_all != null ? " · 全库搁置 " + stats.held_all : ""), summary, "meta");
+  el("p", "总条目 " + stats.total + " · 非历史 " + active + " · 历史 " + stats.historical
+    + "（已废弃/已删除）", summary, "meta");
   const table = el("table", null, el("div", null, summary, "table-wrap"));
   const head = el("tr", null, el("thead", null, table));
   ["类型", ...states].forEach(value => el("th", value, head));
   const body = el("tbody", null, table);
-  for (const [kind, values] of Object.entries(stats.by_kind_status)) {
+  for (const kind of model.kinds) {
+    const values = stats.by_kind_status[kind.id];
+    if (!values) continue;
     const row = el("tr", null, body);
-    el("th", kinds[kind] || kind, row);
+    el("th", kind.label || kinds[kind.id] || kind.id, row);
     states.forEach(status => el("td", values[status] || "·", row));
   }
   const recent = card(grid, "最近更新");
-  docs.filter(doc => doc.status === "生效" || doc.status === "待办")
+  docs.filter(doc => model.recent_statuses.includes(doc.status))
     .sort((a,b) => b.updated.localeCompare(a.updated) || b.seq - a.seq)
     .slice(0, 8).forEach(doc => docRow(recent, doc));
   const entries = card(grid, "核对入口");

@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS doc (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK(kind IN ('decision','todo','spec','manual','draft','archive')),
   title TEXT NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('生效','待办','搁置','已废弃','已删除')),
+  status TEXT NOT NULL CHECK(status IN ('生效','待办','已完成','搁置','已废弃','已删除')),
   seq INTEGER,
   created TEXT NOT NULL,
   updated TEXT NOT NULL,
@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS doc (
   anchor TEXT,
   verify TEXT
 );
+
 CREATE TABLE IF NOT EXISTS section (
   doc_id TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
   heading TEXT, body TEXT NOT NULL, PRIMARY KEY(doc_id, seq)
@@ -68,9 +69,9 @@ INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,a
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('D-030','decision','阅读层统一、提及持久化校验与统计口径','生效',30,'2026-12-23','2026-12-23',NULL,NULL,'agent/docs/ai_doc.py;agent/docs/retrieval.py;agent/docs/preview_template.html;agent/docs/selftest_docs.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('M-001','manual','第三方使用反馈闭环','生效',1,'2026-12-17','2026-12-21',NULL,NULL,'AGENTS.md;docs/使用说明书.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('S-001','spec','仓库布局与单向打包边界','生效',1,'2026-12-16','2026-12-16',NULL,NULL,'tools/package.py',NULL);
-INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-001','todo','环境可达性检查（verify.py）','生效',1,'2026-12-18','2026-12-23',NULL,NULL,'skill/scripts/verify.py;tools/ci.py',NULL);
-INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-002','todo','资产层只读增强（brief --path / --task / R14）','生效',2,'2026-12-18','2026-12-23',NULL,NULL,'agent/docs/ai_doc.py;agent/docs/selftest_docs.py',NULL);
-INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-003','todo','doctor 消息事件接线确认','生效',3,'2026-12-18','2026-12-23',NULL,NULL,'agent/hook/doctor.py;agent/hook/mode.py',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-001','todo','环境可达性检查（verify.py）','已完成',1,'2026-12-18','2026-12-23',NULL,NULL,'skill/scripts/verify.py;tools/ci.py',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-002','todo','资产层只读增强（brief --path / --task / R14）','已完成',2,'2026-12-18','2026-12-23',NULL,NULL,'agent/docs/ai_doc.py;agent/docs/selftest_docs.py',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-003','todo','doctor 消息事件接线确认','已完成',3,'2026-12-18','2026-12-23',NULL,NULL,'agent/hook/doctor.py;agent/hook/mode.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-004','todo','效果证据与真实试点','待办',4,'2026-12-18','2026-12-23',NULL,NULL,'evaluation/pilot/README.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-005','todo','公开化补强','待办',5,'2026-12-18','2026-12-18',NULL,NULL,'tools/ci.py;README.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-006','todo','高风险模块设计评审（Task Build / 外部只读索引）','待办',6,'2026-12-18','2026-12-23',NULL,NULL,NULL,NULL);
@@ -79,10 +80,10 @@ INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,a
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-009','todo','check_knowledge 外部来源字段离线校验（按证据补）','搁置',9,'2026-12-20','2026-12-23',NULL,NULL,'skill/scripts/check_knowledge.py;agent/knowledge/README.md;agent/knowledge/_template/00-使用说明.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-010','todo','fall 真实项目试跑（外部检索入库协议与每轮外搜提醒）','待办',10,'2026-12-20','2026-12-23',NULL,NULL,'docs/使用说明书.md;agent/knowledge/README.md;agent/hook/mode.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-011','todo','fall 验证减负试点与度量（D-022）','待办',11,'2026-12-20','2026-12-23',NULL,NULL,'skill/references/01-模型与边界.md;AGENTS.md.template;docs/使用说明书.md',NULL);
-INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-012','todo','doctor.py AGENTS 字符预算补丁（受保护路径，人工终端应用）','生效',12,'2026-12-21','2026-12-21',NULL,NULL,'agent/hook/doctor.py;skill/CHANGELOG.md',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-012','todo','doctor.py AGENTS 字符预算补丁（受保护路径，人工终端应用）','已完成',12,'2026-12-21','2026-12-21',NULL,NULL,'agent/hook/doctor.py;skill/CHANGELOG.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-013','todo','fall AGENTS.md 瘦身迁移（prompts/07 提示词）','待办',13,'2026-12-21','2026-12-23',NULL,NULL,'prompts/07-AGENTS瘦身.md',NULL);
-INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-014','todo','会话可靠性与只读体验的人工维护和验证','生效',14,'2026-12-23','2026-12-23',NULL,NULL,'agent/hook/pending.py;agent/hook/mode.py;agent/hook/gate.py',NULL);
-INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-015','todo','核对工作流指南与真实宿主判定','生效',15,'2026-12-23','2026-12-23',NULL,NULL,'docs/workflow.html;docs/使用说明书.md',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-014','todo','会话可靠性与只读体验的人工维护和验证','已完成',14,'2026-12-23','2026-12-23',NULL,NULL,'agent/hook/pending.py;agent/hook/mode.py;agent/hook/gate.py',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-015','todo','核对工作流指南与真实宿主判定','已完成',15,'2026-12-23','2026-12-23',NULL,NULL,'docs/workflow.html;docs/使用说明书.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-016','todo','用 fall 独立会话验证 AI 检索与离线证据预览','待办',16,'2026-12-23','2026-12-23',NULL,NULL,'agent/docs/preview_template.html;agent/docs/retrieval.py;evaluation/replay.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-017','todo','检索同义词与建议词（零命中别名/部分匹配/相近词）','待办',17,'2026-12-23','2026-12-23',NULL,NULL,'agent/docs/retrieval.py;agent/docs/ai_doc.py;agent/docs/selftest_docs.py;skill/scripts/check_knowledge.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-018','todo','脚本类规则合并为一条校验命令','待办',18,'2026-12-23','2026-12-23',NULL,NULL,'skill/scripts/verify.py;docs/使用说明书.md;skill/assets/example-AGENTS.md;AGENTS.md',NULL);
@@ -507,12 +508,14 @@ INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-001',3,'2026-12-18T10:19:14'
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-001',4,'2026-12-23T14:40:36','update','{"section": "目标", "body": "在 verify 既有的引用检查和事件检查里覆盖 AGENTS.md 行内相对链接、关联工作树、Trae 和 Codex 的事件脚本及 Windows 命令。不运行配置内的命令，跨仓库链接提示跳过。检查总数随宿主数量变化，无需增加单独入口。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-001',5,'2026-12-23T14:40:36','update','{"section": "验收", "body": "临时安装夹具覆盖有效链接、工作树失效链接与行号定位、跨仓库和外部链接、代码示例、事件互换、平台命令缺失脚本。本仓库和 fall 的两个宿主均通过静态路径核对。运行时接线另见 T-003。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-001',6,'2026-12-23T14:40:36','status','{"status": "生效"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-001',7,'2026-12-23T20:12:53','status','{"status": "已完成", "migrated_from": "生效"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-002',1,'2026-12-18T10:18:57','create','{"title": "资产层只读增强（related / brief --task / R14）", "kind": "todo"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-002',2,'2026-12-18T10:19:15','update','{"section": "目标", "body": "在 agent/docs/ai_doc.py 增加只读能力：① related <路径> 按 anchor 精确/前缀匹配并叠加一跳 link/supersedes，按生效/已废弃/待办分组输出并支持 --json；② brief --task <描述> 对 title/body/anchor 做关键词检索，输出相关生效条目、已废弃警告、相关待办，每条附 updated、anchor 是否存在、最近 verify 结果，顶部固定声明文档记忆不等于代码或线上事实；③ check 新增 R14：生效条目正文或 cites 链接指向已废弃/已删除条目时报出，supersedes 字段与 rel=supersedes 豁免。在 agent/hook/script_effects.py 登记 related 为 read（plan 下可调用），不改 schema。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-002',3,'2026-12-18T10:19:16','update','{"section": "验收", "body": "related agent/docs/ai_doc.py 命中 D-003/D-005；brief --task 结果合理且带声明；R14 fixture 命中且不误伤合法替代链；selftest.py、selftest_docs.py（13→N）、ai_doc check、check_knowledge.py、tools/ci.py 全过；references/03 同步。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-002',4,'2026-12-23T10:33:36','status','{"status": "生效", "title": "资产层只读增强（brief --path / --task / R14）", "anchor": "agent/docs/ai_doc.py;agent/docs/selftest_docs.py"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-002',5,'2026-12-23T10:33:36','update','{"section": "目标", "body": "在已有只读 brief 下提供互斥的 --path 和 --task，前者按路径段与一跳关联查询，后者按关键词排序。复用既有只读授权，不新增接入点或数据库。R14 校验正式 cites，正文提及使用 --review 供人工复核。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-002',6,'2026-12-23T10:33:36','update','{"section": "验收", "body": "已完成。按 ai_doc.py 路径命中 D-003 和 D-014。D-005 的实际锚点是 verify.py 和 ci.py，不应强行命中。文档回归覆盖查询和失效关系。fall 的 170 篇记录在隔离导出后结构校验通过，正文有 21 处历史提及供复核，没有失效的正式引用。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-002',7,'2026-12-23T20:12:53','status','{"status": "已完成", "migrated_from": "生效"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-003',1,'2026-12-18T10:18:58','create','{"title": "doctor 消息事件接线确认", "kind": "todo"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-003',2,'2026-12-18T10:19:17','update','{"section": "目标", "body": "让 doctor.py 能给出 UserPromptSubmit 已接通的运行时证据：推荐方案为 mode.py 每次判定追加轻量 audit（rule=R-MODE-SET，含 mode 与会话指纹，不记录用户原话），doctor.py 增加消息事件运行时证据判定；若只有 PreToolUse 记录则提示静态已配、运行时未确认。同步 selftest.py（66→67）、agent/hook/README.md、skill/references/04 与 CHANGELOG。保守备选为 doctor 仅读 hooks.json 报静态状态；采用推荐方案需实现前确认。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-003',3,'2026-12-18T10:19:18','update','{"section": "验收", "body": "发送一条普通消息后 doctor 显示消息事件已接通；audit 无原话泄漏；selftest.py 67/67；tools/ci.py 全过。"}');
@@ -521,6 +524,7 @@ INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-003',5,'2026-12-23T10:25:30'
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-003',6,'2026-12-23T10:56:54','update','{"section": "验收", "body": "仅有工具事件时，消息事件仍显示未确认。普通消息后能观察到接线证据且不保留原话，检查规则回归和完整 CI。\n已实现分列显示，旧槽保持未确认。隔离自测覆盖带宿主标志的消息、过期、旧槽及不保留原文。待真实宿主重新启用后观察普通消息，不能从测试推断已接通。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-003',7,'2026-12-23T15:07:59','update','{"section": "验收", "body": "仅有工具事件时，消息事件仍显示未确认。普通消息后能观察到接线证据且不保留原话，检查规则回归和完整 CI。已实现分列显示，旧槽保持未确认。隔离自测覆盖带宿主标志的消息、过期、旧槽及不保留原文。2026-12-23 真实 Trae 会话观察：消息槽 host_prompt=true、pre-tool audit host=true，配合 doctor 分列显示确认消息事件与工具事件均已接通。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-003',8,'2026-12-23T15:08:01','status','{"status": "生效"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-003',9,'2026-12-23T20:12:53','status','{"status": "已完成", "migrated_from": "生效"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-004',1,'2026-12-18T10:18:59','create','{"title": "效果证据与真实试点", "kind": "todo"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-004',2,'2026-12-18T10:19:25','update','{"section": "目标", "body": "补强结果有效性证据：设计负向基准任务集（越权写、误删、遗忘既有决策、跨会话接续、worktree 规则失效），增加重复次数并采集误拒率、授权沟通条数、绕过或关闭 hook 次数、新会话首轮追问数、越界改动等指标；按 M-001 跟进反馈者作为设计顾问/真实试点，不把未安装反馈当使用证据。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-004',3,'2026-12-18T10:19:26','update','{"section": "验收", "body": "形成可复跑评测资产与报告（位于 evaluation/），至少能在接入前后拉开可量化差异；真实试点有真实使用记录回传并按 M-001 留痕。"}');
@@ -571,6 +575,7 @@ INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-012',2,'2026-12-21T10:34:27'
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-012',3,'2026-12-21T10:34:28','update','{"section": "验收", "body": "doctor.agents_issues 对 >8000 字符返回 issue、对 ≤8000 字符不报行数问题；tools/ci.py 与 selftest 全过；应用后把本待办状态改为完成。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-012',4,'2026-12-21T10:45:07','status','{"status": "生效"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-012',5,'2026-12-21T10:45:15','update','{"section": "验收", "body": "doctor.agents_issues 对 >8000 字符返回 issue、对 ≤8000 字符不报行数问题；tools/ci.py 与 selftest 全过；应用后把本待办状态改为完成。\n已完成：doctor.py 的 agents_issues 改为 AGENTS_MAX_CHARS=8000 字符预算（人工终端应用，commit b8f90ca）；doctor 判定通过、selftest 81/81、tools/ci.py 全过、产物已重打包。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-012',6,'2026-12-23T20:12:53','status','{"status": "已完成", "migrated_from": "生效"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-013',1,'2026-12-21T10:34:09','create','{"title": "fall AGENTS.md 瘦身迁移（prompts/07 提示词）", "kind": "todo"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-013',2,'2026-12-21T10:34:29','update','{"section": "目标", "body": "把 prompts/07-AGENTS瘦身.md 提示词交给 fall 侧 AI，按薄索引迁移其 AGENTS.md（删共享协议全文段、场景入口只留任务域、细则迁 agent/docs、恢复短行），不改 agent-kit 源仓库、不手改框架文件。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-013',3,'2026-12-21T10:34:31','update','{"section": "验收", "body": "fall 跑新版 verify.py --target .：字符 ≤6000（硬 8000）、单行 ≤240、无场景入口多库告警、引用存在；check_knowledge.py --target . --strict、ai_doc.py check、doctor、selftest 全过；迁出内容有明确去向。"}');
@@ -582,11 +587,13 @@ INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-014',3,'2026-12-23T10:21:04'
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-014',4,'2026-12-23T10:33:36','update','{"section": "目标", "body": "P-024 先验证并发取号与旧记录异常，再统一账本写入。P-013 长粘贴英文干扰授权。P-019、P-020、P-022、P-023 合并为 Windows 只读体验，分清编码赋值、解释器参数、补丁正文与实际命令。保留未知命令默认拒绝，保持授权语义。\nP-025 文档同步时，宿主传递含补丁文本的 command 字段，需在识别补丁时核验所有真实目标，正文不得作为 shell 执行。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-014',5,'2026-12-23T10:56:53','update','{"section": "验收", "body": "用户临时关闭 Hook 并授权维护。原始账本在 12 线程 36 次登记中仅 3 个编号可见，升级后 36 个唯一且可见。48 个独立进程写入得到 48 个编号，8 路并发关闭同一项只成功一次。旧账本未见重复编号。自测 97–104 覆盖异常与正常边界。P-025 的文档同步已恢复，实际宿主重启后仍须观察。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-014',6,'2026-12-23T10:56:53','status','{"status": "生效"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-014',7,'2026-12-23T20:12:53','status','{"status": "已完成", "migrated_from": "生效"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',1,'2026-12-23T10:20:36','create','{"title": "核对工作流指南与真实宿主判定", "kind": "todo"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',2,'2026-12-23T10:21:04','update','{"section": "目标", "body": "P-021 对照实际实现核对缺失消息事件、人工通配槽、下载授权、未知工具、Git 检查顺序、Codex 信任和双宿主校验口径。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',3,'2026-12-23T10:21:04','update','{"section": "验收", "body": "逐项记录实现证据。网页如有变化，执行一次交互冒烟并确认关键提示可见。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',4,'2026-12-23T10:56:54','update','{"section": "验收", "body": "逐项记录实现证据。网页如有变化，执行一次交互冒烟并确认关键提示可见。\n已核对。gate.decide 在状态写检查前执行 Git 策略，普通未知工具在 plan 拒绝。_common.effective_mode 取较新槽，download_allowed 独立检查两个槽。缺失消息事件时旧授权可能延续。指南和手册同步 Codex 信任步骤与多宿主口径。浏览器核对英文问句为 PLAN，日志后中文执行行为 BUILD。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',5,'2026-12-23T10:56:54','status','{"status": "生效"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',6,'2026-12-23T20:12:53','status','{"status": "已完成", "migrated_from": "生效"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-016',1,'2026-12-23T16:49:15','create','{"title": "用 fall 独立会话验证 AI 检索与离线证据预览", "kind": "todo"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-016',2,'2026-12-23T16:49:40','update','{"section": "目标", "body": "使用同一组 fall 任务做独立 AI 会话验收，并在普通浏览器双击离线预览。上游隔离回放已核对 D-136 编号、骷髅行走多词、D-135 提及、替代后继、两个知识库与 CLI 预览一致性。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-016',3,'2026-12-23T16:49:40','update','{"section": "验收", "body": "新会话找到 D-136 与 D-135 的用途差异并引用原文；知识库候选给出正确章节。打开离线页核对文档详情、知识库、AI 查询和摘要。自动化浏览器禁止控制 file:// 页面，需用正常本地打开方式确认实际可见性。fall 工作树升级单独安排。"}');
