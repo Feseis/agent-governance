@@ -1,19 +1,35 @@
 {
   "schema_version": 1,
   "stats": {
-    "total": 45,
-    "todos": 9,
+    "total": 47,
+    "todos": 10,
     "held": 0,
     "by_kind": {
-      "decision": 28,
+      "decision": 29,
       "manual": 1,
       "spec": 1,
-      "todo": 15
+      "todo": 16
     },
     "by_status": {
-      "待办": 9,
-      "生效": 36
-    }
+      "待办": 10,
+      "生效": 37
+    },
+    "by_kind_status": {
+      "decision": {
+        "生效": 29
+      },
+      "manual": {
+        "生效": 1
+      },
+      "spec": {
+        "生效": 1
+      },
+      "todo": {
+        "待办": 10,
+        "生效": 6
+      }
+    },
+    "historical": 0
   },
   "docs": [
     {
@@ -44,6 +60,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -96,6 +116,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "M-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "步骤",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -148,6 +184,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "T-002",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -200,6 +252,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -252,6 +308,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "T-002",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -304,6 +376,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -351,6 +427,27 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -398,6 +495,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "T-007",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -445,6 +558,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -497,6 +614,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -544,6 +665,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -591,6 +716,67 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-013",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 9
+            }
+          ]
+        },
+        {
+          "id": "D-018",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-024",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -638,6 +824,33 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-012",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 9
+            }
+          ]
+        },
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 13
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -691,6 +904,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "T-002",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -753,6 +982,77 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "M-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 15
+            }
+          ]
+        },
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 13
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 15
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-016",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 3
+            }
+          ]
+        },
+        {
+          "id": "D-020",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 2
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -806,6 +1106,38 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-015",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 3
+            }
+          ]
+        },
+        {
+          "id": "M-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 3
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -864,6 +1196,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "M-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 5
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -922,6 +1270,38 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-012",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -980,6 +1360,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1038,6 +1422,33 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-015",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1096,6 +1507,39 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "T-009",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-023",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1154,6 +1598,50 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "T-011",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-025",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-011",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1212,6 +1700,27 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-021",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1270,6 +1779,49 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-012",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-012",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-013",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 5
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1333,6 +1885,33 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-022",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "M-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1385,6 +1964,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "D-028",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1444,6 +2039,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "T-011",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验证",
+              "seq": 4,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1507,6 +2118,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-026",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1532,6 +2159,68 @@
         {
           "rev": 5,
           "ts": "2026-12-23T15:17:59",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "D-029",
+      "kind": "decision",
+      "title": "AI 检索证据与离线预览共用源数据",
+      "status": "生效",
+      "seq": 29,
+      "created": "2026-12-23",
+      "updated": "2026-12-23",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/docs/ai_doc.py;agent/docs/retrieval.py;agent/docs/preview_template.html;evaluation/replay.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "fall 的 D-136 正文提到 D-135，旧关系查询没有返回这条证据；旧 search 按编号或输入 骷髅 行走 也查不到。agent-kit 的主要使用者是 AI，网页帮助维护者预览检索与会话上下文、发现数据缺口。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "让 search/get/graph/brief 从 SQLite 与 Markdown 源数据提供章节证据、正文提及、正式关系、替代后继和知识库检索。正文提及按来源同步，旧库可用 set --sync-mentions 初始化，R14 保留手动引用约束。离线证据预览由 export --view --out agent/view 显式生成，复用 CLI 结果和摘要渲染；原 Markdown 镜像、导出 JSON v1、索引和旧页面用于兼容。"
+        },
+        {
+          "seq": 3,
+          "kind": "影响",
+          "heading": "影响",
+          "body": "AI 通过源数据检索，维护者可打开预览和另存的 CLI JSON 核对；预览展示导出快照，R13 校验过期。新命令沿用现有 export --out 写入目标声明。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-23T16:42:28",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-23T16:44:09",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-23T16:44:09",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T16:44:10",
           "op": "update"
         }
       ]
@@ -1576,6 +2265,88 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-002",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "步骤",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-015",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 15
+            }
+          ]
+        },
+        {
+          "id": "D-016",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 3
+            }
+          ]
+        },
+        {
+          "id": "D-017",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 5
+            }
+          ]
+        },
+        {
+          "id": "D-025",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-004",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1642,6 +2413,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1689,6 +2464,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "T-003",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1751,6 +2542,44 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-003",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-005",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-014",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1813,6 +2642,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "T-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1891,6 +2736,27 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "M-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1943,6 +2809,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -1990,6 +2860,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 2
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2048,6 +2934,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2121,6 +3023,131 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-007",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-012",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-015",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 2
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-012",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-013",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 13
+            }
+          ]
+        },
+        {
+          "id": "D-015",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 13
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 15
+            }
+          ]
+        },
+        {
+          "id": "D-018",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            }
+          ]
+        },
+        {
+          "id": "D-020",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-006",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 2
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2188,6 +3215,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "D-021",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2235,6 +3278,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2297,6 +3344,50 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [
+        {
+          "id": "D-022",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-022",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-027",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验证",
+              "seq": 4,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2349,6 +3440,27 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "D-024",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            },
+            {
+              "section": "影响",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2412,6 +3524,22 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "D-024",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 5
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2464,6 +3592,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2526,6 +3658,10 @@
       ],
       "outgoing": [],
       "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
       "supersedes_chain": [],
       "revs": [
         {
@@ -2552,6 +3688,57 @@
           "rev": 5,
           "ts": "2026-12-23T10:56:54",
           "op": "status"
+        }
+      ]
+    },
+    {
+      "id": "T-016",
+      "kind": "todo",
+      "title": "用 fall 独立会话验证 AI 检索与离线证据预览",
+      "status": "待办",
+      "seq": 16,
+      "created": "2026-12-23",
+      "updated": "2026-12-23",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/docs/preview_template.html;agent/docs/retrieval.py;evaluation/replay.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "使用同一组 fall 任务做独立 AI 会话验收，并在普通浏览器双击离线预览。上游隔离回放已核对 D-136 编号、骷髅行走多词、D-135 提及、替代后继、两个知识库与 CLI 预览一致性。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "新会话找到 D-136 与 D-135 的用途差异并引用原文；知识库候选给出正确章节。打开离线页核对文档详情、知识库、AI 查询和摘要。自动化浏览器禁止控制 file:// 页面，需用正常本地打开方式确认实际可见性。fall 工作树升级单独安排。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-23T16:49:15",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-23T16:49:40",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-23T16:49:40",
+          "op": "update"
         }
       ]
     }

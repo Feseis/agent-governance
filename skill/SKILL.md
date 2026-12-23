@@ -89,6 +89,7 @@ python agent/docs/ai_doc.py --read-only brief  # 会话启动视图，可按需�
 - 它只保证"没授权不动手"，不保证"授权后动得对"；
 - 授权只对当前会话、当前轮有效：同会话下一条消息重判，换会话或宿主未提供 `session_id` 时回落 plan；状态按会话分槽存储，其它会话的消息不会覆盖本会话授权；默认不按时间过期，长任务不会掉线（休眠或超上限的槽会被清理，届时回落 plan）；
 - 它不提升任务成功率。社区实测：上下文文件类手段不提升解决率、还会增加约 20% 成本；本模型只做反向的事——把约束从提示词搬进代码。
+- AI 检索用 `ai_doc.py --read-only search`，查知识库加 `--scope knowledge`，预览命令见 references/03。
 - 知识库是可选的通用原则层：`agent/knowledge` 不在受保护路径，plan 下只读、build 授权轮内可迭代更新；它不替代 `agent/docs` 的项目事实与决策。
 - 改动判定协议（触发条件+结构判定四格+边界矩阵）与挂起账本随模板与 `mode.py` 每条消息注入进入项目，并纳入 selftest/一致性守卫；问答工具确认≠授权，项目自定义检查脚本在 plan 被拒属设计拒绝（留授权轮/人工终端，未执行记 `blocked-check`）；详见 `references/01`、`references/03`。
 - 验证分级：动代码前先定验证档（D/T0–T3），按档通过即停；失败先分产品缺陷/测试脚本或夹具/环境，不靠一次性重型 harness 补信任；交付可见性：声明在界面/编辑器可见的交付按 T2 至少核对入口可达与目标可见，API 200/后端校验不等于界面可见；完整协议见 `references/01-模型与边界.md`「验证分级与停止条件」，`mode.py` 在 plan/build 契约中每轮注入简短提醒。
@@ -114,7 +115,7 @@ python agent/docs/ai_doc.py --read-only brief  # 会话启动视图，可按需�
 - `使用说明书.md`：完整使用说明、快速开始、日常操作、维护与边界
 - `references/01-模型与边界.md`：三层结构、四条不变量、什么不该进 hook
 - `references/02-宿主接入.md`：Trae 与 Codex 的配置详解，其他宿主照此改写
-- `references/03-文档资产.md`：编号、锚点、校验、dump 与 export；查看页 `export/index.html` 与开放数据契约 `export/docs.json`；知识库 `agent/knowledge` 约定；任务收尾与知识沉淀边界
+- `references/03-文档资产.md`：编号、锚点、校验、dump 与 export；离线证据预览 `agent/view/index.html`、兼容页 `export/index.html` 与开放数据契约 `export/docs.json`；知识库 `agent/knowledge` 约定；任务收尾与知识沉淀边界
 - `scripts/check_knowledge.py`：契约优先（索引头可声明 `条目映射`/`条目编号`/`检查豁免：条目级反向`）+ 推断兜底；校验索引引用的文件、章节号、条目编号与范围（逐号）、项目符号数字引用、条目头 `验证依据` 路径；反向检查未被索引引用的文件/条目与 `验证日期` 超期（告警，`--strict` 转失败）；章节/文件映射库的条目级反向跳过在汇总列名，`--strict` 下未声明检查豁免视为未覆盖失败；`triggers.json` 额外校验 `hint` 单行 ≤60 字
 - `references/04-排障与验收.md`：审计字段、常见误判与处置
 - `references/05-宿主权限兜底.md`：Trae `DeleteFile` 审批兜底、Codex `apply_patch`/沙箱边界与探针记录

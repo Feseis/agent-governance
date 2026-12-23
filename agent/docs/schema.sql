@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS link (
   from_id TEXT NOT NULL,
   to_id   TEXT NOT NULL,
   rel     TEXT NOT NULL CHECK(rel IN ('cites','supersedes','blocks','part_of','implements')),
+  origin  TEXT NOT NULL DEFAULT 'manual' CHECK(origin IN ('manual','mention')),
   PRIMARY KEY (from_id, to_id, rel)
 );
 

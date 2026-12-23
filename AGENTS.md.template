@@ -73,6 +73,7 @@
 ## 文档
 
 - 真源为 `agent/docs`，用 `ai_doc.py` 读写（`search`/`get`/`new`/`edit`/`set`，禁手写编号；新会话先 `--read-only brief`；plan 用 `--read-only`）；提交前 `dump` + `export`；`docs.db` 不入库，删库后 `load --in agent/docs/docs.dump.sql` 重建。
+- 查文档用 `ai_doc.py --read-only search`；查知识库加 `--scope knowledge`。
 
 ## 知识库
 

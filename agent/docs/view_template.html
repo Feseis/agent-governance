@@ -452,7 +452,7 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; outli
   var REL_LABEL = { cites: '引用', supersedes: '替代', blocks: '阻塞', part_of: '属于', implements: '实现' };
   var OP_LABEL = { create: '创建', update: '更新', status: '字段/状态', link: '关联', delete: '删除', restore: '恢复' };
 
-  var state = { kind: 'todo', status: '', query: '', selected: null };
+  var state = { kind: 'all', status: '', query: '', selected: null };
   var els = {
     stats: document.getElementById('stats'),
     search: document.getElementById('search'),
@@ -497,7 +497,7 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; outli
   }
 
   function linkify(escapedText) {
-    return escapedText.replace(/\b([DTSMRA])-(\d{3})\b/g, function (m, prefix, num) {
+    return escapedText.replace(/\b([DTSMRA])-(\d{3,})\b/g, function (m, prefix, num) {
       var id = prefix + '-' + num;
       if (!byId[id]) return m;
       return '<a class="ref" href="#/doc/' + id + '">' + id + '</a>';
@@ -507,7 +507,7 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; outli
   function renderStats() {
     var total = stats.total != null ? stats.total : docs.length;
     var todos = stats.todos || 0;
-    var held = stats.held || 0;
+    var held = (stats.by_status || {})['搁置'] || 0;
     var effective = (stats.by_status || {})['生效'] || 0;
     var cells = [[total, '总数'], [todos, '待办'], [held, '搁置'], [effective, '生效']];
     els.stats.innerHTML = cells.map(function (c) {
@@ -629,7 +629,7 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; outli
     return items.map(function (x) {
       var title = byId[x.id] ? byId[x.id].title : '（条目不存在）';
       return '<a class="rel-link" href="#/doc/' + esc(x.id) + '">' +
-        '<span class="rel-tag">' + esc(REL_LABEL[x.rel] || x.rel) + '</span>' +
+        '<span class="rel-tag">' + esc(REL_LABEL[x.rel] || x.rel || '提及') + '</span>' +
         '<span class="doc-id">' + esc(x.id) + '</span>' +
         '<span class="row-title">' + esc(title) + '</span>' +
         '</a>';
@@ -681,6 +681,8 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; outli
       '<section class="card"><h2>关联</h2>' +
         '<div class="rel-group"><h3>本条引用</h3>' + relList(d.outgoing) + '</div>' +
         '<div class="rel-group"><h3>被引用</h3>' + relList(d.incoming) + '</div>' +
+        '<div class="rel-group"><h3>正文提及</h3>' + relList(d.mentions) + '</div>' +
+        '<div class="rel-group"><h3>被正文提及</h3>' + relList(d.mentioned_by) + '</div>' +
         '<div class="rel-group"><h3>替代链</h3>' + chainHtml + '</div>' +
       '</section>' +
       revHtml +
@@ -709,7 +711,7 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; outli
 
   function route() {
     var hash = location.hash || '';
-    var m = hash.match(/^#\/doc\/([A-Z]-\d{3})$/);
+    var m = hash.match(/^#\/doc\/([A-Z]-\d{3,})$/);
     if (m && byId[m[1]]) {
       state.selected = m[1];
       var doc = byId[m[1]];

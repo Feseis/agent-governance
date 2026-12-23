@@ -55,6 +55,8 @@ __pycache__/
 
 `scripts/verify.py`（在打包产物目录执行，`--target` 指向目标仓库）会检查知识库骨架存在、每库具备使用说明与索引、`AGENTS.md` 含「知识库」章节，以及存在时的 `triggers.json` 结构、库目录与入口。
 
+用 `ai_doc.py --read-only search "关键词" --scope all --json` 查文档和知识库。运行 `ai_doc.py export --view --out agent/view` 生成离线证据预览。
+
 ## 版本控制与提交
 
 - 任务/决策完成后 agent 自动本地提交（commit）检查点；提交前跑最小确定性验证（compile/测试/check，不强制新增测试），验证失败不提交、不声称完成；

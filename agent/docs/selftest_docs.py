@@ -22,6 +22,7 @@ sys.path.insert(0, str(HERE))
 import ai_doc as A
 
 TMP = Path(tempfile.mkdtemp(prefix="agentdocs-"))
+A.ROOT = TMP
 A.DOCS = TMP
 A.DB = TMP / "docs.db"
 A.DUMP = TMP / "docs.dump.sql"
@@ -601,8 +602,8 @@ def _():
                          "VALUES(?, 'decision','其他','生效',?,?,?)",
                          ("D-%03d" % n, anchor, A.today(), A.today()))
         conn.execute("UPDATE doc SET supersedes='D-004' WHERE id='D-001'")
-        conn.execute("INSERT INTO link VALUES('D-005','D-004','cites')")
-        conn.execute("INSERT INTO link VALUES('D-006','D-001','blocks')")
+        conn.execute("INSERT INTO link(from_id,to_id,rel) VALUES('D-005','D-004','cites')")
+        conn.execute("INSERT INTO link(from_id,to_id,rel) VALUES('D-006','D-001','blocks')")
         conn.commit()
     before = check_result_count()
     for path in (r"src\main\file.py", "./src/main/"):
@@ -638,6 +639,7 @@ def _():
 
 @case("18 失效引用、替代关系与正文历史说明分流")
 def _():
+    reset_export()
     seed()
     with contextlib.closing(A.connect()) as conn:
         conn.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated) "
@@ -647,13 +649,128 @@ def _():
         conn.execute("UPDATE section SET body='旧 D-002，另有 D-0020' WHERE doc_id='D-001'")
         for rel in (None, "supersedes", "cites"):
             if rel:
-                conn.execute("INSERT INTO link VALUES('D-001','D-002',?)", (rel,))
+                conn.execute("INSERT INTO link(from_id,to_id,rel) VALUES('D-001','D-002',?)", (rel,))
             conn.commit()
             A.dump_db(conn)
             code, out = run(A.cmd_check, read_only=True, review=True)
             eq(code, 2 if rel == "cites" else 0, out)
             eq(out.count("R14"), 0 if rel == "supersedes" else 1, out)
         eq("请勿沿用" in run(A.cmd_brief, task="示例")[1], True)
+
+
+@case("19 正文提及迁移、证据定位与显式关系保留")
+def _():
+    reset_export()
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        for ident, title in (("D-002", "旧行走"), ("D-003", "围栏示例")):
+            conn.execute("INSERT INTO doc(id,kind,title,status,created,updated) "
+                         "SELECT ?,kind,?,status,created,updated FROM doc WHERE id='D-001'", (ident, title))
+        conn.execute("UPDATE section SET body=? WHERE doc_id='D-001' AND seq=1",
+                     ("沿用 D-002，另述 D-002。\n~~~text\nD-003\n~~~\nD-001 D-999",))
+        conn.execute("ALTER TABLE link RENAME TO current_link")
+        conn.execute("CREATE TABLE link AS SELECT from_id,to_id,rel FROM current_link")
+        conn.execute("DROP TABLE current_link")
+        conn.commit()
+    graph = json.loads(run(A.cmd_graph, id="D-001")[1])
+    eq([(edge["id"], edge["evidence"][0]["line"]) for edge in graph["mentions"]], [("D-002", 1)])
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("CREATE UNIQUE INDEX old_key ON link(from_id,to_id,rel)")
+        conn.commit()
+    for _ in range(2):
+        eq(run(A.cmd_set, id=None, sync_mentions=True, no_dump=False)[0], 0)
+    eq(run(A.cmd_link, src="D-001", dst="D-002", rel="cites", no_dump=True)[0], 0)
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE section SET body='正文已改'")
+        A.sync_mentions(conn)
+        conn.commit()
+        eq(A.rows(conn, "SELECT to_id,origin FROM link"), [{"to_id": "D-002", "origin": "manual"}])
+    graph = json.loads(run(A.cmd_graph, id="D-001")[1])
+    eq(graph["mentions"], [])
+    eq(graph["outgoing"][0]["origin"], "manual")
+
+
+@case("20 按编号、多词、归档与多个替代末端检索")
+def _():
+    reset_export()
+    seed(title="骷髅帧表")
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE section SET body='沿用骷髅待机，更新行走' WHERE seq=2")
+        for ident, status in (("D-002", "生效"), ("D-003", "生效"), ("D-004", "已废弃")):
+            conn.execute("INSERT INTO doc(id,kind,title,status,created,updated,supersedes) "
+                         "SELECT ?,kind,title,?,created,updated,'D-001' FROM doc WHERE id='D-001'",
+                         (ident, status))
+        conn.commit()
+    def search(query, **over):
+        args = dict(query=query, scope="docs", kind=None, status=None, limit=20, json=True)
+        args.update(over)
+        code, output = run(A.cmd_search, **args)
+        eq(code, 0, output)
+        return json.loads(output) if "（无匹配）" not in output else []
+    hit = search("d-001")[0]
+    eq(hit["id"], "D-001")
+    eq(hit["replacement_heads"], ["D-002", "D-003"])
+    eq(hit["superseded_by"], ["D-002", "D-003", "D-004"])
+    eq(search("骷髅 行走")[0]["section"], "决策")
+    eq(search("D-004"), [])
+    eq(search("D-004", status="已废弃")[0]["status"], "已废弃")
+
+
+@case("21 无 DB 时检索知识库，返回条目、章节和原文行号")
+def _():
+    with tempfile.TemporaryDirectory() as directory:
+        repo = Path(directory)
+        base = repo / "agent" / "knowledge"
+        numbered = base / "numbered" / "topics.md"
+        numbered.parent.mkdir(parents=True)
+        numbered.write_text("# 方向\n\n## 7. 行走\n留意支撑脚\n", encoding="utf-8")
+        freestanding = base / "chapters" / "SKILL.md"
+        freestanding.parent.mkdir()
+        freestanding.write_text("# 入口\n\n## 2. 智能导入\n路径与预览\n", encoding="utf-8")
+        with patch.object(A, "ROOT", repo), patch.object(A, "DB", repo / "missing.db"):
+            for query, scope, heading, line in (("numbered 支撑脚", "knowledge", "7. 行走", 4),
+                                                ("chapters 智能导入", "knowledge", "2. 智能导入", 3),
+                                                ("chapters 智能导入", "all", "2. 智能导入", 3)):
+                code, output = run(A.cmd_search, query=query, scope=scope, limit=4, json=True)
+                eq(code, 0, output)
+                values = json.loads(output[output.index("["):])
+                eq((values[0]["section"], values[0]["line"]), (heading, line))
+            eq(A.DB.exists(), False)
+
+
+@case("22 离线预览与 CLI 关系一致、旧入口可继续读、过期可检出")
+def _():
+    reset_export()
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+                     "SELECT 'D-002',kind,'后续',status,2,created,updated FROM doc WHERE id='D-001'")
+        conn.execute("INSERT INTO section SELECT 'D-002',seq,kind,heading,body FROM section")
+        conn.execute("UPDATE section SET body='关联 D-002 </script>' WHERE seq=1")
+        A.add_rev(conn, "D-002", "create", {})
+        A.sync_mentions(conn)
+        conn.commit()
+        A.dump_db(conn)
+    with tempfile.TemporaryDirectory() as directory:
+        repo = Path(directory)
+        root_view = repo / "agent" / "view"
+        with patch.object(A, "ROOT", repo):
+            eq(run(A.cmd_export, out=str(root_view), view=True)[0], 0)
+            eq(run(A.cmd_export, out=None)[0], 0)
+            shell = (root_view / "index.html").read_text(encoding="utf-8")
+            payload = json.loads(shell.split('id="payload" type="application/json">')[1].split("</script>")[0])
+            eq(payload["examples"][1]["result"], json.loads(run(A.cmd_graph, id="D-001")[1]))
+            eq(json.loads((TMP / "export" / "docs.json").read_text(encoding="utf-8"))["schema_version"], 1)
+            preview = root_view / "index.html"
+            eq(b"\r\n" in preview.read_bytes(), False, "生成文件使用 LF")
+            preview.write_bytes(shell.replace("\n", "\r\n").encode("utf-8"))
+            code, output = run(A.cmd_check, read_only=True)
+            eq(code, 0, output)
+            (root_view / "knowledge" / "knowledge.json").write_text("{}", encoding="utf-8")
+            code, output = run(A.cmd_check, read_only=True)
+            eq(code, 2)
+            eq("agent/view/knowledge/knowledge.json" in output, True)
+    reset_export()
 
 
 def main() -> int:

@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（AI 检索与离线证据预览）
+
+- 改动：文档搜索支持精确编号、多关键词、章节片段和替代提示；知识库从源 Markdown 检索。正文提及标注独立来源，关系查询、路径回溯和预览可见。新增文档、知识库、CLI 查询结果和会话摘要的离线预览。
+- 升级：更新 docs 组件，运行 `ai_doc.py set --sync-mentions` 补齐旧库关系，再执行 `ai_doc.py export`；可用 `ai_doc.py export --view --out agent/view` 启用预览。旧 JSON v1、Markdown 镜像、首轮索引和旧网页入口兼容。启用后，修改文档或知识库需刷新预览。
+- 验证：`python agent/docs/selftest_docs.py`（22/22）、`python agent/docs/ai_doc.py --read-only check`、`python tools/ci.py`；查看 `agent/view/index.html` 的「AI 检索预览」。用 `prompts/06-反馈.md` 记录证据查找和预览差异。
+
 ## 2026-12-23（Trae 宿主接线加固与升级对齐）
 
 - 改动：Trae 钩子命令改为从 Git 根目录定位脚本、过滤 Microsoft Store 的 python.exe 别名、用 `-X utf8` 执行并回传退出码；install.py 抽出通用 `merge_host_hook`，Trae 与 Codex 一样支持旧命令原位升级并保留同组自定义 hook；CI 增加 Trae 事件错接/路径缺失负例与旧 Trae 接线升级、幂等校验。同步更新 `agent/hook/README.md`、references/02、使用说明书、04-排障与验收、06-反馈，决策记 D-028，T-003 关闭。

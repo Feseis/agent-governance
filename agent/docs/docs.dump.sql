@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS section (
 CREATE TABLE IF NOT EXISTS link (
   from_id TEXT NOT NULL, to_id TEXT NOT NULL,
   rel TEXT NOT NULL CHECK(rel IN ('cites','supersedes','blocks','part_of','implements')),
+  origin TEXT NOT NULL DEFAULT 'manual' CHECK(origin IN ('manual','mention')),
   PRIMARY KEY(from_id, to_id, rel)
 );
 CREATE TABLE IF NOT EXISTS rev (
@@ -63,6 +64,7 @@ INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,a
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('D-026','decision','Codex 宿主适配边界：闸门只做约束、不提升权限','生效',26,'2026-12-22','2026-12-22',NULL,NULL,'agent/hook/cmd_policy.py;agent/hook/_common.py;skill/references/02-宿主接入.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('D-027','decision','轻量化演进与重构的六条原则','生效',27,'2026-12-23','2026-12-23',NULL,NULL,'AGENTS.md;tools/ci.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('D-028','decision','Trae 宿主接线加固与升级对齐 Codex','生效',28,'2026-12-23','2026-12-23',NULL,NULL,'.trae/hooks.json;skill/scripts/install.py;skill/scripts/verify.py;skill/references/02-宿主接入.md;tools/ci.py;docs/使用说明书.md',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('D-029','decision','AI 检索证据与离线预览共用源数据','生效',29,'2026-12-23','2026-12-23',NULL,NULL,'agent/docs/ai_doc.py;agent/docs/retrieval.py;agent/docs/preview_template.html;evaluation/replay.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('M-001','manual','第三方使用反馈闭环','生效',1,'2026-12-17','2026-12-21',NULL,NULL,'AGENTS.md;docs/使用说明书.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('S-001','spec','仓库布局与单向打包边界','生效',1,'2026-12-16','2026-12-16',NULL,NULL,'tools/package.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-001','todo','环境可达性检查（verify.py）','生效',1,'2026-12-18','2026-12-23',NULL,NULL,'skill/scripts/verify.py;tools/ci.py',NULL);
@@ -80,6 +82,7 @@ INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,a
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-013','todo','fall AGENTS.md 瘦身迁移（prompts/07 提示词）','待办',13,'2026-12-21','2026-12-23',NULL,NULL,'prompts/07-AGENTS瘦身.md',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-014','todo','会话可靠性与只读体验的人工维护和验证','生效',14,'2026-12-23','2026-12-23',NULL,NULL,'agent/hook/pending.py;agent/hook/mode.py;agent/hook/gate.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-015','todo','核对工作流指南与真实宿主判定','生效',15,'2026-12-23','2026-12-23',NULL,NULL,'docs/workflow.html;docs/使用说明书.md',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-016','todo','用 fall 独立会话验证 AI 检索与离线证据预览','待办',16,'2026-12-23','2026-12-23',NULL,NULL,'agent/docs/preview_template.html;agent/docs/retrieval.py;evaluation/replay.py',NULL);
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-001',1,'背景','背景','旧模板把「硬约束表」「工作流」和重复的「失败不得声称完成」放进索引层，出现自相矛盾、跳到无标题编号才能找到文档、缺少边界分层等问题；fall 接入后集中暴露。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-001',2,'决策','决策','模板重构为命令前置、模块、场景入口、代码风格、边界三层、提交、验证与未覆盖情形；不复述 hook 已强制的规则，面向填表人的提示移回文档，行数目标 ≤90；场景入口写真实路径或带标题条目。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-002',1,'背景','背景','R10 多行正文误报、场景入口引用不存在的知识库等问题在源仓库自测中未暴露，由 fall 实战接入才发现。');
@@ -209,6 +212,9 @@ INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-027',4,'验证','验
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-028',1,'背景','背景','Codex 适配（D-026）已处理 Windows 兼容与旧命令原位升级，但 Trae 仍使用依赖当前目录和 py 的旧 PowerShell 命令，安装器对 Trae 只追加不升级，CI 也只覆盖 Codex。本轮补齐 Trae 接入面，并清理工作区残留。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-028',2,'决策','决策','1) Trae 模板命令改为从 Git 根目录定位脚本、过滤 Microsoft Store 的 python.exe 别名、以 -X utf8 执行并用 exit $LASTEXITCODE 回传退出码（macOS/Linux 仍按 POSIX 形式改写）。2) install.py 抽出通用 merge_host_hook，Trae/Codex 共用原位升级逻辑，各自保留旧命令清单与命令字段；重复执行幂等并保留同组自定义 hook。3) verify.py 沿用现有路径与事件核对，CI 增加 Trae 事件错接/路径缺失负例与旧 Trae 接线升级、幂等验证。4) 同步 agent/hook/README.md 的 Trae/Codex 示例，P-026 关闭。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-028',3,'验证','验证','py -3 tools/ci.py 全过（含 Trae/Codex 旧接线升级与幂等）；实际 Trae 会话已观察到消息槽 host_prompt=true 与 audit host=true。不修改闸门判定核心，不引入 host profile 抽象层。');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-029',1,'背景','背景','fall 的 D-136 正文提到 D-135，旧关系查询没有返回这条证据；旧 search 按编号或输入 骷髅 行走 也查不到。agent-kit 的主要使用者是 AI，网页帮助维护者预览检索与会话上下文、发现数据缺口。');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-029',2,'决策','决策','让 search/get/graph/brief 从 SQLite 与 Markdown 源数据提供章节证据、正文提及、正式关系、替代后继和知识库检索。正文提及按来源同步，旧库可用 set --sync-mentions 初始化，R14 保留手动引用约束。离线证据预览由 export --view --out agent/view 显式生成，复用 CLI 结果和摘要渲染；原 Markdown 镜像、导出 JSON v1、索引和旧页面用于兼容。');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-029',3,'影响','影响','AI 通过源数据检索，维护者可打开预览和另存的 CLI JSON 核对；预览展示导出快照，R13 校验过期。新命令沿用现有 export --out 写入目标声明。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('M-001',1,'步骤','步骤','适用：agent-kit 在真实项目（当前 fall）使用若干轮后，由第三方 agent 基于该项目的真实使用记录向上游反馈数据，上游核对后决定是否迭代；与 D-002（以 fall 作为迭代验证场）配合使用。
 
 1. 触发时机
@@ -298,6 +304,42 @@ INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-014',2,'验收','验
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-015',1,'目标','目标','P-021 对照实际实现核对缺失消息事件、人工通配槽、下载授权、未知工具、Git 检查顺序、Codex 信任和双宿主校验口径。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-015',2,'验收','验收','逐项记录实现证据。网页如有变化，执行一次交互冒烟并确认关键提示可见。
 已核对。gate.decide 在状态写检查前执行 Git 策略，普通未知工具在 plan 拒绝。_common.effective_mode 取较新槽，download_allowed 独立检查两个槽。缺失消息事件时旧授权可能延续。指南和手册同步 Codex 信任步骤与多宿主口径。浏览器核对英文问句为 PLAN，日志后中文执行行为 BUILD。');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-016',1,'目标','目标','使用同一组 fall 任务做独立 AI 会话验收，并在普通浏览器双击离线预览。上游隔离回放已核对 D-136 编号、骷髅行走多词、D-135 提及、替代后继、两个知识库与 CLI 预览一致性。');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-016',2,'验收','验收','新会话找到 D-136 与 D-135 的用途差异并引用原文；知识库候选给出正确章节。打开离线页核对文档详情、知识库、AI 查询和摘要。自动化浏览器禁止控制 file:// 页面，需用正常本地打开方式确认实际可见性。fall 工作树升级单独安排。');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-012','T-008','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-013','D-012','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-013','T-008','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-015','M-001','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-015','T-008','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-016','D-015','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-016','M-001','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-017','M-001','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-018','D-012','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-018','T-008','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-020','D-015','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-020','T-008','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-021','T-009','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-022','T-011','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-023','D-021','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-024','D-012','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-024','T-012','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-024','T-013','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-025','D-022','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-025','M-001','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-027','T-011','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-028','D-026','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('M-001','D-002','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-001','T-003','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-002','D-003','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-002','D-005','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-002','D-014','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-004','M-001','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-006','T-008','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-007','D-008','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-008','D-007','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-008','D-012','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-008','D-015','cites','mention');
+INSERT INTO link(from_id,to_id,rel,origin) VALUES('T-011','D-022','cites','mention');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-001',1,'2026-12-16T11:12:35','create','{"title": "AGENTS.md 模板按操作手册重构", "kind": "decision"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-001',2,'2026-12-16T11:12:53','update','{"section": "背景", "body": "旧模板把「硬约束表」「工作流」和重复的「失败不得声称完成」放进索引层，出现自相矛盾、跳到无标题编号才能找到文档、缺少边界分层等问题；fall 接入后集中暴露。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-001',3,'2026-12-16T11:12:54','update','{"section": "决策", "body": "模板重构为命令前置、模块、场景入口、代码风格、边界三层、提交、验证与未覆盖情形；不复述 hook 已强制的规则，面向填表人的提示移回文档，行数目标 ≤90；场景入口写真实路径或带标题条目。"}');
@@ -406,6 +448,10 @@ INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-028',2,'2026-12-23T15:07:58'
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-028',3,'2026-12-23T15:08:00','update','{"section": "决策", "body": "1) Trae 模板命令改为从 Git 根目录定位脚本、过滤 Microsoft Store 的 python.exe 别名、以 -X utf8 执行并用 exit $LASTEXITCODE 回传退出码（macOS/Linux 仍按 POSIX 形式改写）。2) install.py 抽出通用 merge_host_hook，Trae/Codex 共用原位升级逻辑，各自保留旧命令清单与命令字段；重复执行幂等并保留同组自定义 hook。3) verify.py 沿用现有路径与事件核对，CI 增加 Trae 事件错接/路径缺失负例与旧 Trae 接线升级、幂等验证。4) agent/hook/README.md 属受保护路径，其 Trae 命令示例交人工同步（P-026）。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-028',4,'2026-12-23T15:08:02','update','{"section": "验证", "body": "py -3 tools/ci.py 全过（含 Trae/Codex 旧接线升级与幂等）；实际 Trae 会话已观察到消息槽 host_prompt=true 与 audit host=true。不修改闸门判定核心，不引入 host profile 抽象层。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-028',5,'2026-12-23T15:17:59','update','{"section": "决策", "body": "1) Trae 模板命令改为从 Git 根目录定位脚本、过滤 Microsoft Store 的 python.exe 别名、以 -X utf8 执行并用 exit $LASTEXITCODE 回传退出码（macOS/Linux 仍按 POSIX 形式改写）。2) install.py 抽出通用 merge_host_hook，Trae/Codex 共用原位升级逻辑，各自保留旧命令清单与命令字段；重复执行幂等并保留同组自定义 hook。3) verify.py 沿用现有路径与事件核对，CI 增加 Trae 事件错接/路径缺失负例与旧 Trae 接线升级、幂等验证。4) 同步 agent/hook/README.md 的 Trae/Codex 示例，P-026 关闭。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-029',1,'2026-12-23T16:42:28','create','{"title": "AI 检索证据与离线预览共用源数据", "kind": "decision"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-029',2,'2026-12-23T16:44:09','update','{"section": "背景", "body": "fall 的 D-136 正文提到 D-135，旧关系查询没有返回这条证据；旧 search 按编号或输入 骷髅 行走 也查不到。agent-kit 的主要使用者是 AI，网页帮助维护者预览检索与会话上下文、发现数据缺口。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-029',3,'2026-12-23T16:44:09','update','{"section": "决策", "body": "让 search/get/graph/brief 从 SQLite 与 Markdown 源数据提供章节证据、正文提及、正式关系、替代后继和知识库检索。正文提及按来源同步，旧库可用 set --sync-mentions 初始化，R14 保留手动引用约束。离线证据预览由 export --view --out agent/view 显式生成，复用 CLI 结果和摘要渲染；原 Markdown 镜像、导出 JSON v1、索引和旧页面用于兼容。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('D-029',4,'2026-12-23T16:44:10','update','{"section": "影响", "body": "AI 通过源数据检索，维护者可打开预览和另存的 CLI JSON 核对；预览展示导出快照，R13 校验过期。新命令沿用现有 export --out 写入目标声明。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('M-001',1,'2026-12-17T21:56:50','create','{"title": "第三方使用反馈闭环", "kind": "manual"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('M-001',2,'2026-12-17T21:57:03','update','{"section": "步骤", "body": "适用：agent-kit 在真实项目（当前 fall）使用若干轮后，由第三方 agent 基于该项目的真实使用记录向上游反馈数据，上游核对后决定是否迭代；与 D-002（以 fall 作为迭代验证场）配合使用。\n\n1. 触发时机\n- 模板、校验、文档资产或规则层发生变更并安装到真实项目后；\n- 真实工作跑了若干轮，或自上次反馈经过一段时间、一批改动完成；\n- 用户要求复盘使用效果，或上游准备下一轮迭代之前。\n- 不按感受汇报：必须有真实使用记录（audit.jsonl 时间线、agent/docs 的 updated/rev、命令输出）。\n\n2. 发起与范围\n- 由用户把上游提示词转发给项目侧 agent，或新开会话做无历史依赖的回溯演练；\n- 明确时间窗（如某时刻之后）或轮次（最近 N 轮）；跨会话看不到完整对话时，用 audit 时间线、docs 的 updated/rev 与用户补充信息还原，不编造，缺数据明说。\n\n3. 调查维度（按节回传）\nA 使用概况：实际做过什么类型工作、用过/未用过哪些新版能力及原因。\nB 回溯与跨会话记忆：是否用了 brief 与 export/00-索引.md、命令次数、输出是否够、与 DB 是否一致、缺什么；是否有约定或上下文丢失实例及如何找回。\nC 文档工具手感：edit --create/--after/--before/空白拒绝是否顺手、check 与 --verify 分离的影响、dump/export/索引同步与漂移。\nD 规则层：audit allow/deny 按规则计数、逐条 deny 合理性、有无误拒/漏拒/绕行、提示是否可懂、doctor 只读与进程分列。\nE 知识库：条目增改与索引同步、check_knowledge --strict 输出、纯章节库 note、验证依据/日期维护成本、过时内容。\nF 成本与副作用：新增步骤与理解成本、旧误拒是否消失、新问题、是否降低效率或需要人工介入。\nG 建议与总评：最想改的 1–3 件、不建议改的、下一轮期待、正收益/持平/负担。\n\n4. 回传约束\n- 只读调查：不改项目文件、不写状态、不跑写盘命令；被闸门拒绝就记录该拒绝本身，不绕过；\n- 只报真实观察，不推测不编造；未使用/未遇到明确写「未使用/未遇到」；\n- 每条结论附证据：文件路径+行号、audit 时间/规则号/命令摘要、命令输出摘要；\n- 中文，按 A–G 分节，控制在约 1200 字内，问题项直接给命令或反例。\n\n5. 上游接续动作\n- 核对：把回传证据与代码、audit、文档逐条比对，区分真实缺陷、历史噪音与误报；\n- 裁决：按目标契合与安全边界决定改/缓/不改，不接受逐条补白名单式补救，同类根因一次改透；\n- 形成迭代清单并实现；必要时与项目侧再做一轮交叉评审（只读）；\n- 复测：selftest / selftest_docs / ai_doc check / check_knowledge / tools/ci.py，重新打包并给出同步要点；\n- 更新 CHANGELOG 与相关文档；把新结论写回 agent/docs 或知识库。\n\n6. 禁止事项\n- 不把使用体验当唯一证据，不以模型自觉替代审计数据；\n- 不绕过闸门取数据，不修改上游源仓库；\n- 不把一次性项目细节写进通用模板，跨项目可复用的才回写模板/references。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('M-001',3,'2026-12-17T21:57:10','update','{"section": "触发关键词", "body": "- 主关键词：使用反馈、第三方反馈、反馈复盘\n- 辅助：模型自迭代、M-001\n- 检索：ai_doc.py --read-only search 使用反馈；ai_doc.py --read-only get M-001 --format md\n- 场景：真实使用后收集反馈、复盘与迭代"}');
@@ -495,4 +541,7 @@ INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',2,'2026-12-23T10:21:04'
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',3,'2026-12-23T10:21:04','update','{"section": "验收", "body": "逐项记录实现证据。网页如有变化，执行一次交互冒烟并确认关键提示可见。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',4,'2026-12-23T10:56:54','update','{"section": "验收", "body": "逐项记录实现证据。网页如有变化，执行一次交互冒烟并确认关键提示可见。\n已核对。gate.decide 在状态写检查前执行 Git 策略，普通未知工具在 plan 拒绝。_common.effective_mode 取较新槽，download_allowed 独立检查两个槽。缺失消息事件时旧授权可能延续。指南和手册同步 Codex 信任步骤与多宿主口径。浏览器核对英文问句为 PLAN，日志后中文执行行为 BUILD。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-015',5,'2026-12-23T10:56:54','status','{"status": "生效"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-016',1,'2026-12-23T16:49:15','create','{"title": "用 fall 独立会话验证 AI 检索与离线证据预览", "kind": "todo"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-016',2,'2026-12-23T16:49:40','update','{"section": "目标", "body": "使用同一组 fall 任务做独立 AI 会话验收，并在普通浏览器双击离线预览。上游隔离回放已核对 D-136 编号、骷髅行走多词、D-135 提及、替代后继、两个知识库与 CLI 预览一致性。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-016',3,'2026-12-23T16:49:40','update','{"section": "验收", "body": "新会话找到 D-136 与 D-135 的用途差异并引用原文；知识库候选给出正确章节。打开离线页核对文档详情、知识库、AI 查询和摘要。自动化浏览器禁止控制 file:// 页面，需用正常本地打开方式确认实际可见性。fall 工作树升级单独安排。"}');
 COMMIT;

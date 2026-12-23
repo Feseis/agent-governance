@@ -18,6 +18,7 @@ DB 是工作真源，dump 是 git 可见层，backup 是灾备快照。
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -30,6 +31,8 @@ from collections import defaultdict
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+import retrieval as R
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "agent" / "docs"
@@ -72,6 +75,7 @@ CREATE TABLE IF NOT EXISTS section (
 CREATE TABLE IF NOT EXISTS link (
   from_id TEXT NOT NULL, to_id TEXT NOT NULL,
   rel TEXT NOT NULL CHECK(rel IN ('cites','supersedes','blocks','part_of','implements')),
+  origin TEXT NOT NULL DEFAULT 'manual' CHECK(origin IN ('manual','mention')),
   PRIMARY KEY(from_id, to_id, rel)
 );
 CREATE TABLE IF NOT EXISTS rev (
@@ -92,11 +96,12 @@ VIEW_HTML = "index.html"
 VIEW_SCHEMA_VERSION = 1
 DATA_PLACEHOLDER = "__AGENT_DOCS_DATA_JSON__"
 TEMPLATE = Path(__file__).resolve().parent / "view_template.html"
+PREVIEW_TEMPLATE = TEMPLATE.with_name("preview_template.html")
 COLUMNS = {
     "doc": ["id", "kind", "title", "status", "seq", "created", "updated", "supersedes",
             "deleted_at", "anchor", "verify"],
     "section": ["doc_id", "seq", "kind", "heading", "body"],
-    "link": ["from_id", "to_id", "rel"],
+    "link": ["from_id", "to_id", "rel", "origin"],
     "rev": ["doc_id", "rev", "ts", "op", "payload"],
     "check_result": ["run_at", "rule", "target", "ok", "detail"],
 }
@@ -141,7 +146,9 @@ def open_conn(args) -> sqlite3.Connection:
 
 
 def open_read_conn(args) -> sqlite3.Connection:
-    return connect(read_only=True)
+    conn = connect(read_only=True)
+    conn.execute("BEGIN")
+    return conn
 
 
 def _no_db() -> int:
@@ -151,10 +158,14 @@ def _no_db() -> int:
 
 def migrate(conn) -> None:
     """老库补列：不重建，不丢数据。"""
+    conn.execute("BEGIN IMMEDIATE")
     cols = {r[1] for r in conn.execute("PRAGMA table_info(doc)")}
     for name in ("anchor", "verify"):
         if name not in cols:
             conn.execute("ALTER TABLE doc ADD COLUMN %s TEXT" % name)
+    if "origin" not in {r[1] for r in conn.execute("PRAGMA table_info(link)")}:
+        conn.execute("ALTER TABLE link ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual' "
+                     "CHECK(origin IN ('manual','mention'))")
     conn.commit()
 
 
@@ -165,6 +176,27 @@ def rows(conn, sql, args=()) -> list:
 def one(conn, sql, args=()):
     r = conn.execute(sql, args).fetchone()
     return dict(r) if r else None
+
+
+def document_records(conn):
+    docs = {doc["id"]: doc for doc in rows(conn, "SELECT * FROM doc ORDER BY id")}
+    sections = rows(conn, "SELECT * FROM section ORDER BY doc_id,seq")
+    links = rows(conn, "SELECT * FROM link ORDER BY from_id,to_id,rel")
+    return docs, sections, links
+
+
+def sync_mentions(conn):
+    docs, sections, links = document_records(conn)
+    expected = set(R.mention_evidence(docs, sections))
+    formal = {(link["from_id"], link["to_id"]) for link in links
+              if link["rel"] == "cites" and link.get("origin", "manual") == "manual"}
+    stored = {(link["from_id"], link["to_id"]) for link in links
+              if link["rel"] == "cites" and link.get("origin") == "mention"}
+    desired = expected - formal
+    conn.executemany("DELETE FROM link WHERE from_id=? AND to_id=? AND rel='cites' AND origin='mention'",
+                     sorted(stored - desired))
+    conn.executemany("INSERT INTO link(from_id,to_id,rel,origin) VALUES(?,?,'cites','mention')",
+                     sorted(desired - stored))
 
 
 def add_rev(conn, doc_id: str, op: str, payload: dict) -> None:
@@ -193,7 +225,10 @@ def dump_body(conn) -> list:
               "rev": "doc_id,rev"}
     for t in TABLES:
         cols = COLUMNS[t]
-        sql = "SELECT %s FROM %s ORDER BY %s" % (",".join(cols), t, orders[t])
+        names = cols
+        if t == "link" and "origin" not in {r[1] for r in conn.execute("PRAGMA table_info(link)")}:
+            names = [*cols[:-1], "'manual'"]
+        sql = "SELECT %s FROM %s ORDER BY %s" % (",".join(names), t, orders[t])
         for r in conn.execute(sql).fetchall():
             vals = ",".join(sql_lit(r[i]) for i in range(len(cols)))
             lines.append("INSERT INTO %s(%s) VALUES(%s);" % (t, ",".join(cols), vals))
@@ -372,7 +407,8 @@ def load_doc(conn, doc_id: str):
     if not doc:
         return None, [], []
     sections = rows(conn, "SELECT * FROM section WHERE doc_id=? ORDER BY seq", (doc["id"],))
-    links = rows(conn, "SELECT * FROM link WHERE from_id=? ORDER BY rel,to_id", (doc["id"],))
+    links = [link for link in rows(conn, "SELECT * FROM link WHERE from_id=? ORDER BY rel,to_id", (doc["id"],))
+             if link.get("origin", "manual") == "manual"]
     return doc, sections, links
 
 
@@ -380,31 +416,23 @@ def load_doc(conn, doc_id: str):
 
 def build_view_data(conn) -> dict:
     """开放数据契约（docs.json 与查看页共用）：只读、确定性、不含易变时间戳。"""
-    docs = rows(conn, "SELECT * FROM doc ORDER BY id")
+    docs, section_rows, links = document_records(conn)
     sections = defaultdict(list)
-    for s in rows(conn, "SELECT * FROM section ORDER BY doc_id,seq"):
+    for s in section_rows:
         sections[s["doc_id"]].append({
             "seq": s["seq"], "kind": s["kind"],
             "heading": s["heading"], "body": s["body"],
         })
-    outgoing, incoming = defaultdict(list), defaultdict(list)
-    for l in rows(conn, "SELECT * FROM link ORDER BY from_id,to_id,rel"):
-        outgoing[l["from_id"]].append({"id": l["to_id"], "rel": l["rel"]})
-        incoming[l["to_id"]].append({"id": l["from_id"], "rel": l["rel"]})
+    relations = R.relations(docs, section_rows, links)
     revs = defaultdict(list)
     for r in rows(conn, "SELECT doc_id,rev,ts,op FROM rev ORDER BY doc_id,rev"):
         revs[r["doc_id"]].append({"rev": r["rev"], "ts": r["ts"], "op": r["op"]})
-    by_id = {d["id"]: d for d in docs}
     items, counts_kind, counts_status = [], defaultdict(int), defaultdict(int)
-    for d in docs:
+    matrix = defaultdict(lambda: defaultdict(int))
+    for d in docs.values():
         counts_kind[d["kind"]] += 1
         counts_status[d["status"]] += 1
-        chain, seen, cur = [], set(), d.get("supersedes")
-        while cur and cur not in seen and len(chain) < 50:
-            chain.append(cur)
-            seen.add(cur)
-            nxt = by_id.get(cur)
-            cur = nxt.get("supersedes") if nxt else None
+        matrix[d["kind"]][d["status"]] += 1
         items.append({
             "id": d["id"], "kind": d["kind"], "title": d["title"],
             "status": d["status"], "seq": d["seq"],
@@ -412,17 +440,17 @@ def build_view_data(conn) -> dict:
             "supersedes": d.get("supersedes"), "deleted_at": d.get("deleted_at"),
             "anchor": d.get("anchor") or "", "verify": d.get("verify") or "",
             "sections": sections.get(d["id"], []),
-            "outgoing": outgoing.get(d["id"], []),
-            "incoming": incoming.get(d["id"], []),
-            "supersedes_chain": chain,
+            **relations[d["id"]],
             "revs": revs.get(d["id"], []),
         })
     stats = {
         "total": len(docs),
-        "todos": sum(1 for d in docs if d["kind"] == "todo" and d["status"] == "待办"),
-        "held": sum(1 for d in docs if d["kind"] == "todo" and d["status"] == "搁置"),
+        "todos": matrix.get("todo", {}).get("待办", 0),
+        "held": matrix.get("todo", {}).get("搁置", 0),
         "by_kind": dict(sorted(counts_kind.items())),
         "by_status": dict(sorted(counts_status.items())),
+        "by_kind_status": {kind: dict(sorted(statuses.items())) for kind, statuses in sorted(matrix.items())},
+        "historical": sum(counts_status.get(status, 0) for status in R.HISTORICAL_STATUS),
     }
     return {"schema_version": VIEW_SCHEMA_VERSION, "stats": stats,
             "docs": items}
@@ -443,6 +471,55 @@ def render_view_html(data) -> str:
     if DATA_PLACEHOLDER not in template:
         raise ValueError("查看页模板缺少数据占位符：%s" % DATA_PLACEHOLDER)
     return template.replace(DATA_PLACEHOLDER, embed_json(data))
+
+
+def preview_context():
+    """使用已安装的提示渲染器，回放目标仓库的索引与触发摘要。"""
+    hook = Path(__file__).resolve().parents[1] / "hook"
+    if not (hook / "mode.py").is_file() or not (hook / "trigger_digest.py").is_file():
+        return {"available": False}
+    sys.path.insert(0, str(hook))
+    try:
+        import mode
+        import trigger_digest
+        triggers = trigger_digest.render_root(ROOT)
+        if triggers.get("path"):
+            triggers["path"] = "agent/knowledge/triggers.json"
+        return {"available": True, "brief": mode._brief_summary(ROOT), "triggers": triggers}
+    finally:
+        sys.path.pop(0)
+
+
+def preview_files(conn):
+    docs = build_view_data(conn)
+    knowledge = R.knowledge_data(ROOT)
+    context = preview_context()
+    candidates = [doc for doc in docs["docs"] if doc["mentions"] and doc["status"] not in R.HISTORICAL_STATUS]
+    example = max(candidates, key=lambda doc: (doc["kind"] == "decision", doc["updated"], doc["seq"] or 0, doc["id"]),
+                  default=None)
+    examples = []
+    if example:
+        doc_id = example["id"]
+        examples = [
+            {"command": "ai_doc.py --read-only search %s --json --limit 8" % doc_id,
+             "result": [hit for _, hit in search_documents(conn, doc_id, R.query_words(doc_id))[:8]]},
+            {"command": "ai_doc.py --read-only graph %s" % doc_id, "result": graph_data(example, doc_id)},
+        ]
+    snapshot = hashlib.sha256(embed_json([docs, knowledge, context, examples]).encode("utf-8")).hexdigest()[:12]
+    yield "docs/docs.json", json.dumps(docs, ensure_ascii=False, indent=2) + "\n"
+    yield "knowledge/knowledge.json", json.dumps(knowledge, ensure_ascii=False, indent=2) + "\n"
+    for directory in ("docs", "knowledge"):
+        route = "#/knowledge" if directory == "knowledge" else "#/docs"
+        yield directory + "/index.html", (
+            '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>agent-kit 预览</title>'
+            '<script>location.replace("../index.html"+(location.hash||"%s"));</script>'
+            '<a href="../index.html%s">打开 agent-kit 预览</a></html>\n' % (route, route))
+    data = {"snapshot": snapshot, "documentation": docs, "knowledge": knowledge,
+            "context": context, "examples": examples}
+    template = PREVIEW_TEMPLATE.read_text(encoding="utf-8")
+    if DATA_PLACEHOLDER not in template:
+        raise ValueError("预览模板缺少数据占位符")
+    yield "index.html", template.replace(DATA_PLACEHOLDER, embed_json(data))
 
 
 def reading_files(conn):
@@ -498,6 +575,7 @@ def cmd_new(args) -> int:
         if args.anchor or args.verify:
             conn.execute("UPDATE doc SET anchor=?, verify=? WHERE id=?",
                          (args.anchor, args.verify, doc_id))
+        sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
@@ -510,6 +588,7 @@ def cmd_get(args) -> int:
     try:
         with closing(open_read_conn(args)) as conn:
             doc, sections, links = load_doc(conn, args.id)
+            relations = R.relations(*document_records(conn))[doc["id"]] if doc else {}
     except FileNotFoundError:
         return _no_db()
     if not doc:
@@ -519,14 +598,25 @@ def cmd_get(args) -> int:
     if args.section:
         sections = [s for s in sections if (s.get("heading") or s["kind"]) == args.section]
     if args.format == "json":
-        print(json.dumps({"doc": doc, "sections": sections, "links": links},
+        print(json.dumps({"doc": doc, "sections": sections, "links": links, "relations": relations},
                          ensure_ascii=False, indent=2))
     elif args.format == "text":
         for s in sections:
             print(s["body"])
     else:
-        print(render_md(doc, sections, links))
+        print(render_md(doc, sections, links), end="")
+        print_relationships(relations)
     return 0
+
+
+def print_relationships(relations):
+    for key, label in (("mentions", "正文提及"), ("mentioned_by", "被正文提及"),
+                       ("superseded_by", "被替代"), ("replacement_heads", "替代链末端")):
+        values = relations[key]
+        if values:
+            identifiers = [item["id"] if isinstance(item, dict) else item for item in values]
+            print("- %s：%s%s" % (label, "、".join(identifiers[:8]),
+                                  "（共 %d 条）" % len(identifiers) if len(identifiers) > 8 else ""))
 
 
 def _edit_in_editor(text: str) -> str:
@@ -611,6 +701,7 @@ def cmd_edit(args) -> int:
             conn.execute("UPDATE doc SET updated=? WHERE id=?", (today(), doc["id"]))
             add_rev(conn, doc["id"], "update",
                     {"section": args.section, "body": new_body})
+            sync_mentions(conn)
             conn.commit()
             if not args.no_dump:
                 dump_db(conn)
@@ -656,6 +747,7 @@ def cmd_edit(args) -> int:
         conn.execute("UPDATE doc SET updated=? WHERE id=?", (today(), doc["id"]))
         add_rev(conn, doc["id"], "update",
                 {"section": args.section, "body": new_body})
+        sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
@@ -665,6 +757,25 @@ def cmd_edit(args) -> int:
 
 
 def cmd_set(args) -> int:
+    if getattr(args, "sync_mentions", False):
+        if args.id or any(getattr(args, name, None) is not None
+                          for name in ("status", "supersedes", "title", "anchor", "verify")):
+            print("--sync-mentions 单独使用", file=sys.stderr)
+            return 2
+        if not DB.exists():
+            return _no_db()
+        with closing(connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            sync_mentions(conn)
+            conn.commit()
+            if not args.no_dump:
+                dump_db(conn)
+                auto_sync_export(conn)
+        print("正文提及已同步")
+        return 0
+    if not args.id:
+        print("缺少文档编号", file=sys.stderr)
+        return 2
     with closing(connect()) as conn:
         doc, _, _ = load_doc(conn, args.id)
         if not doc:
@@ -702,6 +813,7 @@ def cmd_set(args) -> int:
         vals.append(doc["id"])
         conn.execute("UPDATE doc SET %s WHERE id=?" % ",".join(sets), vals)
         add_rev(conn, doc["id"], "status", changes)
+        sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
@@ -717,9 +829,11 @@ def cmd_link(args) -> int:
             if not one(conn, "SELECT id FROM doc WHERE id=?", (doc_id,)):
                 print("编号不存在: %s" % doc_id, file=sys.stderr)
                 return 2
-        conn.execute("INSERT OR IGNORE INTO link(from_id,to_id,rel) VALUES(?,?,?)",
+        conn.execute("INSERT INTO link(from_id,to_id,rel) VALUES(?,?,?) "
+                     "ON CONFLICT(from_id,to_id,rel) DO UPDATE SET origin='manual' WHERE origin='mention'",
                      (src, dst, args.rel))
         add_rev(conn, src, "link", {"to": dst, "rel": args.rel})
+        sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
@@ -728,43 +842,88 @@ def cmd_link(args) -> int:
     return 0
 
 
+def search_documents(conn, query, words, kind=None, status=None, include_archive=False):
+    docs, sections, links = document_records(conn)
+    related = R.relations(docs, sections, links)
+    by_doc = defaultdict(list)
+    for section in sections:
+        by_doc[section["doc_id"]].append(section)
+    hits = []
+    for doc_id, doc in docs.items():
+        if kind and doc["kind"] != kind:
+            continue
+        if status and doc["status"] != status:
+            continue
+        if not status and not include_archive and doc["status"] in R.HISTORICAL_STATUS:
+            continue
+        ident = doc_id.casefold()
+        title = doc["title"].casefold()
+        candidates = by_doc[doc_id]
+        headings = " ".join(s["heading"] or s["kind"] for s in candidates).casefold()
+        bodies = " ".join(s["body"] for s in candidates).casefold()
+        fields = (ident, title, headings, bodies)
+        weights = (14, 8, 4, 1)
+        matches = [max((weight for field, weight in zip(fields, weights) if word in field), default=0)
+                   for word in words]
+        if not all(matches):
+            continue
+        score = sum(matches)
+        if query.strip().casefold() == ident:
+            score += 1000
+
+        def section_score(section):
+            heading = (section["heading"] or section["kind"]).casefold()
+            body = section["body"].casefold()
+            return sum(3 if word in heading else 1 if word in body else 0 for word in words)
+
+        section = max(candidates, key=section_score, default=None)
+        heading = (section["heading"] or section["kind"]) if section else ""
+        evidence = section["body"] if section and section_score(section) else doc["title"]
+        hits.append((score, {"source": "docs", "id": doc_id, "kind": doc["kind"],
+                             "status": doc["status"], "title": doc["title"], "updated": doc["updated"],
+                             "section": heading, "section_seq": section["seq"] if section else None,
+                             "snippet": R.snippet(evidence, words),
+                             "superseded_by": related[doc_id]["superseded_by"],
+                             "replacement_heads": related[doc_id]["replacement_heads"]}))
+    hits.sort(key=lambda item: (item[0], item[1]["updated"]), reverse=True)
+    return hits
+
+
 def cmd_search(args) -> int:
-    try:
-        with closing(open_read_conn(args)) as conn:
-            like = "%" + args.query + "%"
-            sql = ("SELECT d.id,d.kind,d.title,d.status FROM doc d "
-                   "WHERE (d.title LIKE ? OR EXISTS(SELECT 1 FROM section s "
-                   "WHERE s.doc_id=d.id AND s.body LIKE ?))")
-            params = [like, like]
-            if args.kind:
-                sql += " AND d.kind=?"
-                params.append(args.kind)
-            if args.status:
-                sql += " AND d.status=?"
-                params.append(args.status)
-            sql += " ORDER BY d.id LIMIT ?"
-            params.append(args.limit)
-            found = rows(conn, sql, params)
-            hits = []
-            for d in found:
-                snippet = ""
-                hit = conn.execute(
-                    "SELECT body FROM section WHERE doc_id=? AND body LIKE ? LIMIT 1",
-                    (d["id"], like)).fetchone()
-                if hit:
-                    text = hit[0]
-                    pos = text.find(args.query)
-                    start = max(0, pos - 20)
-                    snippet = text[start:start + 60].replace("\n", " ")
-                hits.append({"id": d["id"], "kind": d["kind"], "status": d["status"],
-                             "title": d["title"], "snippet": snippet})
-    except FileNotFoundError:
-        return _no_db()
+    scope = getattr(args, "scope", "docs")
+    words = R.query_words(args.query)
+    if not words or args.limit < 1:
+        print("请提供关键词，--limit 至少为 1", file=sys.stderr)
+        return 2
+    hits = []
+    if scope != "knowledge":
+        try:
+            with closing(open_read_conn(args)) as conn:
+                hits = search_documents(conn, args.query, words, args.kind, args.status,
+                                        getattr(args, "include_archive", False))
+        except FileNotFoundError:
+            if scope == "docs":
+                return _no_db()
+            print("数据库不存在，本次仅检索知识库", file=sys.stderr)
+    if scope != "docs":
+        try:
+            hits.extend(R.search_knowledge(R.knowledge_data(ROOT), words))
+        except (OSError, UnicodeError) as exc:
+            print("知识库读取失败：%s" % exc, file=sys.stderr)
+            return 2
+    hits.sort(key=lambda item: item[0], reverse=True)
+    found = [hit for _, hit in hits[:args.limit]]
     if getattr(args, "json", False):
-        print(json.dumps(hits, ensure_ascii=False, indent=2))
+        print(json.dumps(found, ensure_ascii=False, indent=2))
     else:
-        for h in hits:
-            print("%s\t%s\t%s\t%s" % (h["id"], h["status"], h["title"], h["snippet"]))
+        for hit in found:
+            if hit["source"] == "knowledge":
+                print("%s:%d\t%s\t%s" % (hit["path"], hit["line"], hit["section"], hit["snippet"]))
+                continue
+            replacement = hit["replacement_heads"] or hit["superseded_by"]
+            status = hit["status"] + ("（后继 %s）" % "、".join(replacement) if replacement else "")
+            print("%s\t%s\t%s\t%s" % (hit["id"], status, hit["title"], hit["snippet"]))
+            print("  %s · %s · %s" % (hit["kind"], hit["updated"], hit["section"] or "标题"))
     if not found:
         print("（无匹配）", file=sys.stderr)
     return 0
@@ -805,27 +964,23 @@ def cmd_list(args) -> int:
 def cmd_graph(args) -> int:
     try:
         with closing(open_read_conn(args)) as conn:
-            doc, _, links = load_doc(conn, args.id)
-            if not doc:
+            doc_id = normalize_id(args.id)
+            data = R.relations(*document_records(conn)).get(doc_id)
+            if data is None:
                 print("编号不存在: %s" % args.id, file=sys.stderr)
                 return 2
-            incoming = rows(conn, "SELECT from_id,rel FROM link WHERE to_id=?", (doc["id"],))
-            chain = []
-            cur = doc
-            guard = 0
-            while cur and cur.get("supersedes") and guard < 50:
-                chain.append(cur["supersedes"])
-                cur = one(conn, "SELECT * FROM doc WHERE id=?", (cur["supersedes"],))
-                guard += 1
     except FileNotFoundError:
         return _no_db()
-    print(json.dumps({
-        "id": doc["id"],
-        "outgoing": links,
-        "incoming": incoming,
-        "supersedes_chain": chain,
-    }, ensure_ascii=False, indent=2))
+    print(json.dumps(graph_data(data, doc_id), ensure_ascii=False, indent=2))
     return 0
+
+
+def graph_data(data, doc_id):
+    outgoing = [{"from_id": doc_id, "to_id": edge["id"], "rel": edge["rel"], "origin": "manual"}
+                for edge in data["outgoing"]]
+    incoming = [{"from_id": edge["id"], "rel": edge["rel"], "origin": "manual"} for edge in data["incoming"]]
+    keys = ("mentions", "mentioned_by", "supersedes_chain", "superseded_by", "replacement_heads")
+    return {"id": doc_id, "outgoing": outgoing, "incoming": incoming, **{key: data[key] for key in keys}}
 
 
 def anchors(doc):
@@ -843,8 +998,10 @@ def focus_data(conn, task, path, limit):
     query = (path if path is not None else task).strip()
     if not query:
         raise ValueError("查询不能为空")
-    docs = {d["id"]: d for d in rows(conn, "SELECT * FROM doc ORDER BY id")}
+    docs, sections, links = document_records(conn)
+    relations = R.relations(docs, sections, links)
     ranked = {}
+    origins = {}
     if path is not None:
         key = repo_path(query)
         if key.startswith(("/", "../")) or key == ".." or re.match(r"^[A-Za-z]:", key):
@@ -857,16 +1014,25 @@ def focus_data(conn, task, path, limit):
                      key.startswith(p + "/") for p in paths):
                 ranked[ident] = (2, "同一路径段")
         direct = set(ranked)
-        pairs = [(r["from_id"], r["to_id"]) for r in rows(conn, "SELECT * FROM link ORDER BY from_id,to_id")]
-        pairs.extend((i, d["supersedes"]) for i, d in docs.items() if d["supersedes"])
-        for a, b in pairs:
-            for src, dst in ((a, b), (b, a)):
-                if src in direct and dst in docs:
-                    ranked.setdefault(dst, (1, "关联 " + src))
+        for src in sorted(direct):
+            relation = relations[src]
+            formal = [edge["id"] for edge in relation["outgoing"] + relation["incoming"]]
+            if docs[src]["supersedes"]:
+                formal.append(docs[src]["supersedes"])
+            for dst in formal + relation["superseded_by"]:
+                if dst in docs and (dst not in ranked or ranked[dst][0] < 1):
+                    ranked[dst] = (1, "关联 " + src)
+                    origins[dst] = "manual"
+        for src in sorted(direct):
+            for edge in relations[src]["mentions"] + relations[src]["mentioned_by"]:
+                dst = edge["id"]
+                if dst not in ranked:
+                    ranked[dst] = (0, "正文提及 " + src)
+                    origins[dst] = "mention"
     else:
         words = set(query.casefold().split())
         bodies = defaultdict(list)
-        for s in rows(conn, "SELECT doc_id,body FROM section"):
+        for s in sections:
             bodies[s["doc_id"]].append(s["body"] or "")
         for ident, doc in docs.items():
             fields = (doc["title"], doc["anchor"] or "", "\n".join(bodies[ident]))
@@ -891,6 +1057,9 @@ def focus_data(conn, task, path, limit):
             paths = anchors(doc)
             items.append({"id": ident, "title": doc["title"], "updated": doc["updated"],
                           "match": ranked[ident][1], "verify": latest.get(ident),
+                          "origin": origins.get(ident),
+                          "superseded_by": relations[ident]["superseded_by"],
+                          "replacement_heads": relations[ident]["replacement_heads"],
                           "anchors_ok": all((ROOT / p).exists() for p in paths) if paths else None})
         result["groups"][status] = {"total": len(ids), "items": items}
     return result
@@ -905,8 +1074,10 @@ def render_focus(data):
             anchor = {None: "无锚点", True: "锚点存在", False: "锚点缺失"}[d["anchors_ok"]]
             v = d["verify"]
             check = ("通过" if v["ok"] else "失败") + " " + v["at"] if v else "无记录"
-            lines.append("  %s %s（%s，%s，%s，verify %s）" %
-                         (d["id"], d["title"], d["updated"], d["match"], anchor, check))
+            replacement = d["replacement_heads"] or d["superseded_by"]
+            suffix = "；后继 " + "、".join(replacement) if replacement else ""
+            lines.append("  %s %s（%s，%s，%s，verify %s%s）" %
+                         (d["id"], d["title"], d["updated"], d["match"], anchor, check, suffix))
     return "\n".join(lines if data["groups"] else lines + ["无匹配条目"]) + "\n"
 
 
@@ -978,6 +1149,8 @@ def cmd_check(args) -> int:
     live = {d["id"] for d in docs if d["status"] == "生效"}
     stale, replacements = set(), {(d["id"], d["supersedes"]) for d in docs}
     for l in rows(conn, "SELECT * FROM link"):
+        if l.get("origin", "manual") == "mention":
+            continue
         if l["to_id"] not in ids:
             fail("R5", l["from_id"], "引用不存在：%s" % l["to_id"])
         if l["rel"] == "cites" and l["from_id"] in live and l["to_id"] in obsolete:
@@ -987,12 +1160,10 @@ def cmd_check(args) -> int:
     for src, dst in sorted(stale):
         fail("R14", src, "引用已废弃或已删除条目：%s" % dst)
     if getattr(args, "review", False):
-        for src in sorted(live):
-            body = "\n".join(s["body"] or "" for s in secs[src])
-            refs = set(re.findall(r"(?<![A-Za-z0-9_-])[A-Z]-[0-9]{3,}(?![A-Za-z0-9_-])", body))
-            for dst in sorted(refs & obsolete):
-                if (src, dst) not in stale and (src, dst) not in replacements:
-                    print("复核 R14 %s 正文提及 %s，可能是历史说明" % (src, dst))
+        mentions = R.mention_evidence(ids, (s for src in live for s in secs[src]))
+        for src, dst in sorted(mentions):
+            if dst in obsolete and (src, dst) not in stale and (src, dst) not in replacements:
+                print("复核 R14 %s 正文提及 %s，可能是历史说明" % (src, dst))
 
     for d in docs:
         seen, cur = set(), d["id"]
@@ -1048,6 +1219,15 @@ def cmd_check(args) -> int:
         for extra in sorted(export_dir.glob("*.md")):
             if extra.name not in expected_mirrors:
                 fail("R13", extra.stem, "export 存在孤立镜像：%s" % extra.name)
+    preview_dir = ROOT / "agent" / "view"
+    if preview_dir.is_dir():
+        try:
+            for name, expected in preview_files(conn):
+                path = preview_dir / name
+                if not path.is_file() or path.read_text(encoding="utf-8") != expected:
+                    fail("R13", "agent/view/" + name, "预览缺失或已过期：运行 export --view --out agent/view")
+        except (OSError, ValueError, ImportError) as exc:
+            fail("R13", "agent/view", "无法核对预览：%s" % exc)
 
     pending = [d for d in docs if (d.get("verify") or "").strip()]
     verify_wanted = bool(getattr(args, "verify", False)) and not read_only
@@ -1140,6 +1320,24 @@ def cmd_export(args) -> int:
     """生成阅读层：md 镜像、00-索引.md、docs.json（开放契约）与 index.html（查看页）。"""
     if not DB.exists():
         return _no_db()
+    if getattr(args, "view", False):
+        if not args.out:
+            print("export --view 需要 --out <目录>，例如 --out agent/view", file=sys.stderr)
+            return 2
+        try:
+            output = Path(args.out).resolve()
+            with closing(open_read_conn(args)) as conn:
+                files = list(preview_files(conn))
+                for name, _ in files:
+                    if not (output / name).parent.resolve().is_relative_to(output):
+                        raise ValueError("预览输出指向目录以外：%s" % name)
+                for name, content in files:
+                    write_text_lf(output / name, content)
+        except (OSError, ValueError, ImportError) as exc:
+            print("无法生成预览：%s" % exc, file=sys.stderr)
+            return 2
+        print("已生成预览 → %s" % args.out)
+        return 0
     with closing(open_read_conn(args)) as conn:
         out_dir, count = export_all(conn, args.out)
     print("%d 篇 → %s（md / %s / %s）" % (count, out_dir, VIEW_JSON, VIEW_HTML))
@@ -1189,6 +1387,7 @@ def cmd_import_md(args) -> int:
                              "VALUES(?,?,?,?,?)", (doc_id, i, head or "正文", head, body))
             add_rev(conn, doc_id, "create", {"source": f.name})
             imported += 1
+        sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
             dump_db(conn)
@@ -1239,7 +1438,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.set_defaults(func=cmd_edit)
 
     s = add("set", help="改状态/替代关系/标题/锚点")
-    s.add_argument("id")
+    s.add_argument("id", nargs="?")
+    s.add_argument("--sync-mentions", action="store_true", help="同步全部正文提及和 dump")
     s.add_argument("--status", default=None)
     s.add_argument("--supersedes", default=None)
     s.add_argument("--title", default=None)
@@ -1261,6 +1461,8 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--kind", default=None, choices=list(PREFIX.keys()))
     q.add_argument("--status", default=None, choices=STATUS)
     q.add_argument("--limit", type=int, default=20)
+    q.add_argument("--include-archive", action="store_true", help="包含已废弃与已删除条目")
+    q.add_argument("--scope", choices=("docs", "knowledge", "all"), default="docs")
     q.add_argument("--json", action="store_true", help="结构化输出")
     q.set_defaults(func=cmd_search)
 
@@ -1303,6 +1505,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     ex = add("export", help="导出阅读层：markdown 镜像、00-索引.md、docs.json、index.html")
     ex.add_argument("--out", default=None)
+    ex.add_argument("--view", action="store_true", help="生成文档、知识库和 AI 查询预览（需 --out）")
     ex.set_defaults(func=cmd_export)
 
     im = add("import-md", help="把旧 markdown 批量导入")
@@ -1318,7 +1521,7 @@ def main() -> int:
         if args.cmd not in RO_CMDS:
             print("--read-only 只支持：%s" % "/".join(sorted(RO_CMDS)), file=sys.stderr)
             return 2
-        if not DB.exists():
+        if not DB.exists() and not (args.cmd == "search" and args.scope != "docs"):
             print("数据库不存在：%s（只读模式不建库）" % DB, file=sys.stderr)
             return 2
     return args.func(args)
