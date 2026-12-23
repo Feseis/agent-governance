@@ -38,6 +38,7 @@
   td,th { padding:7px; border-bottom:1px solid var(--line); vertical-align:top; }
   details { margin:.65em 0; }
   summary { cursor:pointer; font-weight:650; }
+  mark { background:#ffe9a8; color:inherit; border-radius:2px; padding:0 1px; }
   [id] { scroll-margin-top:120px; }
   @media(max-width:700px) { .split { display:block; } header { gap:5px; position:static; } main { padding:16px 12px; } }
 </style>
@@ -194,6 +195,8 @@ function relationships(parent, doc) {
 function documentPage(doc, jump) {
   el("h1", doc.title, main);
   el("p", [doc.id, kinds[doc.kind], doc.status, "更新 " + doc.updated].join(" · "), main, "meta");
+  const replaced = replacementLabel(doc);
+  if (replaced) el("p", replaced, main, "meta");
   const grid = el("div", null, main, "split");
   const sidebar = el("aside", null, grid);
   const outline = card(sidebar, "章节");
@@ -218,15 +221,90 @@ function documentPage(doc, jump) {
   }
   if (jump) document.getElementById("section-" + jump)?.scrollIntoView();
 }
-function docRow(parent, doc, snippet) {
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function highlightInto(parent, text, words) {
+  const value = String(text == null ? "" : text);
+  if (!words || !words.length) { parent.append(value); return; }
+  const re = new RegExp(words.map(escapeRegExp).join("|"), "ig");
+  let last = 0;
+  for (const match of value.matchAll(re)) {
+    if (match.index > last) parent.append(value.slice(last, match.index));
+    el("mark", match[0], parent);
+    last = match.index + match[0].length;
+  }
+  parent.append(value.slice(last));
+}
+function excerpt(text, words, width = 115) {
+  const flat = String(text || "").replace(/\s+/g, " ").trim();
+  const lower = flat.toLowerCase();
+  const positions = words.map(word => lower.indexOf(word)).filter(pos => pos >= 0);
+  const start = Math.max(0, (positions.length ? Math.min(...positions) : 0) - 25);
+  return (start ? "…" : "") + flat.slice(start, start + width)
+    + (start + width < flat.length ? "…" : "");
+}
+function docSectionHit(item, words) {
+  if (!words.length) return {section: null, snippet: ""};
+  let best = null;
+  for (const section of item.sections || []) {
+    const heading = (section.heading || section.kind || "").toLowerCase();
+    const body = (section.body || "").toLowerCase();
+    const hits = words.filter(word => heading.includes(word) || body.includes(word)).length;
+    if (!hits) continue;
+    const score = hits * 3 + words.filter(word => heading.includes(word)).length * 2;
+    if (!best || score > best.score) best = {section, score};
+  }
+  if (!best) return {section: null, snippet: ""};
+  const text = best.section.body || best.section.heading || best.section.kind || "";
+  return {section: best.section, snippet: excerpt(text, words)};
+}
+function knowledgeSectionHit(file, words) {
+  if (!words.length) return null;
+  const lines = file.text.split(/\r?\n/);
+  const starts = [{line: 1, heading: ""}, ...file.headings.filter(heading => heading.line > 1)];
+  if (file.headings.length && file.headings[0].line === 1) starts[0] = file.headings[0];
+  let best = null;
+  starts.forEach((section, index) => {
+    const start = section.line - 1;
+    const end = index + 1 < starts.length ? starts[index + 1].line - 1 : lines.length;
+    const heading = (section.heading || "").toLowerCase();
+    const text = lines.slice(start, end).join("\n").toLowerCase();
+    const hits = words.filter(word => heading.includes(word) || text.includes(word)).length;
+    if (!hits) return;
+    const score = hits * 3 + words.filter(word => heading.includes(word)).length * 2;
+    let matchLine = section.line;
+    for (let line = start; line < end; line++) {
+      if (words.some(word => lines[line].toLowerCase().includes(word))) { matchLine = line + 1; break; }
+    }
+    if (!best || score > best.score) {
+      const body = lines.slice(matchLine - 1, end).join("\n");
+      best = {section: section.heading || "正文", score, line: matchLine, snippet: excerpt(body, words)};
+    }
+  });
+  return best;
+}
+function replacementLabel(doc) {
+  const direct = doc.superseded_by || [];
+  const heads = doc.replacement_heads || [];
+  const parts = [];
+  if (direct.length) parts.push("直接后继 " + direct.join("、"));
+  if (heads.length) parts.push("当前链头 " + heads.join("、"));
+  return parts.length ? "已被替代：" + parts.join("；") : "";
+}
+function docRow(parent, doc, snippet, href, words) {
   const row = el("div", null, parent, "result");
-  if (byId.has(doc.id)) docLink(row, doc.id, " " + doc.title);
+  if (byId.has(doc.id)) link(row, doc.id + " " + doc.title, href || "#/doc/" + doc.id);
   else el("strong", doc.id + " " + doc.title, row);
   el("small", [kinds[doc.kind], doc.status, doc.updated].filter(Boolean).join(" · "), row);
-  if (snippet) el("p", snippet, row);
+  const replaced = replacementLabel(doc);
+  if (replaced) el("span", " " + replaced, row, "meta");
+  if (snippet) highlightInto(el("p", null, row), snippet, words || []);
 }
+const catalogState = {docs: {query: "", filter: ""}, knowledge: {query: "", filter: ""}};
 function catalog(knowledge, initial) {
   el("h1", knowledge ? "知识库" : "文档", main);
+  const store = catalogState[knowledge ? "knowledge" : "docs"];
   const toolbar = el("div", null, main, "toolbar");
   const search = el("input", null, toolbar);
   search.type = "search";
@@ -237,9 +315,13 @@ function catalog(knowledge, initial) {
   const choices = knowledge ? [...new Set([...files.values()].map(file => file.library).filter(Boolean))] : states;
   el("option", knowledge ? "全部库" : "全部状态", filter).value = "";
   choices.forEach(value => { el("option", value, filter).value = value; });
-  filter.value = choices.includes(initial) ? initial : "";
+  if (initial && choices.includes(initial)) { store.filter = initial; store.query = ""; }
+  search.value = store.query || "";
+  filter.value = choices.includes(store.filter) ? store.filter : "";
   const box = card(main);
   function update() {
+    store.query = search.value;
+    store.filter = filter.value;
     box.replaceChildren();
     const words = search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
     const values = knowledge ? [...files.values()] : docs;
@@ -251,12 +333,15 @@ function catalog(knowledge, initial) {
     });
     el("p", hits.length + " 项 · 浏览筛选", box, "meta");
     for (const item of hits) {
-      if (knowledge) link(box, item.path.replace("agent/knowledge/", ""), kbHref(item.path), "result");
-      else {
-        const section = item.sections.find(sec => words.some(word => sec.body.toLowerCase().includes(word)));
-        const body = section?.body.replace(/\s+/g, " ") || "";
-        const offset = Math.max(0, Math.min(...words.map(word => body.toLowerCase().indexOf(word)).filter(pos => pos >= 0), body.length) - 25);
-        docRow(box, item, body.slice(offset, offset + 115));
+      if (knowledge) {
+        const hit = knowledgeSectionHit(item, words);
+        const label = item.path.replace("agent/knowledge/", "") + (hit ? " · " + hit.section : "");
+        link(box, label, kbHref(item.path, hit ? hit.line : 0), "result");
+        if (hit) highlightInto(el("p", null, box), hit.snippet, words);
+      } else {
+        const hit = docSectionHit(item, words);
+        const target = hit.section ? "#/doc/" + item.id + "/" + hit.section.seq : "#/doc/" + item.id;
+        docRow(box, item, hit.snippet, target, words);
       }
     }
   }
@@ -333,7 +418,9 @@ function overview() {
   const summary = card(grid, "文档状态");
   const badges = el("div", null, summary, "badges");
   for (const status of states) link(badges, status + " " + (stats.by_status[status] || 0), "#/docs/" + encodeURIComponent(status), "badge");
-  el("p", "总条目 " + stats.total + " · 未归档 " + (stats.total - stats.historical) + " · 历史 " + stats.historical, summary, "meta");
+  const active = stats.active != null ? stats.active : stats.total - stats.historical;
+  el("p", "总条目 " + stats.total + " · 活跃 " + active + " · 归档 " + stats.historical
+    + (stats.held_all != null ? " · 全库搁置 " + stats.held_all : ""), summary, "meta");
   const table = el("table", null, el("div", null, summary, "table-wrap"));
   const head = el("tr", null, el("thead", null, table));
   ["类型", ...states].forEach(value => el("th", value, head));

@@ -1,22 +1,28 @@
 {
   "schema_version": 1,
   "stats": {
-    "total": 47,
+    "total": 48,
+    "active": 48,
+    "effective": 38,
+    "pending": 10,
     "todos": 10,
     "held": 0,
+    "held_all": 0,
+    "historical": 0,
+    "archived": 0,
     "by_kind": {
-      "decision": 29,
+      "decision": 30,
       "manual": 1,
       "spec": 1,
       "todo": 16
     },
     "by_status": {
       "待办": 10,
-      "生效": 37
+      "生效": 38
     },
     "by_kind_status": {
       "decision": {
-        "生效": 29
+        "生效": 30
       },
       "manual": {
         "生效": 1
@@ -28,8 +34,7 @@
         "待办": 10,
         "生效": 6
       }
-    },
-    "historical": 0
+    }
   },
   "docs": [
     {
@@ -2222,6 +2227,73 @@
           "rev": 4,
           "ts": "2026-12-23T16:44:10",
           "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "D-030",
+      "kind": "decision",
+      "title": "阅读层统一、提及持久化校验与统计口径",
+      "status": "生效",
+      "seq": 30,
+      "created": "2026-12-23",
+      "updated": "2026-12-23",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/docs/ai_doc.py;agent/docs/retrieval.py;agent/docs/preview_template.html;agent/docs/selftest_docs.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "26f35fd 评审发现：以模块方式运行 ai_doc 时导入失败；正文提及写入 link.origin='mention' 后，关系读取仍按正文重算且 check 漏检漂移；启用 agent/view 后编辑文档不自动刷新预览并立即触发 R13；brief/索引/页面的搁置与生效统计口径不一致；旧 export/index.html 与新预览页重复生成；预览搜索不能定位章节/行号，返回丢失筛选状态。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "正文提及以持久化的 link.origin='mention' 行为关系来源，正文扫描负责章节/行号证据与 R15 漂移校验，手动 cites 优先且 R14 仍只校验正式引用；统计统一由 compute_stats 产出，保留 held 旧口径并新增 held_all、active、archived、by_kind_status；旧 agent/docs/export/index.html 与主入口 agent/view/index.html 共用 preview_template 生成器，文档写命令在 agent/view 存在时自动刷新预览（--no-dump 跳过）；预览页补齐知识库章节/行号跳转、文档命中章节跳转与高亮、返回恢复搜索筛选、已被替代/当前链头标记；旧 JSON v1、Markdown 镜像、00-索引与旧入口保持兼容。"
+        },
+        {
+          "seq": 3,
+          "kind": "影响",
+          "heading": "影响",
+          "body": "selftest_docs 22→25，新增模块导入、统一统计、预览自动刷新与交互标记断言，并扩展 R15、旧/新入口一致性覆盖；R15 用于发现持久化提及与正文漂移。规则层 agent/hook 对 agent 只读，script_effects 中 agent/view 写目标声明由人工维护流程补齐。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-23T17:26:39",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-23T17:26:50",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-23T17:26:52",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T17:26:55",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T17:26:57",
+          "op": "status"
         }
       ]
     },

@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -414,10 +415,11 @@ def _():
     code, out = run(A.cmd_brief, days=7, limit=8, json=True, read_only=True)
     eq(code, 0, out)
     data = json.loads(out)
-    for key in ("date", "project", "todos", "held", "recent", "next_steps"):
+    for key in ("date", "project", "todos", "held", "held_all", "recent", "next_steps"):
         if key not in data:
             raise AssertionError("brief json 缺少 %s" % key)
     eq(data["held"], 1, "held")
+    eq(data["held_all"], 1, "held_all")
     eq([t["id"] for t in data["todos"]], ["T-001", "T-002"], "待办顺序")
     if data["todos"][0]["age_days"] < 1:
         raise AssertionError("age_days 应为正整数：%r" % data["todos"][0])
@@ -647,9 +649,12 @@ def _():
         conn.execute("INSERT INTO section SELECT 'D-002',seq,kind,heading,body FROM section")
         A.add_rev(conn, "D-002", "create", {})
         conn.execute("UPDATE section SET body='旧 D-002，另有 D-0020' WHERE doc_id='D-001'")
+        A.sync_mentions(conn)
         for rel in (None, "supersedes", "cites"):
             if rel:
-                conn.execute("INSERT INTO link(from_id,to_id,rel) VALUES('D-001','D-002',?)", (rel,))
+                conn.execute(
+                    "INSERT INTO link(from_id,to_id,rel) VALUES('D-001','D-002',?) "
+                    "ON CONFLICT(from_id,to_id,rel) DO UPDATE SET origin='manual'", (rel,))
             conn.commit()
             A.dump_db(conn)
             code, out = run(A.cmd_check, read_only=True, review=True)
@@ -672,13 +677,26 @@ def _():
         conn.execute("CREATE TABLE link AS SELECT from_id,to_id,rel FROM current_link")
         conn.execute("DROP TABLE current_link")
         conn.commit()
+        A.dump_db(conn)
     graph = json.loads(run(A.cmd_graph, id="D-001")[1])
-    eq([(edge["id"], edge["evidence"][0]["line"]) for edge in graph["mentions"]], [("D-002", 1)])
+    eq(graph["mentions"], [], "未持久化时关系不应凭空出现")
+    code, out = run(A.cmd_check, read_only=True)
+    eq(code, 2, out)
+    eq("R15" in out, True, "持久化缺失应报 R15")
     with contextlib.closing(A.connect()) as conn:
         conn.execute("CREATE UNIQUE INDEX old_key ON link(from_id,to_id,rel)")
         conn.commit()
     for _ in range(2):
         eq(run(A.cmd_set, id=None, sync_mentions=True, no_dump=False)[0], 0)
+    graph = json.loads(run(A.cmd_graph, id="D-001")[1])
+    eq([(edge["id"], edge["evidence"][0]["line"]) for edge in graph["mentions"]], [("D-002", 1)])
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("DELETE FROM link WHERE origin='mention'")
+        conn.commit()
+    code, out = run(A.cmd_check, read_only=True)
+    eq(code, 2, out)
+    eq("R15" in out, True, "删除持久化行后应报 R15")
+    eq(run(A.cmd_set, id=None, sync_mentions=True, no_dump=False)[0], 0)
     eq(run(A.cmd_link, src="D-001", dst="D-002", rel="cites", no_dump=True)[0], 0)
     with contextlib.closing(A.connect()) as conn:
         conn.execute("UPDATE section SET body='正文已改'")
@@ -770,6 +788,109 @@ def _():
             code, output = run(A.cmd_check, read_only=True)
             eq(code, 2)
             eq("agent/view/knowledge/knowledge.json" in output, True)
+    reset_export()
+
+
+@case("23 -m 模块入口可导入 retrieval 并运行帮助")
+def _():
+    repo_root = HERE.parents[1]
+    proc = subprocess.run(
+        [sys.executable, "-m", "agent.docs.ai_doc", "--help"],
+        cwd=str(repo_root), capture_output=True, text=True,
+        encoding="utf-8", errors="replace")
+    eq(proc.returncode, 0, proc.stderr or proc.stdout)
+    if "search" not in proc.stdout:
+        raise AssertionError("模块入口帮助缺少 search：%r" % proc.stdout[:200])
+
+
+@case("24 统一统计口径：held/held_all、活跃/归档在 brief、索引与 JSON 一致")
+def _():
+    reset_export()
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        extra = (
+            ("T-001", "todo", "待办项", "待办", 1),
+            ("T-002", "todo", "搁置待办", "搁置", 2),
+            ("R-001", "draft", "搁置草稿", "搁置", 1),
+            ("D-002", "decision", "废弃决策", "已废弃", 2),
+            ("D-003", "decision", "删除决策", "已删除", 3),
+        )
+        for ident, kind, title, status, seq in extra:
+            conn.execute(
+                "INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (ident, kind, title, status, seq, A.today(), A.today()))
+            for i, name in enumerate(A.REQUIRED.get(kind, []), start=1):
+                conn.execute(
+                    "INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                    (ident, i, name, name, "正文"))
+            A.add_rev(conn, ident, "create", {})
+        conn.commit()
+        data = A.build_view_data(conn)
+    stats = data["stats"]
+    eq((stats["total"], stats["active"], stats["historical"]), (6, 4, 2), "total/active/historical")
+    eq((stats["held"], stats["held_all"], stats["todos"]), (1, 2, 1), "held/held_all/todos")
+    eq(stats["by_kind_status"]["draft"], {"搁置": 1}, "by_kind_status")
+
+    code, out = run(A.cmd_brief, days=7, limit=8, json=True, read_only=True)
+    eq(code, 0, out)
+    brief = json.loads(out)
+    eq((brief["held"], brief["held_all"]), (1, 2), "brief held/held_all")
+    code, out = run(A.cmd_brief, days=7, limit=8, json=False, read_only=True)
+    eq(code, 0, out)
+    if "搁置 2（其中待办 1" not in out:
+        raise AssertionError("brief 应区分全库搁置与待办搁置：%s" % out)
+
+    idx = A.render_index(data["docs"])
+    for want in ("- 文档总数：6（活跃 4 / 归档 2）", "状态分布：生效 1 / 待办 1 / 搁置 2 / 已废弃 1 / 已删除 1"):
+        if want not in idx:
+            raise AssertionError("索引统计缺少 %s：%s" % (want, idx))
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    exported = json.loads((TMP / "export" / A.VIEW_JSON).read_text(encoding="utf-8"))
+    eq((exported["stats"]["held"], exported["stats"]["held_all"]), (1, 2), "docs.json held/held_all")
+    reset_export()
+
+
+@case("25 启用预览后写命令自动刷新、旧新入口共用生成器并含交互增强")
+def _():
+    reset_export()
+    view_dir = TMP / "agent" / "view"
+    if view_dir.exists():
+        shutil.rmtree(view_dir)
+    seed()
+    code, out = run(A.cmd_export, out=None)
+    eq(code, 0, out)
+    code, out = run(A.cmd_export, out=str(view_dir), view=True)
+    eq(code, 0, out)
+    export_dir = TMP / "export"
+    if (export_dir / A.VIEW_HTML).read_bytes() != (view_dir / A.VIEW_HTML).read_bytes():
+        raise AssertionError("旧入口与新主入口应共用同一页面生成结果")
+    if (export_dir / A.VIEW_JSON).read_bytes() != (view_dir / "docs" / "docs.json").read_bytes():
+        raise AssertionError("旧入口与新主入口的 docs.json 应一致")
+    html = (view_dir / A.VIEW_HTML).read_text(encoding="utf-8")
+    for marker in ("knowledgeSectionHit", "docSectionHit", "highlightInto", "catalogState", "已被替代"):
+        if marker not in html:
+            raise AssertionError("预览页缺少交互能力：%s" % marker)
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="自动刷新标记",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=False)
+    eq(code, 0, out)
+    for path in (export_dir / A.VIEW_HTML, view_dir / A.VIEW_HTML):
+        if "自动刷新标记" not in path.read_text(encoding="utf-8"):
+            raise AssertionError("edit 后页面未刷新：%s" % path)
+    code, out = run(A.cmd_check, verify=False, read_only=False)
+    eq(code, 0, out)
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="不应刷新预览",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=True)
+    eq(code, 0, out)
+    if "不应刷新预览" in (view_dir / A.VIEW_HTML).read_text(encoding="utf-8"):
+        raise AssertionError("--no-dump 应跳过预览刷新")
+    if view_dir.exists():
+        shutil.rmtree(view_dir)
     reset_export()
 
 

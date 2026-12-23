@@ -32,7 +32,10 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-import retrieval as R
+try:
+    from . import retrieval as R
+except ImportError:
+    import retrieval as R
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "agent" / "docs"
@@ -95,8 +98,7 @@ VIEW_JSON = "docs.json"
 VIEW_HTML = "index.html"
 VIEW_SCHEMA_VERSION = 1
 DATA_PLACEHOLDER = "__AGENT_DOCS_DATA_JSON__"
-TEMPLATE = Path(__file__).resolve().parent / "view_template.html"
-PREVIEW_TEMPLATE = TEMPLATE.with_name("preview_template.html")
+PREVIEW_TEMPLATE = Path(__file__).resolve().parent / "preview_template.html"
 COLUMNS = {
     "doc": ["id", "kind", "title", "status", "seq", "created", "updated", "supersedes",
             "deleted_at", "anchor", "verify"],
@@ -187,12 +189,8 @@ def document_records(conn):
 
 def sync_mentions(conn):
     docs, sections, links = document_records(conn)
-    expected = set(R.mention_evidence(docs, sections))
-    formal = {(link["from_id"], link["to_id"]) for link in links
-              if link["rel"] == "cites" and link.get("origin", "manual") == "manual"}
-    stored = {(link["from_id"], link["to_id"]) for link in links
-              if link["rel"] == "cites" and link.get("origin") == "mention"}
-    desired = expected - formal
+    desired = R.mention_pairs(docs, sections, links)
+    stored = R.mention_persisted(links)
     conn.executemany("DELETE FROM link WHERE from_id=? AND to_id=? AND rel='cites' AND origin='mention'",
                      sorted(stored - desired))
     conn.executemany("INSERT INTO link(from_id,to_id,rel,origin) VALUES(?,?,'cites','mention')",
@@ -303,7 +301,8 @@ def brief_data(conn, days: int = 7, limit: int = 8) -> dict:
     docs = rows(conn, "SELECT id,kind,title,status,updated,created FROM doc ORDER BY id")
     todos = [d for d in docs if d["kind"] == "todo" and d["status"] == "待办"]
     todos.sort(key=lambda d: (d.get("updated") or "", d["id"]))
-    held = sum(1 for d in docs if d["kind"] == "todo" and d["status"] == "搁置")
+    stats = compute_stats(docs)
+    held = stats["held"]
     cutoff = (date.today() - timedelta(days=days)).isoformat()
     recent = [d for d in docs
               if d.get("status") in ("生效", "待办")
@@ -326,6 +325,7 @@ def brief_data(conn, days: int = 7, limit: int = 8) -> dict:
         "todos": todo_items,
         "todos_total": len(todos),
         "held": held,
+        "held_all": stats["held_all"],
         "recent": {"days": days, "counts": counts, "latest": latest,
                    "docs": recent_docs},
         "next_steps": [
@@ -350,7 +350,11 @@ def render_brief(data: dict) -> str:
             data["todos_total"], "；".join(todo_text(t) for t in todos), more))
     else:
         lines.append("待办 0")
-    lines.append("搁置 %d（仅计数）" % data["held"])
+    held_all = data.get("held_all", data["held"])
+    if held_all != data["held"]:
+        lines.append("搁置 %d（其中待办 %d，仅计数）" % (held_all, data["held"]))
+    else:
+        lines.append("搁置 %d（仅计数）" % data["held"])
     recent = data["recent"]
     counts = recent.get("counts") or {}
     latest = recent.get("latest") or {}
@@ -373,12 +377,13 @@ def render_index(docs: list) -> str:
     by_kind = defaultdict(list)
     for d in docs:
         by_kind[d["kind"]].append(d)
-    counts = defaultdict(int)
-    for d in docs:
-        counts[d["status"]] += 1
+    stats = compute_stats(docs)
     lines = ["# agent/docs 索引（自动生成，勿手改）", ""]
-    lines.append("- 文档总数：%d（%s）" % (
-        len(docs), " / ".join("%s %d" % (k, v) for k, v in sorted(counts.items()))))
+    lines.append("- 文档总数：%d（活跃 %d / 归档 %d）" % (
+        stats["total"], stats["active"], stats["historical"]))
+    lines.append("- 状态分布：%s" % " / ".join(
+        "%s %d" % (status, stats["by_status"].get(status, 0))
+        for status in STATUS if stats["by_status"].get(status, 0)))
     lines.append("- 生成方式：`ai_doc.py export`；修改请走 `ai_doc.py new/edit/set` 后重跑 export。")
     lines.append("")
 
@@ -414,9 +419,37 @@ def load_doc(conn, doc_id: str):
 
 # ------------------------------------------------------------------ 子命令
 
-def build_view_data(conn) -> dict:
-    """开放数据契约（docs.json 与查看页共用）：只读、确定性、不含易变时间戳。"""
-    docs, section_rows, links = document_records(conn)
+def compute_stats(docs) -> dict:
+    """唯一统计口径：活跃/归档、旧 held 与全库 held_all 分开，避免同标签两个数。"""
+    by_kind, by_status = defaultdict(int), defaultdict(int)
+    matrix = defaultdict(lambda: defaultdict(int))
+    total = 0
+    for doc in docs:
+        total += 1
+        by_kind[doc["kind"]] += 1
+        by_status[doc["status"]] += 1
+        matrix[doc["kind"]][doc["status"]] += 1
+    status_counts = dict(sorted(by_status.items()))
+    historical = sum(status_counts.get(status, 0) for status in R.HISTORICAL_STATUS)
+    return {
+        "total": total,
+        "active": sum(status_counts.get(status, 0) for status in ("生效", "待办", "搁置")),
+        "effective": status_counts.get("生效", 0),
+        "pending": matrix.get("todo", {}).get("待办", 0),
+        "todos": matrix.get("todo", {}).get("待办", 0),
+        "held": matrix.get("todo", {}).get("搁置", 0),
+        "held_all": status_counts.get("搁置", 0),
+        "historical": historical,
+        "archived": historical,
+        "by_kind": dict(sorted(by_kind.items())),
+        "by_status": status_counts,
+        "by_kind_status": {kind: dict(sorted(statuses.items()))
+                           for kind, statuses in sorted(matrix.items())},
+    }
+
+
+def view_data_from_records(docs, section_rows, links, rev_rows) -> dict:
+    """docs.json 的确定性数据；读取和预览共用同一批记录。"""
     sections = defaultdict(list)
     for s in section_rows:
         sections[s["doc_id"]].append({
@@ -425,35 +458,29 @@ def build_view_data(conn) -> dict:
         })
     relations = R.relations(docs, section_rows, links)
     revs = defaultdict(list)
-    for r in rows(conn, "SELECT doc_id,rev,ts,op FROM rev ORDER BY doc_id,rev"):
+    for r in rev_rows:
         revs[r["doc_id"]].append({"rev": r["rev"], "ts": r["ts"], "op": r["op"]})
-    items, counts_kind, counts_status = [], defaultdict(int), defaultdict(int)
-    matrix = defaultdict(lambda: defaultdict(int))
-    for d in docs.values():
-        counts_kind[d["kind"]] += 1
-        counts_status[d["status"]] += 1
-        matrix[d["kind"]][d["status"]] += 1
+    items = []
+    for doc in docs.values():
         items.append({
-            "id": d["id"], "kind": d["kind"], "title": d["title"],
-            "status": d["status"], "seq": d["seq"],
-            "created": d["created"], "updated": d["updated"],
-            "supersedes": d.get("supersedes"), "deleted_at": d.get("deleted_at"),
-            "anchor": d.get("anchor") or "", "verify": d.get("verify") or "",
-            "sections": sections.get(d["id"], []),
-            **relations[d["id"]],
-            "revs": revs.get(d["id"], []),
+            "id": doc["id"], "kind": doc["kind"], "title": doc["title"],
+            "status": doc["status"], "seq": doc["seq"],
+            "created": doc["created"], "updated": doc["updated"],
+            "supersedes": doc.get("supersedes"), "deleted_at": doc.get("deleted_at"),
+            "anchor": doc.get("anchor") or "", "verify": doc.get("verify") or "",
+            "sections": sections.get(doc["id"], []),
+            **relations[doc["id"]],
+            "revs": revs.get(doc["id"], []),
         })
-    stats = {
-        "total": len(docs),
-        "todos": matrix.get("todo", {}).get("待办", 0),
-        "held": matrix.get("todo", {}).get("搁置", 0),
-        "by_kind": dict(sorted(counts_kind.items())),
-        "by_status": dict(sorted(counts_status.items())),
-        "by_kind_status": {kind: dict(sorted(statuses.items())) for kind, statuses in sorted(matrix.items())},
-        "historical": sum(counts_status.get(status, 0) for status in R.HISTORICAL_STATUS),
-    }
-    return {"schema_version": VIEW_SCHEMA_VERSION, "stats": stats,
+    return {"schema_version": VIEW_SCHEMA_VERSION, "stats": compute_stats(docs.values()),
             "docs": items}
+
+
+def build_view_data(conn) -> dict:
+    """开放数据契约（docs.json 与查看页共用）：只读、确定性、不含易变时间戳。"""
+    docs, section_rows, links = document_records(conn)
+    rev_rows = rows(conn, "SELECT doc_id,rev,ts,op FROM rev ORDER BY doc_id,rev")
+    return view_data_from_records(docs, section_rows, links, rev_rows)
 
 
 def embed_json(data) -> str:
@@ -464,16 +491,54 @@ def embed_json(data) -> str:
             .replace("\u2029", "\\u2029"))
 
 
-def render_view_html(data) -> str:
-    if not TEMPLATE.is_file():
-        raise FileNotFoundError("缺少查看页模板：agent/docs/%s" % TEMPLATE.name)
-    template = TEMPLATE.read_text(encoding="utf-8")
-    if DATA_PLACEHOLDER not in template:
-        raise ValueError("查看页模板缺少数据占位符：%s" % DATA_PLACEHOLDER)
-    return template.replace(DATA_PLACEHOLDER, embed_json(data))
+def brief_summary_from_index(text: str) -> str:
+    """与 agent/hook/mode.py 的首轮摘要解析保持一致；hook 受保护，此处提供文本入口。"""
+    sections, cur, meta = {}, None, ""
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if s.startswith("## "):
+            cur = s[3:].strip()
+            sections[cur] = []
+            continue
+        if not s:
+            continue
+        if s.startswith("- 文档总数"):
+            meta = s[2:].strip()
+        if cur is not None:
+            sections[cur].append(s)
+
+    def items(name):
+        out = []
+        for line in sections.get(name, []):
+            if not line.startswith("- "):
+                continue
+            m = re.match(r"^- \[([A-Z]-\d+)\]\([^)]+\)\s*(.+?)(?:（更新.*)?$", line)
+            out.append("%s %s" % (m.group(1), m.group(2).strip()) if m else line[2:].strip())
+        return out
+
+    todos = items("待办")
+    decisions = len(items("生效决策"))
+    specs = len(items("生效规范"))
+    recent = items("最近更新")[:3]
+    if not (meta or todos or decisions or specs or recent):
+        return ""
+    parts = []
+    if meta:
+        parts.append(meta)
+    if todos:
+        shown = "；".join(todos[:5])
+        more = "…等%d" % len(todos) if len(todos) > 5 else ""
+        parts.append("待办 %d：%s%s" % (len(todos), shown, more))
+    elif "待办" in sections:
+        parts.append("待办 0")
+    if decisions or specs:
+        parts.append("生效决策 %d / 规范 %d" % (decisions, specs))
+    if recent:
+        parts.append("最近：" + "；".join(recent))
+    return ("新会话摘要（来自 export/00-索引.md）：" + " | ".join(parts))[:400]
 
 
-def preview_context():
+def preview_context(index_text=None) -> dict:
     """使用已安装的提示渲染器，回放目标仓库的索引与触发摘要。"""
     hook = Path(__file__).resolve().parents[1] / "hook"
     if not (hook / "mode.py").is_file() or not (hook / "trigger_digest.py").is_file():
@@ -485,28 +550,99 @@ def preview_context():
         triggers = trigger_digest.render_root(ROOT)
         if triggers.get("path"):
             triggers["path"] = "agent/knowledge/triggers.json"
-        return {"available": True, "brief": mode._brief_summary(ROOT), "triggers": triggers}
+        brief = (brief_summary_from_index(index_text) if index_text is not None
+                 else mode._brief_summary(ROOT))
+        return {"available": True, "brief": brief, "triggers": triggers}
     finally:
         sys.path.pop(0)
 
 
-def preview_files(conn):
-    docs = build_view_data(conn)
-    knowledge = R.knowledge_data(ROOT)
-    context = preview_context()
-    candidates = [doc for doc in docs["docs"] if doc["mentions"] and doc["status"] not in R.HISTORICAL_STATUS]
-    example = max(candidates, key=lambda doc: (doc["kind"] == "decision", doc["updated"], doc["seq"] or 0, doc["id"]),
+def search_view_data(data, query, words, kind=None, status=None, include_archive=False):
+    """在 docs.json 数据上检索；CLI search 和预览示例共用。"""
+    hits = []
+    for doc in data["docs"]:
+        if kind and doc["kind"] != kind:
+            continue
+        if status and doc["status"] != status:
+            continue
+        if not status and not include_archive and doc["status"] in R.HISTORICAL_STATUS:
+            continue
+        ident = doc["id"].casefold()
+        candidates = doc.get("sections") or []
+        headings = " ".join((s.get("heading") or s.get("kind") or "") for s in candidates).casefold()
+        bodies = " ".join(s.get("body") or "" for s in candidates).casefold()
+        fields = (ident, doc["title"].casefold(), headings, bodies)
+        weights = (14, 8, 4, 1)
+        matches = [max((weight for field, weight in zip(fields, weights) if word in field), default=0)
+                   for word in words]
+        if not all(matches):
+            continue
+        score = sum(matches)
+        if query.strip().casefold() == ident:
+            score += 1000
+
+        def section_score(section):
+            heading = (section.get("heading") or section.get("kind") or "").casefold()
+            body = (section.get("body") or "").casefold()
+            return sum(3 if word in heading else 1 if word in body else 0 for word in words)
+
+        section = max(candidates, key=section_score, default=None)
+        heading = (section.get("heading") or section.get("kind")) if section else ""
+        evidence = (section.get("body") or "") if section and section_score(section) else doc["title"]
+        hits.append((score, {"source": "docs", "id": doc["id"], "kind": doc["kind"],
+                             "status": doc["status"], "title": doc["title"], "updated": doc["updated"],
+                             "section": heading, "section_seq": section.get("seq") if section else None,
+                             "snippet": R.snippet(evidence, words),
+                             "superseded_by": doc.get("superseded_by", []),
+                             "replacement_heads": doc.get("replacement_heads", [])}))
+    hits.sort(key=lambda item: (item[0], item[1]["updated"]), reverse=True)
+    return hits
+
+
+def preview_examples(data):
+    candidates = [doc for doc in data["docs"]
+                  if doc.get("mentions") and doc["status"] not in R.HISTORICAL_STATUS]
+    example = max(candidates,
+                  key=lambda doc: (doc["kind"] == "decision", doc["updated"], doc["seq"] or 0, doc["id"]),
                   default=None)
-    examples = []
-    if example:
-        doc_id = example["id"]
-        examples = [
-            {"command": "ai_doc.py --read-only search %s --json --limit 8" % doc_id,
-             "result": [hit for _, hit in search_documents(conn, doc_id, R.query_words(doc_id))[:8]]},
-            {"command": "ai_doc.py --read-only graph %s" % doc_id, "result": graph_data(example, doc_id)},
-        ]
-    snapshot = hashlib.sha256(embed_json([docs, knowledge, context, examples]).encode("utf-8")).hexdigest()[:12]
-    yield "docs/docs.json", json.dumps(docs, ensure_ascii=False, indent=2) + "\n"
+    if not example:
+        return []
+    doc_id = example["id"]
+    hits = search_view_data(data, doc_id, R.query_words(doc_id))[:8]
+    return [
+        {"command": "ai_doc.py --read-only search %s --json --limit 8" % doc_id,
+         "result": [hit for _, hit in hits]},
+        {"command": "ai_doc.py --read-only graph %s" % doc_id, "result": graph_data(example, doc_id)},
+    ]
+
+
+def view_bundle(conn) -> dict:
+    docs, section_rows, links = document_records(conn)
+    rev_rows = rows(conn, "SELECT doc_id,rev,ts,op FROM rev ORDER BY doc_id,rev")
+    data = view_data_from_records(docs, section_rows, links, rev_rows)
+    knowledge = R.knowledge_data(ROOT)
+    context = preview_context(render_index(data["docs"]))
+    examples = preview_examples(data)
+    snapshot = hashlib.sha256(
+        embed_json([data, knowledge, context, examples]).encode("utf-8")).hexdigest()[:12]
+    return {"snapshot": snapshot, "documentation": data, "knowledge": knowledge,
+            "context": context, "examples": examples}
+
+
+def render_preview_html(bundle) -> str:
+    if not PREVIEW_TEMPLATE.is_file():
+        raise FileNotFoundError("缺少预览模板：agent/docs/%s" % PREVIEW_TEMPLATE.name)
+    template = PREVIEW_TEMPLATE.read_text(encoding="utf-8")
+    if DATA_PLACEHOLDER not in template:
+        raise ValueError("预览模板缺少数据占位符：%s" % DATA_PLACEHOLDER)
+    return template.replace(DATA_PLACEHOLDER, embed_json(bundle))
+
+
+def preview_files(conn):
+    bundle = view_bundle(conn)
+    data = bundle["documentation"]
+    knowledge = bundle["knowledge"]
+    yield "docs/docs.json", json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     yield "knowledge/knowledge.json", json.dumps(knowledge, ensure_ascii=False, indent=2) + "\n"
     for directory in ("docs", "knowledge"):
         route = "#/knowledge" if directory == "knowledge" else "#/docs"
@@ -514,24 +650,20 @@ def preview_files(conn):
             '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>agent-kit 预览</title>'
             '<script>location.replace("../index.html"+(location.hash||"%s"));</script>'
             '<a href="../index.html%s">打开 agent-kit 预览</a></html>\n' % (route, route))
-    data = {"snapshot": snapshot, "documentation": docs, "knowledge": knowledge,
-            "context": context, "examples": examples}
-    template = PREVIEW_TEMPLATE.read_text(encoding="utf-8")
-    if DATA_PLACEHOLDER not in template:
-        raise ValueError("预览模板缺少数据占位符")
-    yield "index.html", template.replace(DATA_PLACEHOLDER, embed_json(data))
+    yield VIEW_HTML, render_preview_html(bundle)
 
 
 def reading_files(conn):
     """导出与 R13 共用一次批量读取和相同的渲染顺序。"""
-    data = build_view_data(conn)
+    bundle = view_bundle(conn)
+    data = bundle["documentation"]
     for doc in data["docs"]:
         links = sorted(doc["outgoing"], key=lambda link: (link["rel"], link["id"]))
         yield doc["id"] + ".md", render_md(doc, doc["sections"], [
             {"to_id": link["id"], "rel": link["rel"]} for link in links])
     yield EXPORT_INDEX, render_index(data["docs"])
     yield VIEW_JSON, json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-    yield VIEW_HTML, render_view_html(data)
+    yield VIEW_HTML, render_preview_html(bundle)
 
 
 def export_all(conn, out_dir: Path = None) -> tuple:
@@ -545,13 +677,26 @@ def export_all(conn, out_dir: Path = None) -> tuple:
     return out, count
 
 
+def write_preview(conn, out_dir) -> Path:
+    output = Path(out_dir).resolve()
+    files = list(preview_files(conn))
+    for name, _ in files:
+        if not (output / name).parent.resolve().is_relative_to(output):
+            raise ValueError("预览输出指向目录以外：%s" % name)
+    for name, content in files:
+        write_text_lf(output / name, content)
+    return output
+
+
 def auto_sync_export(conn) -> None:
-    """写入命令：export 目录已启用时顺带刷新阅读层，避免网页与镜像过期。"""
-    if not (DOCS / "export").is_dir():
-        return
+    """写入命令：已启用的阅读层/预览顺带刷新，避免产物过期。"""
     try:
-        export_all(conn)
-    except (OSError, ValueError) as exc:
+        if (DOCS / "export").is_dir():
+            export_all(conn)
+        view_dir = ROOT / "agent" / "view"
+        if view_dir.is_dir():
+            write_preview(conn, view_dir)
+    except (OSError, ValueError, ImportError) as exc:
         print("提示：export 自动同步失败：%s（可手动运行 ai_doc.py export）" % exc,
               file=sys.stderr)
 
@@ -843,50 +988,7 @@ def cmd_link(args) -> int:
 
 
 def search_documents(conn, query, words, kind=None, status=None, include_archive=False):
-    docs, sections, links = document_records(conn)
-    related = R.relations(docs, sections, links)
-    by_doc = defaultdict(list)
-    for section in sections:
-        by_doc[section["doc_id"]].append(section)
-    hits = []
-    for doc_id, doc in docs.items():
-        if kind and doc["kind"] != kind:
-            continue
-        if status and doc["status"] != status:
-            continue
-        if not status and not include_archive and doc["status"] in R.HISTORICAL_STATUS:
-            continue
-        ident = doc_id.casefold()
-        title = doc["title"].casefold()
-        candidates = by_doc[doc_id]
-        headings = " ".join(s["heading"] or s["kind"] for s in candidates).casefold()
-        bodies = " ".join(s["body"] for s in candidates).casefold()
-        fields = (ident, title, headings, bodies)
-        weights = (14, 8, 4, 1)
-        matches = [max((weight for field, weight in zip(fields, weights) if word in field), default=0)
-                   for word in words]
-        if not all(matches):
-            continue
-        score = sum(matches)
-        if query.strip().casefold() == ident:
-            score += 1000
-
-        def section_score(section):
-            heading = (section["heading"] or section["kind"]).casefold()
-            body = section["body"].casefold()
-            return sum(3 if word in heading else 1 if word in body else 0 for word in words)
-
-        section = max(candidates, key=section_score, default=None)
-        heading = (section["heading"] or section["kind"]) if section else ""
-        evidence = section["body"] if section and section_score(section) else doc["title"]
-        hits.append((score, {"source": "docs", "id": doc_id, "kind": doc["kind"],
-                             "status": doc["status"], "title": doc["title"], "updated": doc["updated"],
-                             "section": heading, "section_seq": section["seq"] if section else None,
-                             "snippet": R.snippet(evidence, words),
-                             "superseded_by": related[doc_id]["superseded_by"],
-                             "replacement_heads": related[doc_id]["replacement_heads"]}))
-    hits.sort(key=lambda item: (item[0], item[1]["updated"]), reverse=True)
-    return hits
+    return search_view_data(build_view_data(conn), query, words, kind, status, include_archive)
 
 
 def cmd_search(args) -> int:
@@ -1148,17 +1250,32 @@ def cmd_check(args) -> int:
     obsolete = {d["id"] for d in docs if d["status"] in ("已删除", "已废弃")}
     live = {d["id"] for d in docs if d["status"] == "生效"}
     stale, replacements = set(), {(d["id"], d["supersedes"]) for d in docs}
-    for l in rows(conn, "SELECT * FROM link"):
-        if l.get("origin", "manual") == "mention":
-            continue
+    links = rows(conn, "SELECT * FROM link")
+    for l in links:
         if l["to_id"] not in ids:
             fail("R5", l["from_id"], "引用不存在：%s" % l["to_id"])
+            continue
+        if l.get("origin", "manual") == "mention":
+            continue
         if l["rel"] == "cites" and l["from_id"] in live and l["to_id"] in obsolete:
             stale.add((l["from_id"], l["to_id"]))
         if l["rel"] == "supersedes":
             replacements.add((l["from_id"], l["to_id"]))
     for src, dst in sorted(stale):
         fail("R14", src, "引用已废弃或已删除条目：%s" % dst)
+    doc_map = {d["id"]: d for d in docs}
+    all_sections = [s for rows_ in secs.values() for s in rows_]
+    desired = R.mention_pairs(doc_map, all_sections, links)
+    persisted = R.mention_persisted(links)
+    for src, dst in sorted(desired - persisted):
+        fail("R15", "%s->%s" % (src, dst),
+             "正文提及未写入 link（运行 ai_doc.py set --sync-mentions）")
+    for src, dst in sorted(persisted - desired):
+        fail("R15", "%s->%s" % (src, dst),
+             "link 中存在过期或多余的正文提及（运行 ai_doc.py set --sync-mentions）")
+    for l in links:
+        if l.get("origin") == "mention" and l["rel"] != "cites":
+            fail("R15", "%s->%s" % (l["from_id"], l["to_id"]), "正文提及关系只允许 cites")
     if getattr(args, "review", False):
         mentions = R.mention_evidence(ids, (s for src in live for s in secs[src]))
         for src, dst in sorted(mentions):
@@ -1325,14 +1442,8 @@ def cmd_export(args) -> int:
             print("export --view 需要 --out <目录>，例如 --out agent/view", file=sys.stderr)
             return 2
         try:
-            output = Path(args.out).resolve()
             with closing(open_read_conn(args)) as conn:
-                files = list(preview_files(conn))
-                for name, _ in files:
-                    if not (output / name).parent.resolve().is_relative_to(output):
-                        raise ValueError("预览输出指向目录以外：%s" % name)
-                for name, content in files:
-                    write_text_lf(output / name, content)
+                write_preview(conn, args.out)
         except (OSError, ValueError, ImportError) as exc:
             print("无法生成预览：%s" % exc, file=sys.stderr)
             return 2
@@ -1503,7 +1614,7 @@ def build_parser() -> argparse.ArgumentParser:
     b = add("backup", help="快照当前数据库")
     b.set_defaults(func=cmd_backup)
 
-    ex = add("export", help="导出阅读层：markdown 镜像、00-索引.md、docs.json、index.html")
+    ex = add("export", help="导出阅读层：markdown 镜像、00-索引.md、docs.json、index.html（同一预览页）")
     ex.add_argument("--out", default=None)
     ex.add_argument("--view", action="store_true", help="生成文档、知识库和 AI 查询预览（需 --out）")
     ex.set_defaults(func=cmd_export)

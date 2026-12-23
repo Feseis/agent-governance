@@ -55,7 +55,7 @@ __pycache__/
 
 `scripts/verify.py`（在打包产物目录执行，`--target` 指向目标仓库）会检查知识库骨架存在、每库具备使用说明与索引、`AGENTS.md` 含「知识库」章节，以及存在时的 `triggers.json` 结构、库目录与入口。
 
-用 `ai_doc.py --read-only search "关键词" --scope all --json` 查文档和知识库。运行 `ai_doc.py export --view --out agent/view` 生成离线证据预览。
+用 `ai_doc.py --read-only search "关键词" --scope all --json` 查文档和知识库。运行 `ai_doc.py export --view --out agent/view` 生成离线证据预览；旧 `export/index.html` 复用同一生成器。
 
 ## 版本控制与提交
 
@@ -122,7 +122,7 @@ python tools/package.py --to ../agent-kit-skill
 agent-kit/
 ├── AGENTS.md.template       薄索引根文件模板（字符预算 6000/8000，含知识库章节）
 ├── agent/hook/              规则层（8 个脚本，含 doctor 与 selftest）
-├── agent/docs/              资产层（schema.sql + ai_doc.py + view_template.html + dump/export 阅读层）
+├── agent/docs/              资产层（schema.sql + ai_doc.py + retrieval.py + preview_template.html + dump/export 阅读层）
 ├── agent/knowledge/         知识库骨架（README + _template，随安装复制到目标仓库）
 └── prompts/                 在新会话里做验收与下游反馈用的提示词
 ```

@@ -38,8 +38,22 @@ def mention_evidence(docs, sections):
     return evidence
 
 
+def mention_pairs(docs, sections, links):
+    """正文应写入的自动提及集合：排除手动 cites 和自引。"""
+    expected = set(mention_evidence(docs, sections))
+    formal = {(link["from_id"], link["to_id"]) for link in links
+              if link.get("rel") == "cites" and link.get("origin", "manual") == "manual"}
+    return expected - formal
+
+
+def mention_persisted(links):
+    """link 表中已持久化的自动提及集合。"""
+    return {(link["from_id"], link["to_id"]) for link in links
+            if link.get("rel") == "cites" and link.get("origin") == "mention"}
+
+
 def relations(docs, sections, links):
-    """正文复算可读旧库，也可验证持久化的提及未过期。"""
+    """显式关系读手动 link；正文提及读持久化 origin=mention 行，正文提供证据。"""
     result = {doc_id: {"outgoing": [], "incoming": [], "mentions": [],
                        "mentioned_by": [], "superseded_by": [],
                        "replacement_heads": [], "supersedes_chain": []}
@@ -51,9 +65,13 @@ def relations(docs, sections, links):
         if source in result and target in result:
             result[source]["outgoing"].append({"id": target, "rel": link["rel"], "origin": "manual"})
             result[target]["incoming"].append({"id": source, "rel": link["rel"], "origin": "manual"})
-    for (source, target), evidence in sorted(mention_evidence(docs, sections).items()):
-        result[source]["mentions"].append({"id": target, "origin": "mention", "evidence": evidence})
-        result[target]["mentioned_by"].append({"id": source, "origin": "mention", "evidence": evidence})
+    evidence = mention_evidence(docs, sections)
+    for source, target in sorted(mention_persisted(links)):
+        if source not in result or target not in result or target == source:
+            continue
+        proof = evidence.get((source, target), [])
+        result[source]["mentions"].append({"id": target, "origin": "mention", "evidence": proof})
+        result[target]["mentioned_by"].append({"id": source, "origin": "mention", "evidence": proof})
     for doc_id, doc in docs.items():
         target = doc["supersedes"]
         if target in result:
