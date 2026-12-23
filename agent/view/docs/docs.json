@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "stats": {
-    "total": 48,
-    "active": 48,
+    "total": 51,
+    "active": 51,
     "effective": 38,
-    "pending": 10,
-    "todos": 10,
+    "pending": 13,
+    "todos": 13,
     "held": 0,
     "held_all": 0,
     "historical": 0,
@@ -14,10 +14,10 @@
       "decision": 30,
       "manual": 1,
       "spec": 1,
-      "todo": 16
+      "todo": 19
     },
     "by_status": {
-      "待办": 10,
+      "待办": 13,
       "生效": 38
     },
     "by_kind_status": {
@@ -31,7 +31,7 @@
         "生效": 1
       },
       "todo": {
-        "待办": 10,
+        "待办": 13,
         "生效": 6
       }
     }
@@ -3810,6 +3810,159 @@
         {
           "rev": 3,
           "ts": "2026-12-23T16:49:40",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-017",
+      "kind": "todo",
+      "title": "检索同义词与建议词（零命中别名/部分匹配/相近词）",
+      "status": "待办",
+      "seq": 17,
+      "created": "2026-12-23",
+      "updated": "2026-12-23",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/docs/retrieval.py;agent/docs/ai_doc.py;agent/docs/selftest_docs.py;skill/scripts/check_knowledge.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "fall 实测：search「绘制素材」无匹配，换「素材编辑器」才命中 6 条；query_words 仅按空白切词，所有词需精确子串，零命中只提示（无匹配）。需支持：零命中时别名扩展（项目别名优先复用 agent/knowledge/triggers.json 顶层可选 aliases，并由 check_knowledge 校验）、CJK 二元切分部分匹配（显式标注「部分匹配」）、相近词建议（来自文档标题/章节标题/知识库标题/triggers 关键词，最多 5 条，stderr 输出不污染 --json）；精确命中行为不变，仅标准库。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "selftest_docs 新增用例覆盖：精确命中不回归、CJK 部分匹配、零命中建议词、别名扩展、--json stdout 纯净；ai_doc.py check 与 tools/ci.py 通过；agent/knowledge/README.md 与 check_knowledge.py 同步别名校验；改后按流程打包。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-23T19:39:46",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-23T19:39:59",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-23T19:40:01",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-018",
+      "kind": "todo",
+      "title": "脚本类规则合并为一条校验命令",
+      "status": "待办",
+      "seq": 18,
+      "created": "2026-12-23",
+      "updated": "2026-12-23",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "skill/scripts/verify.py;docs/使用说明书.md;skill/assets/example-AGENTS.md;AGENTS.md",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "fall 反馈：编译、selftest、selftest_docs、ai_doc check、check_knowledge、verify 分散，需 agent 自拼命令链，Windows 下引号与换行易错。在 skill/scripts/ 增加统一入口（如 check_all.py --target <repo>），自动探测并顺序执行存在的检查，缺失项显式标注不存在/跳过，输出单一汇总与退出码；同步 AGENTS 模板、skill/assets/example-AGENTS.md 与 docs/使用说明书.md 命令表；agent-kit 自身继续用 tools/ci.py。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "check_all 在 agent-kit 仓库跑通并正确汇总，缺项不静默跳过；tools/ci.py 全过；模板与说明书命令表同步；打包产物包含脚本并通过临时安装验证。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-23T19:39:48",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-23T19:40:03",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-23T19:40:05",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-019",
+      "kind": "todo",
+      "title": "减少升级后人工终端提交环节",
+      "status": "待办",
+      "seq": 19,
+      "created": "2026-12-23",
+      "updated": "2026-12-23",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "skill/scripts/install.py;skill/assets/example-AGENTS.md;docs/使用说明书.md;prompts/06-反馈.md",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "fall 反馈：升级后 git add agent/hook 被 R-PROTECTED 拦下，收尾流程被拆成两段。保留 R-PROTECTED 判定语义且不绕过；install.py 结束时输出一条可直接粘贴到人工终端执行的受保护路径提交命令（含实际变更路径与建议提交信息）；AGENTS 模板与收尾协议明确受保护路径不纳入 agent 提交，回执列一条人工待办命令；R-PROTECTED 拒绝提示附下一步指引。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "临时目录安装验证能输出可执行的人工提交命令；selftest 用例同步且全过；AGENTS 模板、说明书与 prompts/06-反馈.md 协议同步；tools/ci.py 全过。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-23T19:39:50",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-23T19:40:06",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-23T19:40:08",
           "op": "update"
         }
       ]
