@@ -2,14 +2,14 @@
   "schema_version": 1,
   "stats": {
     "total": 56,
-    "active": 56,
+    "active": 55,
     "effective": 38,
-    "pending": 18,
-    "todos": 18,
-    "held": 0,
-    "held_all": 0,
-    "historical": 0,
-    "archived": 0,
+    "pending": 16,
+    "todos": 16,
+    "held": 1,
+    "held_all": 1,
+    "historical": 1,
+    "archived": 1,
     "by_kind": {
       "decision": 30,
       "manual": 1,
@@ -17,7 +17,9 @@
       "todo": 24
     },
     "by_status": {
-      "待办": 18,
+      "已废弃": 1,
+      "待办": 16,
+      "搁置": 1,
       "生效": 38
     },
     "by_kind_status": {
@@ -31,7 +33,9 @@
         "生效": 1
       },
       "todo": {
-        "待办": 18,
+        "已废弃": 1,
+        "待办": 16,
+        "搁置": 1,
         "生效": 6
       }
     }
@@ -501,19 +505,7 @@
       "outgoing": [],
       "incoming": [],
       "mentions": [],
-      "mentioned_by": [
-        {
-          "id": "T-007",
-          "origin": "mention",
-          "evidence": [
-            {
-              "section": "进展",
-              "seq": 3,
-              "line": 1
-            }
-          ]
-        }
-      ],
+      "mentioned_by": [],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -2980,7 +2972,7 @@
       "seq": 7,
       "created": "2026-12-18",
       "updated": "2026-12-23",
-      "supersedes": null,
+      "supersedes": "T-023",
       "deleted_at": null,
       "anchor": "evaluation/design/trigger-refactor.md",
       "verify": "",
@@ -2989,28 +2981,33 @@
           "seq": 1,
           "kind": "目标",
           "heading": "目标",
-          "body": "按 evaluation/design/trigger-refactor.md 的推荐方案分阶段重构知识库触发机制：Phase 1 落地结构化触发清单 agent/knowledge/triggers.json、check_knowledge/verify 校验、mode.py UserPromptSubmit 注入触发摘要、模板与四行回执协议；v1 不上 gate 硬拦截，Phase 2 再采观测证据。"
+          "body": "按 evaluation/design/trigger-refactor.md 进入 Phase 2：采集 fall 等真实项目的触发摘要观测证据（命中率、预算占用、库 id/scope/action 可用性、是否按 cwd/提示词/动作动态裁剪），评估 Phase 3 是否实施；Phase 1（triggers.json、check_knowledge/verify、mode 注入、模板与协议）已完成并作为前置基线。并入 T-023：按 cwd/提示词/动作匹配命中库，把 300 字预算留给命中库与动作级 hint，避免静态库清单占满；不改 gate 硬拦截语义。"
         },
         {
           "seq": 2,
           "kind": "验收",
           "heading": "验收",
-          "body": "设计评审经用户拍板；Phase 1 改动完成并通过 tools/ci.py（selftest、selftest_docs、ai_doc check、check_knowledge --strict、verify 20 项）；旧项目无清单行为不变；不修改 fall。"
+          "body": "Phase 2 观测记录与评估结论落盘（含 fall 实测：每轮注入约 299/300 字列 11 个库名）；动态裁剪方案若实施，trigger_digest 有 selftest 用例且预算不超、未命中退化明确不丢库、selftest 用例数同步、设计评审经用户确认；tools/ci.py 全过；旧项目无清单行为不变；不修改 fall 内容。"
         },
         {
           "seq": 3,
           "kind": "进展",
           "heading": "进展",
-          "body": "Phase 1 已完成：triggers.json 校验（check_knowledge.py）、verify 第 20 项、tools/ci.py 知识库检查、模板/协议/四行回执/文档计数同步；agent/hook 三文件补丁（mode.py 触发摘要注入、selftest 68、README 计数）已在人工终端应用，selftest 68/68、selftest_docs 13/13、verify 20/20、tools/ci.py 全过。后续：install.py 安装源防呆并重新打包 ../agent-kit-skill（见 D-008）。待办：Phase 2 观测与按需 Phase 3 评估。"
+          "body": "Phase 1 已完成（triggers.json 校验、verify 触发清单检查、tools/ci.py 知识库检查、模板/协议/四行回执同步、mode 注入触发摘要；install.py 安装源防呆已完成）。当前验证基线：selftest 104/104、selftest_docs 25/25、verify 26 项、ai_doc check 0 失败。Phase 2 已积累 fall 反馈：每轮注入约 299/300 字几乎全用于列 11 个静态库名；T-023 已并入本条跟踪动态裁剪。"
         }
       ],
       "outgoing": [],
       "incoming": [],
       "mentions": [
         {
-          "id": "D-008",
+          "id": "T-023",
           "origin": "mention",
           "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            },
             {
               "section": "进展",
               "seq": 3,
@@ -3028,13 +3025,20 @@
               "section": "目标",
               "seq": 1,
               "line": 1
+            },
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 1
             }
           ]
         }
       ],
       "superseded_by": [],
       "replacement_heads": [],
-      "supersedes_chain": [],
+      "supersedes_chain": [
+        "T-023"
+      ],
       "revs": [
         {
           "rev": 1,
@@ -3070,6 +3074,26 @@
           "rev": 7,
           "ts": "2026-12-23T10:21:05",
           "op": "status"
+        },
+        {
+          "rev": 8,
+          "ts": "2026-12-23T19:56:19",
+          "op": "update"
+        },
+        {
+          "rev": 9,
+          "ts": "2026-12-23T19:56:21",
+          "op": "update"
+        },
+        {
+          "rev": 10,
+          "ts": "2026-12-23T19:56:23",
+          "op": "update"
+        },
+        {
+          "rev": 11,
+          "ts": "2026-12-23T19:57:15",
+          "op": "status"
         }
       ]
     },
@@ -3102,7 +3126,7 @@
           "seq": 3,
           "kind": "进展",
           "heading": "进展",
-          "body": "2026-12-20 fall 第二轮反馈事实：① PreToolUse 按路径注入提醒未见，只见拦截；② 上下文压缩后每轮仍见 brief/触发摘要（UserPromptSubmit 持续注入），是否重注与宿主保留无法区分；③ 子代理工具确实受 hook 拦截（4 次 BrowserEvaluate 拒绝记录在子代理会话指纹），触发摘要是否继承未验证（主代理手动传入口与审查项）；④ Stop 类交付前阻塞未验证（verify 显示仅接 UserPromptSubmit、PreToolUse）。以上供 Phase 2 探针设计，不据此实现。\n2026-12-20 #2 fall 进一步观察：5 库全走 L2 时摘要仅剩库 id、无 scope→库映射，后续 do 轮与小改凭上下文记忆未再列候选；子 agent 不自动继承摘要（D-100 三路 Explore 由主 agent 手动传入库入口，browser 验收 prompt 未附 entry）；问答工具确认与 do 授权之间仍需用户再发一条消息；挂起账本/模式契约已按 D-015 先落地，读追踪/硬拦截/自动继承仍待本探针数据。\nP-009、P-010、P-016、P-017 统一跟踪。矩阵区分配置、实际调用、上下文消费和工具覆盖，附宿主版本与复测日期。分别验证补丁工具、消息事件、Windows shell 与斜杠指令。未验证的项保持未知。\n2026-12-23 本机旧规则审计发现 10 个带补丁正文的 apply_patch 事件，其中 2 次拒绝。确认该环境有调用证据，但不能推断所有版本稳定覆盖。新规则自测 99–100 与实际宿主复测分开看。"
+          "body": "2026-12-20 fall 第二轮反馈事实：① PreToolUse 按路径注入提醒未见，只见拦截；② 上下文压缩后每轮仍见 brief/触发摘要（UserPromptSubmit 持续注入），是否重注与宿主保留无法区分；③ 子代理工具确实受 hook 拦截（4 次 BrowserEvaluate 拒绝记录在子代理会话指纹），触发摘要是否继承未验证（主代理手动传入口与审查项）；④ Stop 类交付前阻塞未验证（verify 显示仅接 UserPromptSubmit、PreToolUse）。以上供 Phase 2 探针设计，不据此实现。\n2026-12-20 #2 fall 进一步观察：5 库全走 L2 时摘要仅剩库 id、无 scope→库映射，后续 do 轮与小改凭上下文记忆未再列候选；子 agent 不自动继承摘要（D-100 三路 Explore 由主 agent 手动传入库入口，browser 验收 prompt 未附 entry）；问答工具确认与 do 授权之间仍需用户再发一条消息；挂起账本/模式契约已按 D-015 先落地，读追踪/硬拦截/自动继承仍待本探针数据。\n原 P-009、P-010、P-016、P-017 已全部 resolved 并归入本条（Codex apply_patch 覆盖、additionalContext 消费/Windows shell、宿主能力矩阵、斜杠指令拦截探针）；矩阵区分配置、实际调用、上下文消费和工具覆盖，附宿主版本与复测日期。分别验证补丁工具、消息事件、Windows shell 与斜杠指令。未验证的项保持未知。\n2026-12-23 本机旧规则审计发现 10 个带补丁正文的 apply_patch 事件，其中 2 次拒绝。确认该环境有调用证据，但不能推断所有版本稳定覆盖。当前 selftest 104/104，与实际宿主复测分开看。"
         }
       ],
       "outgoing": [],
@@ -3268,6 +3292,11 @@
           "rev": 7,
           "ts": "2026-12-23T10:56:54",
           "op": "update"
+        },
+        {
+          "rev": 8,
+          "ts": "2026-12-23T19:56:25",
+          "op": "update"
         }
       ]
     },
@@ -3275,10 +3304,10 @@
       "id": "T-009",
       "kind": "todo",
       "title": "check_knowledge 外部来源字段离线校验（按证据补）",
-      "status": "待办",
+      "status": "搁置",
       "seq": 9,
       "created": "2026-12-20",
-      "updated": "2026-12-20",
+      "updated": "2026-12-23",
       "supersedes": null,
       "deleted_at": null,
       "anchor": "skill/scripts/check_knowledge.py;agent/knowledge/README.md;agent/knowledge/_template/00-使用说明.md",
@@ -3331,6 +3360,11 @@
           "rev": 3,
           "ts": "2026-12-20T19:02:35",
           "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T19:56:46",
+          "op": "status"
         }
       ]
     },
@@ -3358,6 +3392,12 @@
           "kind": "验收",
           "heading": "验收",
           "body": "在 fall 人工同步组件后以当前产物的 selftest、verify 与知识库校验为准。用真实需要外部资料的任务核对 build 入库和 plan 待写入。仅做静态只读回放不能视为通过。"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-23 分享页显示 fall 已完成升级：docs/hook 同步，selftest 104/104、selftest_docs 25/25、verify 26/26、ai_doc check 0 项不通过；人工升级前置条件已满足。剩余：用真实需要外部资料的任务核对 build 入库与 plan 待写入，并记录结果。"
         }
       ],
       "outgoing": [],
@@ -3396,6 +3436,11 @@
         {
           "rev": 6,
           "ts": "2026-12-23T14:40:37",
+          "op": "update"
+        },
+        {
+          "rev": 7,
+          "ts": "2026-12-23T19:56:41",
           "op": "update"
         }
       ]
@@ -3603,7 +3648,7 @@
           "seq": 3,
           "kind": "进展",
           "heading": "进展",
-          "body": "2026-12-23 只读对照 fall 的 AGENTS.md，5035 字符，最长行 251 字符。总量符合软预算，单行超过 240 字建议值。未变更下游，迁移完整性与实际接线仍待 fall 侧验收。"
+          "body": "2026-12-23 只读对照 fall 的 AGENTS.md，5035 字符，最长行 251 字符，总量符合软预算（≤6000，硬 8000），单行略超 240 建议值。fall 首轮反馈已确认 AGENTS.md 为薄索引且实际生效，迁移主体完成；剩余仅确认最长行微调与 fall 侧正式验收证据，确认后可关闭。"
         }
       ],
       "outgoing": [],
@@ -3644,6 +3689,11 @@
         {
           "rev": 4,
           "ts": "2026-12-23T14:40:37",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T19:56:27",
           "op": "update"
         }
       ]
@@ -3798,7 +3848,13 @@
           "seq": 2,
           "kind": "验收",
           "heading": "验收",
-          "body": "新会话找到 D-136 与 D-135 的用途差异并引用原文；知识库候选给出正确章节。打开离线页核对文档详情、知识库、AI 查询和摘要。自动化浏览器禁止控制 file:// 页面，需用正常本地打开方式确认实际可见性。fall 工作树升级单独安排。"
+          "body": "新会话找到 D-136 与 D-135 的用途差异并引用原文；知识库候选给出正确章节。打开离线页核对文档详情、知识库、AI 查询和摘要。自动化浏览器禁止控制 file:// 页面，需用正常本地打开方式确认实际可见性。fall 工作树已升级并启用 agent/view（171 篇，selftest 104/104、selftest_docs 25/25、verify 26/26）。"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-23 分享页显示 fall 已完成升级并启用 agent/view：171 篇文档、selftest 104/104、selftest_docs 25/25、verify 26/26、ai_doc check 0 项不通过。原「fall 工作树升级单独安排」已完成；剩余独立会话验证 D-136/D-135 用途差异、知识库候选章节与离线页可见性。"
         }
       ],
       "outgoing": [],
@@ -3822,6 +3878,16 @@
         {
           "rev": 3,
           "ts": "2026-12-23T16:49:40",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T19:56:37",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T19:56:39",
           "op": "update"
         }
       ]
@@ -4158,7 +4224,7 @@
       "id": "T-023",
       "kind": "todo",
       "title": "触发摘要动态裁剪（按 cwd/提示词/动作命中）",
-      "status": "待办",
+      "status": "已废弃",
       "seq": 23,
       "created": "2026-12-23",
       "updated": "2026-12-23",
@@ -4178,6 +4244,12 @@
           "kind": "验收",
           "heading": "验收",
           "body": "trigger_digest 动态裁剪有 selftest 用例且预算不超；未命中时退化行为明确且不丢库；selftest 用例数同步、tools/ci.py 全过；设计评审经用户确认。"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-23 并入 T-007 第二阶段观测评估，本条目不再单独跟踪；动态裁剪要求与验收见 T-007。"
         }
       ],
       "outgoing": [],
@@ -4191,13 +4263,39 @@
               "section": "目标",
               "seq": 1,
               "line": 1
+            },
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 1
             }
           ]
         }
       ],
-      "mentioned_by": [],
-      "superseded_by": [],
-      "replacement_heads": [],
+      "mentioned_by": [
+        {
+          "id": "T-007",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [
+        "T-007"
+      ],
+      "replacement_heads": [
+        "T-007"
+      ],
       "supersedes_chain": [],
       "revs": [
         {
@@ -4214,6 +4312,16 @@
           "rev": 3,
           "ts": "2026-12-23T19:49:32",
           "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-23T19:56:43",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-23T19:56:44",
+          "op": "status"
         }
       ]
     },
