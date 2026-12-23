@@ -1036,6 +1036,17 @@ def _():
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
 
+    # 文档写命令自动刷新 export/view：声明为写目标后，受保护配置应拦截
+    for target in ("agent/docs/export", "agent/view"):
+        for sub in ("new", "edit", "set", "link", "import-md"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {
+                    "command": "py -3 agent/docs/ai_doc.py %s" % sub}},
+                mode="build",
+                config=dict(C.DEFAULT_CONFIG, protected_paths=[target]))
+            eq(code, C.DENY, "%s -> %s" % (sub, target))
+            eq(rule, "R-PROTECTED", "%s -> %s" % (sub, target))
+
     for cmd in ("py -3 agent/docs/ai_doc.py check --verify",
                 "py -3 agent/docs/ai_doc.py --read-only check --verify"):
         code, rule, _, _ = gate.decide(

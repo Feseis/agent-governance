@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-23（补齐 ai_doc 写目标声明与下游反馈同步）
+
+- 改动：`agent/hook/script_effects.py` 的 `AI_DOC_WRITE_FIXED` 为 `new/edit/set/link/import-md` 增加 `agent/docs/export`、`agent/view` 写目标，受保护路径配置可拦截自动刷新写入；`agent/hook/selftest.py` case 57 增加受保护目标断言（用例数保持 104）；同步 `agent/hook/README.md` 写面说明与 `prompts/06-反馈.md` 的检索/预览反馈维度。
+- 升级：更新 hook 组件（在打包产物目录运行 `install.py --only hook --force --host none`）并运行 hook selftest；docs 组件升级动作同上一版（`set --sync-mentions`、`export`，启用预览再 `export --view --out agent/view`）。
+- 验证：`python agent/hook/selftest.py`（104/104）、`python agent/docs/selftest_docs.py`（25/25）、`python agent/docs/ai_doc.py --read-only check`、`python tools/check_consistency.py`、`python tools/ci.py`。
+
 ## 2026-12-23（阅读层统一、提及持久化校验与统计口径修复）
 
 - 改动：修复 `-m agent.docs.ai_doc` 模块入口导入；正文提及改以持久化 `link.origin='mention'` 行为关系来源，正文扫描提供章节/行号证据并由新增 R15 校验漂移；启用 `agent/view` 后文档写命令自动刷新预览（`--no-dump` 仍跳过）；统一 `compute_stats` 供 brief、`00-索引.md`、`docs.json` 与页面共用，保留 `held` 旧口径并新增 `held_all`、`active`、`archived`、`by_kind_status`；旧 `export/index.html` 与新 `agent/view/index.html` 共用同一离线预览生成器；预览页补知识库章节/行号跳转、文档命中章节跳转与高亮、返回恢复搜索筛选、已被替代/链头标记；`selftest_docs` 22→25。

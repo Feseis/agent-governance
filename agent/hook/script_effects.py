@@ -28,11 +28,11 @@ AI_DOC_SUBCMDS = {
 }
 AI_DOC_RO = {"search", "get", "list", "graph", "check", "brief"}
 AI_DOC_WRITE_FIXED = {
-    "new": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
-    "edit": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
-    "set": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
-    "link": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
-    "import-md": ["agent/docs/docs.db", "agent/docs/docs.dump.sql"],
+    "new": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+    "edit": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+    "set": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+    "link": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+    "import-md": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
     "load": ["agent/docs/docs.db"],
     "backup": ["agent/docs/backup"],
     "search": ["agent/docs/docs.db"],
