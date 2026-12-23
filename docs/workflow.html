@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="通过三个开发任务体验 agent-kit，试验授权消息，了解安装、验证与经验继承。离线交互指南。">
+<title>agent-kit 工作流指南</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--tint:#f7f8fc;--ink:#171a30;--muted:#576079;--lil:#eeebff;--purple:#6244e8;--dark:#4d31cb;--line:#e4e5ef;--soft:#f2f2f9;--nav:#fffffff5;--ok:#087c60;--green:#def7ee;--warn:#b4492a;--red:#fff0eb;--dots:#b1a9d9;--shadow:0 8px 30px #23204f08,0 2px 5px #23204f03}
+:root.night{color-scheme:dark;--bg:#161625;--tint:#11111d;--ink:#f4f2ff;--muted:#b5b5d0;--lil:#30294f;--purple:#b7a6ff;--dark:#d6ceff;--line:#343449;--soft:#242439;--nav:#161625f7;--ok:#74e9cd;--green:#123f39;--warn:#ffb598;--red:#4a2c28;--dots:#7c6da9;--shadow:none}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:88px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ol,dl,dd,pre{margin:0}
+h1,h2,h3{line-height:1.35;letter-spacing:-.035em}
+h2{font-size:30px}h3{font-size:20px}
+a{color:inherit;text-decoration:none}
+button,select,input,textarea{font:inherit;color:inherit}
+button,a,select,summary{touch-action:manipulation}
+button,select,summary{cursor:pointer}
+button{padding:0;background:none;border:none}
+button,a{transition:background .18s,color .18s,border-color .18s,box-shadow .18s,transform .18s}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--purple);outline-offset:4px}
+code,.mono,pre{font-family:Consolas,"SFMono-Regular",monospace;font-size:.94em;overflow-wrap:anywhere}
+code{padding:.1em .34em;border-radius:4px;background:var(--soft);color:var(--dark)}
+svg{display:block}
+.i{width:19px;height:19px;flex-shrink:0;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.wrap{width:min(1160px,88%);margin:auto}
+.row,.btn,.square,.brand,nav,summary,.chip,.switch,.pill,.step,.tag,.between{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.row{flex-wrap:wrap}
+.btn,.square{height:45px;justify-content:center;border-radius:10px;font-weight:600;line-height:1.4}
+.btn{padding:0 20px;white-space:nowrap;border:1px solid var(--line);background:var(--bg);box-shadow:0 2px 4px #1f164507;font-size:14px}
+.square{width:38px;height:38px;flex-shrink:0}
+.square:hover:not(:disabled),.btn:hover:not(:disabled),.chip:hover,summary:hover{background:var(--lil);color:var(--purple)}
+.primary{background:#6849ee;color:white;border-color:transparent;box-shadow:0 4px 12px #6943ea30}
+.primary:hover:not(:disabled){background:#5537d8;color:#fff;transform:translateY(-1px)}
+header{position:sticky;top:0;background:var(--nav);backdrop-filter:blur(16px);z-index:8;border-bottom:1px solid var(--line)}
+header .wrap{height:72px}
+.brand{font:bold 24px/1 Arial,sans-serif;letter-spacing:-1px;gap:9px}
+.brand svg{width:34px;height:36px}
+nav{gap:38px;height:100%;margin-left:28px;font-size:14px;font-weight:550;color:var(--muted)}
+nav a{display:flex;align-items:center;position:relative;height:100%}
+nav a[aria-current],nav a:hover{color:var(--purple)}
+nav a[aria-current]:after{content:"";height:3px;position:absolute;left:0;right:0;bottom:-1px;background:var(--purple);border-radius:3px}
+#installBtn{height:38px;padding:0 15px;border-radius:9px;font-size:14px}
+#menu{display:none}
+.hero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(112deg,var(--bg) 16%,var(--tint) 57%,var(--lil) 120%);border-bottom:1px solid var(--line)}
+.hero:before{content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(var(--dots) .85px,transparent .95px);background-size:18px 18px;mask-image:linear-gradient(90deg,transparent 26%,#0009 80%,#0005)}
+.hero .wrap{display:grid;grid-template-columns:46% 54%;align-items:center;min-height:438px;padding:26px 0}
+.overline{display:flex;gap:10px;align-items:center;color:var(--purple);font:700 12px/1.4 Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase}
+.overline:before{content:"";width:27px;height:2px;background:currentColor}
+h1{font-size:clamp(48px,5.15vw,74px);letter-spacing:-.055em;margin:16px 0 18px;line-height:1.18}
+h1 b{font-family:Arial,sans-serif;font-weight:750}
+h1 span{font-size:.91em;letter-spacing:-.05em;color:var(--purple)}
+.intro>p{font-size:17px;max-width:460px;color:var(--muted);line-height:1.9;text-wrap:pretty}
+.actions{margin-top:29px;gap:14px}
+.actions .btn{height:48px;padding:0 22px;font-size:15px}
+.art{position:relative;width:107%;margin-left:-4%}
+.art>svg{width:100%;height:auto;overflow:visible}
+.art .wire{fill:none;stroke:#9488d9;stroke-width:1.25;stroke-linejoin:round}
+.art .pin{fill:#7051ec;stroke:#fff;stroke-width:2}
+.art .call{position:absolute;left:76%;font-size:clamp(13px,1.2vw,17px);font-weight:650;transform:translateY(-50%);text-align:left;display:grid;gap:2px;line-height:1.45}
+.call small{color:var(--muted);font:12px/1.4 Consolas,monospace}
+.call:hover{color:var(--purple);text-decoration:underline;text-underline-offset:5px}
+.block{padding:58px 0 68px}
+#demo{padding-top:42px}
+.tinted{background:var(--tint);border-block:1px solid var(--line)}
+.heading{margin-bottom:25px;gap:18px;flex-wrap:wrap}
+.heading p,.note{color:var(--muted);font-size:14px;margin-top:7px}
+.secnum{font:600 14px/1.2 Consolas,monospace;letter-spacing:.04em;color:var(--purple);display:block}
+.heading h2{display:flex;align-items:center;gap:14px}
+.heading h2:before{content:"";height:26px;width:5px;background:var(--purple);border-radius:5px}
+.picker{display:flex;gap:11px;align-items:center;color:var(--muted);font-size:14px}
+select,textarea,input{border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:9px 13px;color:var(--ink);min-width:0}
+select{appearance:none;font-weight:550;line-height:1.55;max-width:100%;padding-right:38px}
+.select{position:relative;min-width:0;display:flex}
+.select .i{position:absolute;right:11px;top:50%;transform:translateY(-50%);pointer-events:none;width:16px}
+.box{border:1px solid var(--line);border-radius:20px;background:var(--bg);box-shadow:var(--shadow);overflow:hidden}
+#track{display:flex;align-items:stretch;gap:0;background:var(--tint);border-bottom:1px solid var(--line);padding:0 22px}
+.step{flex:1;min-width:0;flex-direction:column;position:relative;gap:9px;justify-content:center;padding:23px 4px 18px;font-size:14px;color:var(--muted);font-weight:600}
+.step:not(:last-child):after{content:"";position:absolute;width:calc(100% - 68px);height:1px;border-top:1px dashed var(--dots);top:46px;left:calc(50% + 34px)}
+.step-icon{width:46px;height:46px;border-radius:14px;background:var(--bg);border:1px solid var(--line);display:grid;place-items:center;box-shadow:0 2px 5px #1e204607;transition:.2s}
+.step .i{width:23px;height:23px}
+.step:hover,.step[aria-pressed=true],.step.past{color:var(--purple)}
+.step[aria-pressed=true] .step-icon{color:white;border-color:transparent;background:linear-gradient(150deg,#8c72ff,#5938dc);box-shadow:0 4px 12px #6743df36}
+.step[aria-pressed=true]:before{content:"";height:3px;width:60%;position:absolute;bottom:-1px;background:var(--purple);border-radius:3px}
+.step.past .step-icon{background:var(--lil)}
+.step.past:after{border-color:var(--purple);border-style:solid none none}
+.scene{display:grid;grid-template-columns:1fr 1fr;gap:6%;padding:35px 43px;align-items:center;min-height:280px}
+.scene h3{margin:12px 0;font-size:25px}
+.scene p,.desc,dd,details p,dialog p,li{color:var(--muted)}
+.tag,.pill{border-radius:6px;background:var(--lil);color:var(--dark);width:fit-content;font:600 12px/1.6 Consolas,monospace;padding:3px 9px;gap:6px}
+.tag:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.tag.build,.allow{background:var(--green);color:var(--ok)}
+.deny{background:var(--red);color:var(--warn)}
+.chat{display:grid;gap:16px;background:var(--tint);padding:22px 24px;border-radius:14px;min-width:0}
+.line{display:grid;grid-template-columns:30px 1fr;gap:11px}
+.avatar{border-radius:9px;width:30px;height:30px;display:grid;place-items:center;color:var(--purple);background:var(--lil)}
+.avatar.user{background:var(--soft);color:var(--muted)}
+.line b{font-size:13px;display:block;margin:2px 0 3px}
+.line p{color:var(--ink);font-size:14px;overflow-wrap:anywhere}
+.bar{border-top:1px solid var(--line);padding:18px 40px}
+.bar .btn{height:39px;font-size:14px;padding:0 16px}
+.link{color:var(--purple);font-weight:600;font-size:14px;gap:6px}
+.link:hover{text-decoration:underline}
+.switch{padding:4px;background:var(--soft);border-radius:11px;gap:2px}
+.switch button{padding:6px 16px;border-radius:8px;font-size:14px;color:var(--muted);font-weight:600}
+.switch [aria-pressed=true]{background:var(--bg);box-shadow:0 2px 5px #23204f10;color:var(--purple)}
+.lab{display:grid;grid-template-columns:1fr 1fr}
+.lab>div{padding:32px;min-width:0}
+.lab>div+div{border-left:1px solid var(--line)}
+.lab label,.eyetext{font-size:14px;font-weight:600;display:block}
+textarea{resize:vertical;width:100%;display:block;min-height:102px;margin:12px 0 14px;font-size:16px;background:var(--tint)}
+.chip{padding:5px 12px;font-size:13px;line-height:1.55;border:1px solid var(--line);border-radius:16px}
+.chip[aria-pressed=true]{background:var(--lil);color:var(--dark);border-color:var(--purple)}
+#mode{font:bold 32px/1.3 Consolas,monospace;letter-spacing:.01em}
+#reason{margin:10px 0}
+#gateList{margin:12px 0}
+.entry{border-block-start:1px solid var(--line);padding:18px 0 6px}
+.entry p{font-size:14px;color:var(--muted);margin:5px 0}
+.entry .mono{font-size:13px}
+#guide .heading{margin-bottom:20px}
+.search{position:relative;width:285px}
+.search .i{position:absolute;top:13px;left:13px;color:var(--muted)}
+.search input{width:100%;padding-left:41px;font-size:14px}
+#refs{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+details{border:1px solid var(--line);border-radius:14px;overflow:hidden;min-width:0}
+details[open]{border-color:var(--dots)}
+summary{list-style:none;gap:14px;font-weight:600;font-size:16px;padding:20px 23px}
+summary::-webkit-details-marker{display:none}
+summary .i:first-child{color:var(--purple);width:22px;height:22px}
+summary .i:last-child{margin-left:auto}
+details[open] summary .i:last-child{transform:rotate(180deg)}
+details>div{padding:0 24px 24px;overflow-wrap:anywhere}
+dt{font-weight:600;margin-top:12px}
+dd,p+ p{margin-top:5px}
+.source{font:12px/1.7 Consolas,monospace;color:var(--muted);border-top:1px dashed var(--line);margin-top:16px;padding-top:12px}
+footer{padding:26px 0 36px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+footer a{font-weight:600}
+dialog{color:var(--ink);background:var(--bg);width:min(670px,94%);max-height:87vh;border:none;border-radius:20px;box-shadow:0 30px 120px #18162b50;padding:0}
+dialog::backdrop{background:#16142c70;backdrop-filter:blur(5px)}
+dialog .between{padding:20px 28px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:1}
+dialog h2{font-size:24px}
+.inside{padding:22px 28px 32px}
+.inside h3{font-size:17px;margin:23px 0 5px}
+.inside .switch{margin-top:12px;width:fit-content}
+.cmd{display:flex;align-items:start;justify-content:space-between;gap:12px;background:var(--tint);padding:12px 13px 12px 16px;border-radius:10px;margin-top:9px}
+.cmd pre{white-space:pre-wrap;margin:auto 0;min-width:0;line-height:1.6;font-size:13px}
+.cmd button{color:var(--purple);font-size:13px;font-weight:600;flex-shrink:0}
+[hidden]{display:none!important}
+@media(max-width:1000px){
+.wrap{width:91%}nav{gap:22px;margin:0}
+.hero .wrap{min-height:376px}.intro>p{font-size:15px}.actions .btn{padding:0 15px}.art{width:111%;margin-left:-7%}
+.scene{padding:28px;gap:3%}.lab>div{padding:24px}.bar{padding:15px 28px}
+}
+@media(max-width:790px){
+header .wrap{height:62px}#menu{display:flex}nav{display:none;position:absolute;top:100%;left:0;width:100%;background:var(--bg);padding:10px 5%;height:auto;border-bottom:1px solid var(--line)}
+nav.show{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+nav a{padding:10px}nav a[aria-current]:after{display:none}
+.hero .wrap{display:block;padding:44px 0 5px}.intro{max-width:510px;margin:auto}
+h1{font-size:clamp(42px,10.4vw,58px);margin:12px 0}.intro>p{max-width:none}
+.art{width:100%;max-width:530px;margin:6px auto 0}.call small{font-size:10px}
+.scene,.lab,#refs{grid-template-columns:1fr}.scene{gap:20px}
+.lab>div+div{border-left:0;border-top:1px solid var(--line)}
+.heading{gap:14px}h2{font-size:25px}
+#track{padding:0 6px}.step{font-size:12px}.step-icon{width:38px;height:38px;border-radius:12px}
+.step:not(:last-child):after{width:calc(100% - 48px);left:calc(50% + 24px);top:42px}
+.step .i{width:20px;height:20px}.block{padding:36px 0}
+footer .between{flex-wrap:wrap}.search{width:100%}
+}
+@media(max-width:540px){
+.wrap{width:90%}.brand{font-size:20px;gap:6px}.brand svg{width:28px}
+header .row{gap:3px}#installBtn{font-size:13px;padding:0 10px;height:34px;gap:5px}
+#installBtn .i{display:none}.actions{margin-top:21px;gap:10px}.actions .btn{height:44px;font-size:14px;padding:0 13px}
+.art{width:109%;margin-left:-8%}.art .call{font-size:12px}.call small{font-size:9px}
+.heading{margin-bottom:17px}.heading h2:before{height:22px}.picker{gap:8px}.picker select{font-size:13px}
+#track{display:grid;grid-template-columns:repeat(3,1fr);padding:6px 8px;row-gap:2px}
+.step{padding:12px 0;gap:6px}.step:not(:last-child):after{top:31px}.step:nth-child(3):after{display:none}
+.scene,.lab>div{padding:20px}.scene h3{font-size:22px}.chat{padding:15px}.bar{padding:14px 16px;flex-wrap:wrap}.bar .btn{padding:0 11px}.bar .row{gap:7px}.bar .link{font-size:12px}
+dialog .between,.inside{padding:17px}.switch button{padding:6px 12px}
+summary{font-size:15px;padding:17px}.box{border-radius:15px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body id="top">
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10A8 8 0 0 0 21 13Z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+<symbol id="i-terminal" viewBox="0 0 24 24"><path d="m6 9 3 3-3 3m6 0h5M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2Z"/></symbol>
+<symbol id="i-message" viewBox="0 0 24 24"><path d="M21 14q0 3-3 3H9l-6 4V6q0-3 3-3h12q3 0 3 3ZM7 8h10M7 12h6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2q4 3 8 3v6q0 7-8 11-8-4-8-11V5q4 0 8-3ZM8 12l3 3 5-6"/></symbol>
+<symbol id="i-code" viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m8 12 3 3 5-6M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z"/></symbol>
+<symbol id="i-stack" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21q0-7 8-7t8 7"/></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 7V3H9M2 12v4m20-4v4M9 13v2m6-2v2M7 7h10q3 0 3 3v7q0 3-3 3H7q-3 0-3-3v-7q0-3 3-3Z"/></symbol>
+<symbol id="i-git" viewBox="0 0 24 24"><path d="M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM6 9v12M18 3v12M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM6 16q0-5 6-5t6-5"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5ZM13 3v6h6M9 13h6m-6 4h6"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 4v6h6M4 9a9 9 0 1 1 0 7m8-9v6l3 2"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h12v12H9zM5 15H3V3h12v2"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 4v6h6M4 9a9 9 0 1 1 0 7"/></symbol>
+</defs></svg>
+<header><div class="wrap between">
+<a class="brand" href="#top" aria-label="agent-kit 首页"><svg viewBox="0 0 36 37" aria-hidden="true"><g fill="#6849ed"><path d="m1 10 17-9 17 9-17 9z"/><path d="m1 18 5-2.7 12 6.4 12-6.4 5 2.7-17 9z" opacity=".8"/><path d="m1 26 5-2.7 12 6.4 12-6.4 5 2.7-17 9z" opacity=".58"/></g></svg>agent-kit</a>
+<nav id="nav" aria-label="主要内容"><a href="#top" aria-current="location">概览</a><a href="#demo">任务演示</a><a href="#lab">授权实验室</a><a href="#guide">机制速查</a></nav>
+<div class="row"><button id="theme" class="square" aria-label="切换深色模式"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></button><button class="btn" id="installBtn"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg>安装指南</button><button id="menu" class="square" aria-label="展开导航" aria-controls="nav" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button></div>
+</div></header>
+<main>
+<section class="hero" aria-label="概览">
+<div class="wrap">
+<div class="intro">
+<div class="overline">Workflow guide</div>
+<h1><b>agent-kit</b> <span>工作流</span></h1>
+<p>从一句需求到一次本地提交，看 AI 如何在授权范围内工作、验证改动，并把经验留给下一次会话。</p>
+<div class="row actions"><a class="btn primary" href="#demo">开始任务演示 <svg class="i" aria-hidden="true"><use href="#i-next"/></svg></a><a class="btn" href="#lab"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg>试试授权判定</a></div>
+</div>
+<div class="art">
+<svg viewBox="0 0 660 400" aria-hidden="true">
+<defs>
+<linearGradient id="violet" x2=".9" y2=".8"><stop stop-color="#ad98ff"/><stop offset=".48" stop-color="#7953f9"/><stop offset="1" stop-color="#5133de"/></linearGradient>
+<linearGradient id="vEdge"><stop stop-color="#8063f9"/><stop offset=".42" stop-color="#5634da"/><stop offset=".5" stop-color="#4425bd"/><stop offset=".55" stop-color="#5634d8"/><stop offset="1" stop-color="#704eed"/></linearGradient>
+<linearGradient id="glass" x2="1" y2=".45"><stop stop-color="#f8faff"/><stop offset=".43" stop-color="#e6e2ff"/><stop offset=".83" stop-color="#c5b9ff"/><stop offset="1" stop-color="#e5e2ff"/></linearGradient>
+<linearGradient id="white" x2=".5" y2="1"><stop stop-color="#e1dfff"/><stop offset=".78" stop-color="#fffeff"/><stop offset="1" stop-color="#fafaff"/></linearGradient>
+<linearGradient id="gEdge"><stop stop-color="#e2deff"/><stop offset=".46" stop-color="#bfb6f7"/><stop offset=".5" stop-color="#aea1f5"/><stop offset=".56" stop-color="#c2b7fa"/><stop offset="1" stop-color="#dcd7ff"/></linearGradient>
+<filter id="blur" x="-50%" y="-80%" width="200%" height="260%"><feGaussianBlur stdDeviation="11"/></filter>
+<path id="plate" d="M-151 -9 -19 -78 Q0 -88 19 -78 L151 -9 Q168 0 151 9 L19 78 Q0 88 -19 78 L-151 9 Q-168 0 -151 -9Z"/>
+</defs>
+<g stroke="#9483e4" fill="none" opacity=".58" stroke-width="1">
+<path d="M30 178l48 25h42l64 33"/><circle cx="30" cy="178" r="3" fill="var(--bg)"/>
+<path d="M81 100l60 31v38l64 33"/><circle cx="81" cy="100" r="3" fill="var(--bg)"/>
+<path d="M28 258l70-37h66"/><circle cx="28" cy="258" r="3" fill="var(--bg)"/>
+<path d="M87 306l77-40"/><circle cx="87" cy="306" r="3" fill="var(--bg)"/>
+<path d="M126 344l70-37v-20"/><circle cx="126" cy="344" r="3" fill="var(--bg)"/>
+<path d="M189 369l46-24v-33"/><circle cx="189" cy="369" r="3" fill="var(--bg)"/>
+<path d="M321 341l47 25h44"/><circle cx="321" cy="341" r="3" fill="var(--bg)"/>
+<path d="M369 314l64 34 43-22h53"/><circle cx="369" cy="314" r="3" fill="var(--bg)"/>
+<path d="M368 121l78-41V50l35-19"/><circle cx="368" cy="121" r="3" fill="var(--bg)"/>
+<path d="M311 74l39-21V26"/><circle cx="311" cy="74" r="3" fill="var(--bg)"/>
+<path d="M175 106l-63-33H81"/><circle cx="175" cy="106" r="3" fill="var(--bg)"/>
+<path d="M77 161l-35-18"/><circle cx="77" cy="161" r="3" fill="var(--bg)"/>
+<path d="M99 259l-46 24"/><circle cx="99" cy="259" r="3" fill="var(--bg)"/>
+<path d="M397 216l57 31h25"/><circle cx="397" cy="216" r="3" fill="var(--bg)"/>
+<use href="#plate" transform="translate(272 263) scale(1.35)" stroke-dasharray="4 5"/>
+<use href="#plate" transform="translate(272 263) scale(1.52)" opacity=".4"/>
+</g>
+<g fill="#9276ff">
+<g transform="translate(62 223) scale(1)"><path d="M-7 0 0-4 7 0 0 4Z" fill="#b19cff"/><path d="M-7 0V7l7 4 7-4V0L0 4Z"/><path d="M0 4v7l7-4V0Z" fill="#6647ea"/></g><g transform="translate(166 48) scale(0.75)"><path d="M-7 0 0-4 7 0 0 4Z" fill="#b19cff"/><path d="M-7 0V7l7 4 7-4V0L0 4Z"/><path d="M0 4v7l7-4V0Z" fill="#6647ea"/></g><g transform="translate(383 355) scale(1)"><path d="M-7 0 0-4 7 0 0 4Z" fill="#b19cff"/><path d="M-7 0V7l7 4 7-4V0L0 4Z"/><path d="M0 4v7l7-4V0Z" fill="#6647ea"/></g><g transform="translate(488 158) scale(0.75)"><path d="M-7 0 0-4 7 0 0 4Z" fill="#b19cff"/><path d="M-7 0V7l7 4 7-4V0L0 4Z"/><path d="M0 4v7l7-4V0Z" fill="#6647ea"/></g><g transform="translate(179 342) scale(1)"><path d="M-7 0 0-4 7 0 0 4Z" fill="#b19cff"/><path d="M-7 0V7l7 4 7-4V0L0 4Z"/><path d="M0 4v7l7-4V0Z" fill="#6647ea"/></g><g transform="translate(82 125) scale(0.75)"><path d="M-7 0 0-4 7 0 0 4Z" fill="#b19cff"/><path d="M-7 0V7l7 4 7-4V0L0 4Z"/><path d="M0 4v7l7-4V0Z" fill="#6647ea"/></g><g transform="translate(367 78) scale(1)"><path d="M-7 0 0-4 7 0 0 4Z" fill="#b19cff"/><path d="M-7 0V7l7 4 7-4V0L0 4Z"/><path d="M0 4v7l7-4V0Z" fill="#6647ea"/></g><g transform="translate(449 296) scale(0.75)"><path d="M-7 0 0-4 7 0 0 4Z" fill="#b19cff"/><path d="M-7 0V7l7 4 7-4V0L0 4Z"/><path d="M0 4v7l7-4V0Z" fill="#6647ea"/></g>
+</g>
+<g transform="translate(272 259)">
+<use href="#plate" y="25" fill="#3920ae" opacity=".32" filter="url(#blur)"/>
+<path d="M-159.5 0V18Q-159 23 -151 27L-19 96Q0 106 19 96L151 27Q159 23 159.5 18V0Z" fill="url(#gEdge)" stroke="#a99fec" stroke-width=".9"/>
+<use href="#plate" y="15" fill="none" stroke="#ffffff" opacity=".75"/>
+<use href="#plate" fill="url(#glass)" stroke="#a99fec" stroke-width="1.3"/>
+<use href="#plate" transform="scale(.965 .95)" stroke="white" opacity=".68" fill="none"/>
+<use href="#plate" transform="scale(.87 .85)" stroke="#998bdd" opacity=".68" stroke-dasharray="4 5" fill="none"/>
+<path d="M-130 26v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-126.2 28v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-122.4 30v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-118.6 32v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-114.8 34v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-111 36v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-107.2 38v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-103.4 40v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-99.6 42v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-95.80000000000001 44v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-92 46v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-88.2 48v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-84.4 50v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-80.6 52v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-76.80000000000001 54v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-73 56v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-69.2 58v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-65.4 60v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/>
+<circle cx="112" cy="39" r="2.4" fill="#fff"/><circle cx="122" cy="33.8" r="2.4" fill="#fff"/><circle cx="132" cy="28.6" r="2.4" fill="#fff"/>
+</g>
+<g transform="translate(272 180)">
+<use href="#plate" y="25" fill="#3920ae" opacity=".32" filter="url(#blur)"/>
+<path d="M-159.5 0V18Q-159 23 -151 27L-19 96Q0 106 19 96L151 27Q159 23 159.5 18V0Z" fill="url(#gEdge)" stroke="#bbb1f0" stroke-width=".9"/>
+<use href="#plate" y="15" fill="none" stroke="#ffffff" opacity=".75"/>
+<use href="#plate" fill="url(#white)" stroke="#bbb1f0" stroke-width="1.3"/>
+<use href="#plate" transform="scale(.965 .95)" stroke="white" opacity=".68" fill="none"/>
+<use href="#plate" transform="scale(.87 .85)" stroke="#998bdd" opacity=".68" stroke-dasharray="4 5" fill="none"/>
+<path d="M-130 26v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-126.2 28v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-122.4 30v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-118.6 32v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-114.8 34v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-111 36v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-107.2 38v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-103.4 40v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-99.6 42v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-95.80000000000001 44v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-92 46v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-88.2 48v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-84.4 50v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-80.6 52v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-76.80000000000001 54v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-73 56v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-69.2 58v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/><path d="M-65.4 60v7" stroke="#8977d4" stroke-width="1.3" opacity=".6"/>
+<circle cx="112" cy="39" r="2.4" fill="#fff"/><circle cx="122" cy="33.8" r="2.4" fill="#fff"/><circle cx="132" cy="28.6" r="2.4" fill="#fff"/>
+</g>
+<g transform="translate(272 101)">
+<use href="#plate" y="25" fill="#3920ae" opacity=".32" filter="url(#blur)"/>
+<path d="M-159.5 0V18Q-159 23 -151 27L-19 96Q0 106 19 96L151 27Q159 23 159.5 18V0Z" fill="url(#vEdge)" stroke="#8b71f5" stroke-width=".9"/>
+<use href="#plate" y="15" fill="none" stroke="#9b89ff" opacity=".75"/>
+<use href="#plate" fill="url(#violet)" stroke="#8b71f5" stroke-width="1.3"/>
+<use href="#plate" transform="scale(.965 .95)" stroke="white" opacity=".68" fill="none"/>
+<use href="#plate" transform="scale(.87 .85)" stroke="#e6dcff" opacity=".68" stroke-dasharray="4 5" fill="none"/>
+<path d="M-130 26v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-126.2 28v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-122.4 30v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-118.6 32v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-114.8 34v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-111 36v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-107.2 38v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-103.4 40v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-99.6 42v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-95.80000000000001 44v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-92 46v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-88.2 48v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-84.4 50v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-80.6 52v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-76.80000000000001 54v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-73 56v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-69.2 58v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/><path d="M-65.4 60v7" stroke="#3823ba" stroke-width="1.3" opacity=".6"/>
+<circle cx="112" cy="39" r="2.4" fill="#fff"/><circle cx="122" cy="33.8" r="2.4" fill="#fff"/><circle cx="132" cy="28.6" r="2.4" fill="#fff"/>
+<g transform="matrix(1.15 .28 -.44 .84 0 0)" fill="none" stroke="white" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+<path d="M-40 -35Q-18 -32 0 -47Q18 -32 40 -35V-6Q40 22 0 48Q-40 22-40 -6Z"/>
+<path d="M-19 -3 -4 11 19 -18"/></g></g>
+<g transform="translate(0 0)"><path class="wire" d="M391 122h40l35-25h26"/><circle class="pin" cx="391" cy="122" r="4.5"/><circle cx="492" cy="97" r="2.5" fill="#8774dd"/></g><g transform="translate(0 80)"><path class="wire" d="M391 122h40l35-25h26"/><circle class="pin" cx="391" cy="122" r="4.5"/><circle cx="492" cy="97" r="2.5" fill="#8774dd"/></g><g transform="translate(0 160)"><path class="wire" d="M391 122h40l35-25h26"/><circle class="pin" cx="391" cy="122" r="4.5"/><circle cx="492" cy="97" r="2.5" fill="#8774dd"/></g>
+</svg>
+<button class="call" data-ref="gate" style="top:24.25%">授权闸门<small>Hook</small></button>
+<button class="call" data-ref="docs" style="top:44.25%">文档资产<small>agent/docs</small></button>
+<button class="call" data-ref="index" style="top:64.25%">短索引<small>AGENTS.md</small></button>
+</div></div></section>
+<section class="block wrap" id="demo">
+<div class="heading between"><h2>任务演示</h2>
+<label class="picker">示例任务<span class="select"><select id="task"><option>修复登录后跳转异常</option><option>更新项目运行说明</option><option>排查只读命令被拒</option></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></label>
+</div>
+<div class="box">
+<div id="track" aria-label="选择任务阶段"></div>
+<div class="scene" id="scene" aria-live="polite"></div>
+<div class="bar between"><button class="link row" id="learn">查看相关机制 <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></button><div class="row"><button class="btn" id="prev">上一步</button><button class="btn primary" id="next">下一步 <svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div></div>
+</div>
+</section>
+<section class="block tinted" id="lab"><div class="wrap">
+<div class="heading between"><div><h2>授权实验室</h2><p>先看一条消息如何决定模式，再对比同一项操作在两种模式下的结果。</p></div>
+<div class="switch" id="labSwitch"><button aria-pressed="true">消息判定</button><button aria-pressed="false">操作对比</button></div></div>
+<div class="box lab" id="messageLab">
+<div><label for="message">输入一条消息</label><textarea id="message" spellcheck="false" rows="3" placeholder="输入你准备发给 AI 的需求"></textarea><div class="row" id="presets"></div></div>
+<div aria-live="polite"><div class="between"><strong id="mode"></strong><span id="cap" class="pill"></span></div><p id="reason"></p><div class="entry"><b>接下来会发生什么？</b><p id="follow"></p></div><button class="link row" data-ref="session">查看授权的有效范围 <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+</div>
+<div class="box lab" id="operationLab" hidden>
+<div><label for="operation">选择要对比的操作</label><div class="select" id="gateList"><select style="width:100%" id="operation"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></div>
+<pre id="command" style="white-space:pre-wrap;padding:14px;background:var(--tint);border-radius:10px"></pre>
+<p class="note">按默认配置演示。假设工具事件已送达，未另授下载权限，路径无特殊重定向。</p></div>
+<div aria-live="polite" id="results"></div></div>
+<p class="note">离线教学模拟 · 消息判定复现 mode.py 的文本规则，操作对比使用固定案例。输入只在本页处理，不会授权、执行命令或写入仓库。</p>
+</div></section>
+<section class="block wrap" id="guide">
+<div class="heading between"><h2>机制速查</h2><label class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="搜索机制" id="query" placeholder="搜索机制、命令或规则码"></label></div>
+<div id="refs"></div><p id="empty" hidden>未找到匹配内容。<button id="clear" class="link">清空搜索</button></p>
+</section>
+</main>
+<footer><div class="wrap between"><span>agent-kit · 离线工作流指南　依据 2026-12-23 仓库快照</span><a class="row" href="#top">回到顶部 <svg class="i" aria-hidden="true"><use href="#i-up"/></svg></a></div></footer>
+<dialog id="setup" aria-labelledby="setupTitle"><div class="between"><h2 id="setupTitle">安装指南</h2><button aria-label="关闭" class="square" id="close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+<div class="inside">
+<p>在准备接入的 Git 仓库根目录打开 PowerShell。需要 Python 3.9+ 和已打包的 agent-kit-skill。示例假设技能包位于目标仓库的上一级目录，实际位置不同时请替换路径。</p>
+<h3>01　选择宿主，预览变更</h3>
+<div id="hosts" class="switch"><button aria-pressed="true">Codex</button><button aria-pressed="false">Trae</button><button aria-pressed="false">两者</button></div>
+<div id="dry"></div>
+<h3>02　安装并补齐项目索引</h3>
+<p>确认预览中的文件范围后再运行。安装器复制 agent/，合并所选宿主配置，追加忽略项。已有 AGENTS.md 默认保留，请补齐项目命令、模块和操作边界。</p>
+<div id="install"></div>
+<h3>03　让宿主调用两个事件</h3>
+<p id="codex">Codex 需支持 Hooks。在 Settings → Hooks 或 <code>/hooks</code> 审核并信任两个事件。命令内容改变后需要重新信任。</p>
+<p id="trae" hidden>在 Trae 检查 .trae/hooks.json，启用 Hook 并重新加载配置。项目记录的 DeleteFile 不触发工具闸门，请开启 deleteToolApproval 审批。</p>
+<h3>04　分开确认安装与实际调用</h3>
+<p>先在人工终端运行安装验收。完整安装时，单宿主通常有 24 项，双宿主 26 项，未配置宿主时 23 项。以实际检测到的配置和逐项结果为准。</p>
+<div id="verify"></div>
+<p style="margin-top:14px">再开一次新会话，发送“请查看 git status --short”，确认能看到 plan 提醒，并检查下方诊断输出中是否出现本次工具事件的审计记录。只看配置文件无法证明两个事件都已启用。</p>
+<div id="doctor"></div>
+<p class="source">docs/使用说明书.md §3 · skill/scripts/install.py · skill/scripts/verify.py · D-026</p>
+</div></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const icon=id=>'<svg class="i" aria-hidden="true"><use href="#i-'+id+'"/></svg>';
+const pressed=(btn,on)=>btn.setAttribute('aria-pressed',String(on));
+const cases=[
+ [
+ ['message','提出需求','先定位，再决定怎么改','用户打开订单详情后被要求登录，登录成功却回到了首页。先说明预期行为，不加授权词，AI 可以读取源码和历史决策。','帮我查一下，为什么从订单详情登录后总是回到首页？','我会检查登录回调和订单页的跳转逻辑，先给你定位结果。','index'],
+ ['search','只读分析','找到丢失的返回地址','示例中，订单页保存了原路径，登录回调却固定跳转首页。AI 把修复范围限定在回调处，并列出需要验证的边界。','要不要改订单页？','订单页已经传递了返回路径。计划只改登录回调，返回地址缺失或不符合站内规则时保留首页兜底。','memory'],
+ ['shield','确认授权','把改动范围写进授权消息','你可以继续追问。确认方案后，在新消息末尾加独立小写 do。宿主重新判定这一轮，问答选项本身不会切换权限。','只改登录回调并补测试 do','本轮进入 build。我会先核对挂起项，再按确认的范围修改。','session',1],
+ ['code','执行修改','每次操作都经过检查','针对接入的工具，宿主会在执行前将事件送给 gate.py。业务文件可以修改，治理脚本仍受保护。宿主沙箱也可能单独拒绝操作。','本轮的修改范围','登录成功后优先回到通过校验的原页面，其他情况回到首页。补充回归用例，不调整订单页。','gate',1],
+ ['check','验证结果','验证用户实际到达的页面','此处涉及可见跳转，选择 T2。先跑受影响的测试，再做一次轻量界面冒烟，核对入口和目标页。若验证失败，先归因，暂停提交。','验收目标','示例通过路径：从订单 42 发起登录，完成后看见订单 42。缺少路径、外站地址都回到首页。','test',1],
+ ['stack','沉淀交付','让下次会话接得上','把稳定的跳转约定写进项目文档，检查是否有可复用经验和遗留事项。验证通过、检查暂存范围后本地提交，回报提交号与结果。推送由用户处理。','下一次新会话','再次处理登录问题时，AI 可从索引找到跳转约定，复用已有测试。普通消息仍从 plan 开始。','docs',1]
+ ],
+ [
+ ['message','提出需求','找出过期的运行说明','示例项目已换用新的启动命令。先让 AI 核对说明与仓库中的脚本，当前只读，不启动服务。','帮我看看项目手册的启动步骤是不是过期了。','我会比对项目手册、AGENTS.md 和实际启动脚本。','index'],
+ ['search','只读分析','确认哪个文件可以编辑','假设项目手册由文档库导出。先用只读搜索找到手册编号，再读取步骤章节。直接修改导出的 Markdown 会被后续导出覆盖。','为什么不能直接改导出页？','正文存放在文档库，页面只是阅读副本。要更新手册，应修改对应条目。','docs'],
+ ['shield','确认授权','限定只改说明','更新文档也会写入文件，需要 build。只查阅或比较文字时保持 plan 即可。','更新运行步骤，同步索引，不改业务代码 do','本轮只改手册和索引，验证档为 D。','session',1],
+ ['file','修订条目','通过文档工具更新正文','使用 ai_doc.py edit 更新已有步骤。项目命令入口写在 AGENTS.md，详细背景和运行步骤保留在手册里。','改动范围','保留已有编号和历史记录，更新步骤与对应锚点。','docs',1],
+ ['check','文档校验','确保能重建，也能阅读','同步 dump 和 export，执行结构校验，检查命令、引用、镜像及索引。D 档不需要为纯说明改动启动整套项目。','检查哪些文件？','对照 docs.dump.sql 和 export/，排除 docs.db。手册中的命令只完成了静态核对，未实际启动服务。','test',1],
+ ['stack','沉淀交付','让新会话找到新步骤','检查改动清单，验证通过后提交手册源的文本快照、阅读副本和项目索引。新的会话可以从摘要或关键词找到手册。','下一次新会话','当你问“项目怎么启动”时，AI 可以沿着索引读最新步骤。','close',1]
+ ],
+ [
+ ['message','提出需求','只想读一份网页','以一次真实拦截为例。用户请 AI 阅读本地 HTML，消息没有附带 do。读取普通项目文件通常属于 plan 范围。','请看一下这个工作流网页，描述得准确吗？','我会读取网页内容并对照项目实现，不修改文件。','index'],
+ ['terminal','命令判定','一条指令包含多个分段','这次工具调用把 PowerShell 控制台编码赋值与目录查询放在了一起。闸门需要逐段判断操作能力。','操作组合','控制台 OutputEncoding 属性赋值被识别为 unknown，目录查询属于 read。','gate'],
+ ['shield','触发拒绝','整组命令没有执行','plan 需要所有分段均为 read。此处返回 R-PLAN-SHELL。拦截发生在读取之前，所以尚无法判断网页是否存在或内容是否正确。','拒绝原因','一个分段无法确认为只读。文件类型不影响这次拒绝。','deny'],
+ ['search','确认边界','区分操作被拒与文件缺失','先停下被拒操作，解释原因，不拆命令或换工具反复尝试。若终端已经执行且报路径不存在，则属于另一个问题。','阅读网页需要给写权限吗？','普通本地文件可以只读查看。当前受阻的是这组命令，不能由此推断阅读必须进入 build。','deny'],
+ ['file','登记待办','保留可复盘的证据','将被阻塞的检查登记为 blocked-check，写明原始意图、触发规则与影响。用户决定以后统一处理时，可另记关联待办。','先记下来，以后统一处理。','留下规则码和待核对事项。当前不调整闸门，也不宣称检查通过。','memory'],
+ ['stack','后续跟进','新消息重新判定','下一轮按用户的新请求和实际权限重新判断。后续处理规则调整还需要遵守受保护路径的人工维护流程。','下一次复盘','先查看挂起项，再决定如何改进说明和拒绝提示。此次没有项目文件改动，无需提交。','close']
+ ]
+];
+let current=0;
+function renderStep(n){
+ const steps=cases[$('task').selectedIndex];
+ current=n;
+ const [,,title,description,user,answer,ref,build]=steps[n];
+ $('track').replaceChildren(...steps.map(([symbol,name],i)=>{
+  const b=document.createElement('button');
+  b.className='step'+(i<n?' past':'');
+  b.innerHTML='<span class="step-icon">'+icon(symbol)+'</span>'+name;
+  pressed(b,i===n);
+  b.onclick=()=>{renderStep(i);$('track').children[i].focus({preventScroll:true})};
+  return b;
+ }));
+ const line=(symbol,who,text)=>'<div class="line"><span class="avatar '+symbol+'">'+icon(symbol)+'</span><div><b>'+who+'</b><p>'+text+'</p></div></div>';
+ $('scene').innerHTML='<div><div class="row"><span class="mono secnum">0'+(n+1)+' / 06</span><span class="tag '+(build?'build':'')+'">'+(build?'BUILD':'PLAN')+'</span></div><h3>'+title+'</h3><p>'+description+'</p></div><div class="chat">'+line('user',n<3?'用户消息':n===5?'后续场景':'任务记录',user)+line('bot',n===5?'可继承的内容':'AI · 示例',answer)+'</div>';
+ $('learn').dataset.ref=ref;
+ $('prev').disabled=n===0;
+ $('next').innerHTML=n===5?'重新演示 '+icon('reset'):'下一步 '+icon('next');
+}
+$('task').onchange=()=>renderStep(0);
+$('prev').onclick=()=>renderStep(current-1);
+$('next').onclick=()=>renderStep((current+1)%6);
+renderStep(0);
+
+// 与 agent/hook/mode.py classify 保持一致，只判断文本，不访问会话槽。
+function classify(raw){
+ const t=raw.trim();
+ if(!t)return [false,'消息为空，尚未给出改动授权。'];
+ if(!/(?:^|[\s。，、；：！？.,;:!?])do$/.test(t)&&!/(?:^|\s)\/do$/.test(t))
+  return [false,'末尾没有独立小写 do 或 /do。大写、末尾多出的标点、与字母连写都不会触发授权。'];
+ const prefix=t.slice(0,-2);
+ if(/(?:不要|别|先别|暂不|不|勿|禁止|别急|先不)$/.test(prefix.trimEnd()))
+  return [false,'授权词前有中文否定词。'];
+ const words=prefix.toLowerCase().match(/[a-z']+/g)||[];
+ if(['not',"don't",'dont','no','never'].includes(words[words.length-1]))
+  return [false,'前文最后一个英文词表达否定。'];
+ const word=words.find(w=>/^(what|how|why|when|where|who|which|should|could|would|can|will|shall|may|might|must|to)$/.test(w));
+ if(word)return [false,'前文包含英文词 “'+word+'”。当前实现会检查整段前文，粘贴日志或英文说明也可能误触发。'];
+ const count=s=>prefix.split(s).length-1;
+ if(count('```')%2)return [false,'授权词还在未闭合的代码块中。'];
+ if(count('"')%2||count("'")%2||count('“')!==count('”')||count('「')!==count('」'))return [false,'前文的引号没有配对。'];
+ return [true,'末尾匹配 '+(t.endsWith('/do')?'/do':'do')+'，没有命中文本排除规则。这里只模拟字符串判定，实际操作还要经过工具闸门。'];
+}
+const presets=['先分析，不修改','修复登录回调 do','更新说明 /do','不要 do','优化。do','修复 do。','What should I do','参考 how to 文档 do'];
+function classifyInput(){
+ const msg=$('message').value;
+ const [build,reason]=classify(msg);
+ $('mode').textContent=build?'BUILD':'PLAN';
+ $('mode').style.color=build?'var(--ok)':'var(--purple)';
+ $('cap').className='pill'+(build?' allow':'');
+ $('cap').textContent=build?'本轮可改动':'只读分析';
+ $('reason').textContent=reason;
+ $('follow').textContent=build?'正常接线且会话有效时，允许在约定范围内编辑、测试和本地提交。下载另需授权，受保护路径、远端推送和宿主限制仍然有效。':'可查阅项目文件、回溯决策、给出方案，或使用挂起账本。若要实施改动，请在描述范围的消息末尾加独立 do。';
+ [...$('presets').children].forEach(b=>pressed(b,b.textContent===msg));
+}
+presets.forEach((p,i)=>{
+ const b=document.createElement('button');b.className='chip';b.textContent=p;
+ b.onclick=()=>{$('message').value=p;classifyInput()};$('presets').append(b);
+});
+$('message').oninput=classifyInput;
+$('message').value=presets[1];classifyInput();
+function switches(id,change){
+ const buttons=[...$(id).children];
+ buttons.forEach((button,i)=>button.onclick=()=>{buttons.forEach(b=>pressed(b,b===button));change(i)});
+}
+switches('labSwitch',i=>{$('messageLab').hidden=!!i;$('operationLab').hidden=!i});
+const operations=[
+ ['编辑业务文件','Edit · src/login.ts','R-PLAN-WRITE','','文件编辑需要本轮授权。','文件位于普通业务目录。'],
+ ['读取本地网页','Get-Content -LiteralPath .\\guide.html -Encoding UTF8','','','命令属于只读白名单。放行后仍需文件真实存在。'],
+ ['查询文档摘要','py -3 agent/docs/ai_doc.py --read-only brief','','','使用文档工具的只读入口。'],
+ ['新建文档条目','py -3 agent/docs/ai_doc.py new --kind decision --title "登录回调"','R-PLAN-SHELL','','新建条目会写入文档库。','可以新建条目，随后需要补全必填章节。'],
+ ['修改闸门源码','Write · agent/hook/gate.py','R-PLAN-PROTECTED','R-PROTECTED','治理路径受保护，需要人工维护。'],
+ ['让 AI 切换模式','AI 尝试写入模式状态（示例）','R-STATE-WRITE','R-STATE-WRITE','模式切换由宿主事件或人工终端管理。'],
+ ['查询 Git 状态','git status --short','','','只读查询，不会修改历史。'],
+ ['本地提交','git commit -m "fix login redirect"','R-PLAN-CMD','','写入提交历史需要授权。','闸门允许本地提交。先完成验证并核对暂存内容。'],
+ ['推送远端','向 origin 推送 main 分支（示例）','R-GIT-PUSH','R-GIT-PUSH','Git 策略优先检查。推送由用户在人工终端完成。'],
+ ['递归删除目录','递归移除 dist 目录（示例）','R-PLAN-SHELL','R-FS-RECURSIVE','命令包含删除操作。','删除守卫拒绝递归操作。'],
+ ['下载外部文件','HTTP 客户端请求外网文件（未获下载授权）','R-PLAN-CMD','R-NET-NOAUTH','plan 不允许下载命令。','授权改动不等于授权下载。'],
+ ['普通未知工具','UnknownTool · 无命令、路径或其他动作','R-PLAN-UNKNOWN','','plan 拒绝未识别工具。','未知工具未被一律拦下。假设其他守卫均未命中，宿主仍决定是否执行。']
+];
+operations.forEach(([title])=>$('operation').add(new Option(title)));
+function compare(){
+ const [,cmd,plan,build,p,b]=operations[$('operation').selectedIndex];
+ $('command').textContent=cmd;
+ $('results').innerHTML=[plan,build].map((rule,i)=>'<div class="entry" '+(!i?'style="padding-top:0;border:none"':'')+'><div class="between"><b class="mono">'+(i?'BUILD':'PLAN')+'</b><span class="pill '+(rule?'deny':'allow')+'">'+(rule?'拒绝':'放行')+'</span></div><span class="mono">'+(rule||'exit 0')+'</span><p>'+(i&&b?b:p)+'</p></div>').join('');
+}
+$('operation').onchange=compare;compare();
+</script>
+<script>
+const topics=[
+ ['gate','shield','授权闸门如何判断操作','agent/hook/gate.py · decide()',
+  ['消息与工具是两个事件','UserPromptSubmit 让 mode.py 按用户原话确定模式。每次接入的工具执行前，PreToolUse 让 gate.py 决定是否放行。默认退出码 0 放行，2 拒绝。'],
+  ['实际检查顺序','检查工具名 → 直接放行只读工具 → 分析命令 → Git 策略 → 治理状态写 → 未解析写目标 → plan 控制流归因 → 受保护路径 → plan 限制 → 删除与网络守卫 → 登记长时进程。不同工具只经过适用的检查。'],
+  ['边界','无有效状态通常回到 plan，仍可读取。未知工具在 plan 下拒绝，在 build 下还要看具体参数和其他守卫。只有宿主实际送来的事件才会被检查，do 不提升系统权限。']],
+ ['session','history','授权持续多久','agent/hook/mode.py · _common.py · gate.py',
+  ['普通会话','每条新消息重新判定。独立小写 do 或 /do 可以进入 build，下一条普通消息回到 plan。默认没有计时失效，mode_ttl_min 可设置绝对时限。不同会话各有自己的状态文件。'],
+  ['人工授权例外','工具调用会比较当前会话与人工通配槽的时间，取较新者，同一时间优先会话。没有会话 ID 的消息不写槽，工具事件仍可能读到人工通配授权。下载授权独立检查，普通新消息不会自动撤销。'],
+  ['事件缺失','若只接入 PreToolUse，已有状态可能继续生效。先检查宿主接线与信任，必要时由人工终端管理模式。AI 自行执行 mode.py set/reset 会被 R-STATE-WRITE 拒绝。']],
+ ['docs','file','文档资产与版本管理','agent/docs/ai_doc.py · skill/references/03-文档资产.md',
+  ['先读历史','新会话先看待办与最近更新，再按关键词搜索。D 表示决策，S 表示规范，M 表示手册，T 表示待办。类型和当前状态分开记录。'],
+  ['唯一写入口','用 ai_doc.py new 分配编号，edit 修改章节，set 更新状态和锚点，link 建立引用。docs.db 是本机工作库，不提交。docs.dump.sql 用来重建，export/ 提供 Markdown、JSON 和 HTML 阅读副本。'],
+  ['校验','写入后同步 dump、export，执行 check，确认 R1–R13 中适用的检查通过。R12 只有人工终端或 CI 显式使用 check --verify 才会执行可信命令。'],
+  ['cmd','py -3 agent/docs/ai_doc.py --read-only brief'],['cmd','py -3 agent/docs/ai_doc.py --read-only search 登录']],
+ ['index','book','短索引与知识库','AGENTS.md · agent/knowledge/README.md',
+  ['AGENTS.md 回答“去哪找”','写明项目定位、常用命令、模块、边界、场景入口与提交约定。建议控制在 6000 字符内，硬上限 8000。详细项目决策放到 agent/docs。'],
+  ['命中知识库才列候选','对照 triggers.json；没有清单就看场景入口。命中时先读库的使用说明与索引，列 3–8 个候选编号，再读匹配条目。未命中说明依据，不硬套。触发摘要只是提醒。'],
+  ['何时入库','能够迁移到其他项目的原则、方法和反例才进入知识库，同时维护索引与触发清单。外部经验记录来源、检索日期并核实适用范围。']],
+ ['memory','stack','下一次会话如何继承经验','agent/hook/mode.py · agent/hook/pending.py',
+  ['首轮摘要','存在可用的 export/00-索引.md 时，宿主消息事件可以为新会话注入文档摘要。后续仍须按需读取原文，摘要不会自动恢复全部聊天记录。'],
+  ['三个去向','“本项目登录后返回原路径”属于项目决策。“如何设计跳转回归用例”可沉淀为通用经验。“移动端登录尚未验证”进入挂起账本。'],
+  ['挂起到关闭','plan 可通过 pending.py add/list 登记或查看 P 编号。build 开工和交付前复核，转入文档或知识库后用 resolve 关联，放弃则用 drop 说明原因。登记本身不会自动执行任务。'],
+  ['cmd','py -3 agent/hook/pending.py list']],
+ ['deny','terminal','被拒后怎么排查','agent/hook/README.md · agent/hook/doctor.py',
+  ['先看是谁拒绝','R-PLAN-SHELL 指命令中存在无法确认为只读的部分；R-PLAN-WRITE 是写工具；R-PROTECTED 和 R-STATE-WRITE 涉及治理边界；R-NET-NOAUTH 表示缺少下载授权。'],
+  ['按拒绝原因处理','停止被拒的操作，保留规则码，说明影响与下一步。不要拆命令、换工具或换语言绕过。只有确实需要修改时才申请 do。受保护路径、宿主审批和沙箱限制不会因此消失。'],
+  ['区分执行错误','文件不存在或程序找不到等错误可能发生在闸门放行之后。核对报错来源和路径。若 Hook 未生效，分别核对消息上下文与工具审计。'],
+  ['cmd','py -3 agent/hook/doctor.py --denies']],
+ ['test','check','验证档位与停止条件','skill/references/01-模型与边界.md',
+  ['D · 纯文档或知识库','执行对应校验。若交付承诺可见的界面变化，还需要核对实际入口和目标。'],
+  ['T0 · 代码基线','编译或构建，运行受影响的自动化测试。'],
+  ['T1 · 行为变化','覆盖成功路径和两三个关键边界。隔离实例最多一个。'],
+  ['T2 · 界面可见','一次轻量冒烟核对入口与目标，不能只凭接口成功断言用户看得见。'],
+  ['T3 · 高风险变化','对跨模块协议、核心状态机或高风险迁移列出验收矩阵，按矩阵验证。'],
+  ['何时停止','满足本档和验收条件就停。失败先区分产品缺陷、测试脚本或环境问题。验证失败不提交。']],
+ ['close','git','交付、提交与发布','skill/references/06-版本控制与提交.md · tools/ci.py · tools/package.py',
+  ['日常交付','按内容判断项目文档、可复用经验和遗留项的去向。回执包含 docs、knowledge、todo、审查/场景四项。plan 标注待写入，已记录的挂起项报编号。'],
+  ['本地检查点','有改动且授权有效时，核对 git status 和实际差异，排除密钥、本地数据库、状态目录与备份。验证通过后再提交本次变更，报告提交号。推送和发布由用户决定并执行。'],
+  ['仅维护 agent-kit 时','回收真实项目反馈，区分框架与项目侧问题。先改源仓库并更新日志，按规定试跑，再完成 tools/ci.py 全量校验；tools/package.py 单向生成仓库外产物。普通项目任务无需重打包 agent-kit。'],
+  ['cmd','git status --short']]
+];
+function command(text){
+ const div=document.createElement('div'),pre=document.createElement('pre'),b=document.createElement('button');
+ div.className='cmd';pre.textContent=text;b.textContent='复制';
+ b.onclick=async()=>{
+  try{await navigator.clipboard.writeText(text);b.textContent='已复制'}
+  catch{const range=document.createRange();range.selectNodeContents(pre);const s=getSelection();s.removeAllRanges();s.addRange(range);b.textContent='请手动复制'}
+  setTimeout(()=>b.textContent='复制',2000);
+ };
+ div.append(pre,b);return div;
+}
+topics.forEach(([id,symbol,title,source,...items])=>{
+ const d=document.createElement('details');d.id='ref-'+id;
+ d.innerHTML='<summary>'+icon(symbol)+title+icon('down')+'</summary>';
+ const body=document.createElement('div'),dl=document.createElement('dl');
+ body.append(dl);
+ for(const [k,v] of items){
+  if(k==='cmd')body.append(command(v));
+  else{const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;dl.append(dt,dd)}
+ }
+ const src=document.createElement('p');src.className='source';src.textContent=source;body.append(src);d.append(body);$('refs').append(d);
+});
+function filterTopics(){
+ const term=$('query').value.trim().toLowerCase();
+ let count=0;
+ for(const d of $('refs').children){
+  d.hidden=!d.textContent.toLowerCase().includes(term);
+  d.open=!d.hidden&&!!term;if(!d.hidden)count++;
+ }
+ $('empty').hidden=count>0;
+}
+$('query').oninput=filterTopics;
+$('clear').onclick=()=>{$('query').value='';filterTopics();$('query').focus()};
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-ref]');if(!b)return;
+ $('query').value='';filterTopics();
+ const d=$('ref-'+b.dataset.ref);d.open=true;d.scrollIntoView({block:'start'});d.firstElementChild.focus({preventScroll:true});
+});
+const pkg='py -3 "..\\agent-kit-skill\\scripts\\';
+function setupHost(i){
+ const install=pkg+'install.py" --target . --host '+['codex','trae','trae,codex'][i];
+ $('dry').replaceChildren(command(install+' --dry-run'));
+ $('install').replaceChildren(command(install));
+ $('codex').hidden=i===1;$('trae').hidden=i===0;
+}
+setupHost(0);switches('hosts',setupHost);
+$('verify').append(command(pkg+'verify.py" --target .'));
+$('doctor').append(command('py -3 agent/hook/doctor.py'));
+$('installBtn').onclick=()=>{$('setup').showModal();$('setup').scrollTop=0};
+$('close').onclick=()=>$('setup').close();
+$('setup').onclick=e=>{const d=$('setup'),r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()};
+$('theme').onclick=()=>{
+ const night=document.documentElement.classList.toggle('night');
+ $('theme').innerHTML=icon(night?'sun':'moon');
+ $('theme').setAttribute('aria-label',night?'切换浅色模式':'切换深色模式');
+};
+function menu(open){$('nav').classList.toggle('show',open);$('menu').setAttribute('aria-expanded',open);$('menu').innerHTML=icon(open?'x':'menu')}
+$('menu').onclick=()=>menu(!$('nav').classList.contains('show'));
+$('nav').onclick=()=>menu(false);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')menu(false)});
+function activeNav(){
+ const links=[...$('nav').children];
+ let current=links[0];
+ for(const a of links)if($(a.hash.slice(1)).getBoundingClientRect().top<=130)current=a;
+ if(scrollY+innerHeight>=document.documentElement.scrollHeight-2)current=links[links.length-1];
+ for(const a of links)if(a===current)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');
+}
+addEventListener('scroll',activeNav,{passive:true});activeNav();
+</script>
+</body>
+</html>
