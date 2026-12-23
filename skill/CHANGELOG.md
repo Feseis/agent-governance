@@ -17,7 +17,7 @@
 
 ## 2026-12-23（git 推送策略调整：默认不推送，build 授权后允许普通 push）
 
-- 改动：D-034 修订 D-009 推送口径。`gate.py` 的 `_git_policy_deny` 按模式分流：plan 下 `git push` 仍拒（`R-GIT-PUSH`，提示默认不推送、需 do 授权）；build 下普通 `git push` 放行；force push（`--force`/`-f`/`--force-with-lease`/`--force-if-includes`）仍拒；`R-GIT-REMOTE` 与 `R-GIT-REWRITE` 不变。`selftest.py` case 69 改为 plan 拒/build 普通放行/force 拒；`agent/hook/README.md`、模板/示例/根 AGENTS、README、SKILL、references/01/03/04/06、使用说明书 §4.7、workflow.html、CONTRIBUTING 与 `tools/check_consistency.py` 口径同步为「默认不推送，do 授权后可普通 push；force/remote/rewrite/发布仍归用户」。
+- 改动：D-034 修订 D-009 推送口径。`gate.py` 的 `_git_policy_deny` 按模式分流：plan 下 `git push` 仍拒（`R-GIT-PUSH`，提示默认不推送、需 do 授权）；build 下普通 `git push` 放行；force push（`--force`/`-f`/`--force-with-lease`/`--force-if-includes`）仍拒；`R-GIT-REMOTE` 与 `R-GIT-REWRITE` 不变。`selftest.py` case 69 改为 plan 拒/build 普通放行/force 拒；`agent/hook/README.md`、模板/示例/根 AGENTS、README、SKILL、references/01/03/04/06、使用说明书 §4.7、workflow.html、CONTRIBUTING 与 `tools/check_consistency.py` 口径同步为「默认不推送，do 授权后可普通 push；force/remote/rewrite/发布仍归用户」。同时修复 GitHub Actions Windows runner 的 cp1252 输出编码：`tools/ci.py` 强制 UTF-8 输出，workflow 设置 `PYTHONUTF8`/`PYTHONIOENCODING`。
 - 升级：源仓库在人工终端运行 `py -3 tools/apply_hook_patch.py` 后跑 `py -3 agent/hook/selftest.py`、`py -3 tools/ci.py`；下游升级用产物 `install.py --only hook --force --host none` 并同步 AGENTS.md 提交/推送段。
 - 验证：`python agent/hook/selftest.py`（104/104）、`python agent/docs/selftest_docs.py`（31/31）、`python tools/check_consistency.py`、`python tools/ci.py`。
 
