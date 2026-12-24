@@ -41,6 +41,23 @@ LEGACY_HOOK_SCRIPTS = {
     "UserPromptSubmit": "agent/hook/mode.py set --stdin-json",
     "PreToolUse": "agent/hook/gate.py",
 }
+
+
+def workbuddy_v1_command(event: str) -> str:
+    """上一版 WorkBuddy 模板命令：从 cwd 的 Git 根定位脚本（hook 子进程 cwd 非仓库根，已弃用）。"""
+    script, tail = (("agent/hook/mode.py", " set --stdin-json")
+                    if event == "UserPromptSubmit" else ("agent/hook/gate.py", ""))
+    return (
+        'root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); '
+        '[ -f "$root/%s" ] || exit 0; '
+        'py=; for p in python3 python; do c=$(command -v "$p" 2>/dev/null); '
+        'case "$c" in ""|*[Ww]indows[Aa]pps*) ;; *) py="$c"; break;; esac; done; '
+        'if [ -n "$py" ]; then AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy '
+        '"$py" -X utf8 "$root/%s"%s; else AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy '
+        'py -3 -X utf8 "$root/%s"%s; fi'
+    ) % (script, script, tail, script, tail)
+
+
 LEGACY_HOOK_COMMANDS = {
     "trae": {
         event: {"$env:AGENT_KIT_HOST='1'; py -3 " + script}
@@ -53,7 +70,8 @@ LEGACY_HOOK_COMMANDS = {
     },
     "workbuddy": {
         event: {"AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy py -3 " + script,
-                "AGENT_KIT_HOST=1 py -3 " + script}
+                "AGENT_KIT_HOST=1 py -3 " + script,
+                workbuddy_v1_command(event)}
         for event, script in LEGACY_HOOK_SCRIPTS.items()
     },
 }
@@ -220,25 +238,49 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -
 
 
 def merge_host_hook(host: str, event: str, bucket: list, group: dict) -> bool:
-    """原位升级已分发的命令，保留同组的其他 hook 和用户配置。"""
+    """原位升级已分发的命令，保留同组的其他 hook 和用户配置；重复的旧分发条目收敛为一条。"""
     desired = group["hooks"][0]
     known_commands = LEGACY_HOOK_COMMANDS[host].get(event, set()) | {desired["command"]}
     if host in ("codex", "workbuddy"):
         known_commands.add(desired["command"].replace(" AGENT_KIT_ADAPTER=%s" % host, ""))
     fields = HOST_COMMAND_FIELDS[host]
+    matched = None
+    changed = False
+    kept_groups = []
     for existing_group in bucket:
-        entries = existing_group.get("hooks") if isinstance(existing_group, dict) else None
-        for entry in entries if isinstance(entries, list) else []:
-            if not isinstance(entry, dict) or entry.get("type") != "command":
+        if not isinstance(existing_group, dict) or not isinstance(
+                existing_group.get("hooks"), list):
+            kept_groups.append(existing_group)
+            continue
+        entries = existing_group["hooks"]
+        kept_entries = []
+        for entry in entries:
+            if (isinstance(entry, dict) and entry.get("type") == "command"
+                    and entry.get("command") in known_commands):
+                if matched is None:
+                    matched = entry
+                    kept_entries.append(entry)
+                else:
+                    changed = True
                 continue
-            if entry.get("command") not in known_commands:
-                continue
-            updates = {key: desired[key] for key in fields if key in desired}
-            changed = any(entry.get(key) != value for key, value in updates.items())
-            entry.update(updates)
-            return changed
-    bucket.append(group)
-    return True
+            kept_entries.append(entry)
+        if entries and not kept_entries:
+            changed = True
+            continue
+        if len(kept_entries) != len(entries):
+            existing_group = dict(existing_group)
+            existing_group["hooks"] = kept_entries
+        kept_groups.append(existing_group)
+    if changed:
+        bucket[:] = kept_groups
+    if matched is None:
+        bucket.append(group)
+        return True
+    updates = {key: desired[key] for key in fields if key in desired}
+    if any(matched.get(key) != value for key, value in updates.items()):
+        matched.update(updates)
+        changed = True
+    return changed
 
 
 def split_sections(md: str) -> list:

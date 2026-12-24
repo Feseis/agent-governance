@@ -277,6 +277,38 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     run("重复执行 WorkBuddy 接线升级", wb_upgrade)
     if wb_path.read_bytes() != wb_upgraded:
         raise CiError("重复升级修改了 WorkBuddy 接线")
+    # 上一版模板（从 cwd 的 Git 根定位）原位替换为新命令
+    new_prefix = ('root="${CODEBUDDY_PROJECT_DIR:-$(pwd)}"; root=$(git -C "$root" '
+                  'rev-parse --show-toplevel 2>/dev/null || printf \'%s\' "$root"); ')
+    old_prefix = "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); "
+    wb_v1 = json.loads(wb_upgraded)
+    for event in ("UserPromptSubmit", "PreToolUse"):
+        entry = wb_v1["hooks"][event][0]["hooks"][0]
+        if not entry["command"].startswith(new_prefix):
+            raise CiError("WorkBuddy 新模板命令前缀异常：%s" % event)
+        entry["command"] = old_prefix + entry["command"][len(new_prefix):]
+    wb_path.write_text(json.dumps(wb_v1, ensure_ascii=False), encoding="utf-8")
+    run("原位升级上一版 WorkBuddy 模板命令", wb_upgrade)
+    if json.loads(wb_path.read_bytes()) != json.loads(wb_upgraded):
+        raise CiError("上一版 WorkBuddy 模板命令未原位替换")
+    # 重复分发的同命令条目收敛为一条，保留自定义 hook
+    wb_dup = json.loads(wb_upgraded)
+    for event in ("UserPromptSubmit", "PreToolUse"):
+        first = wb_dup["hooks"][event][0]
+        wb_dup["hooks"][event].insert(0, json.loads(json.dumps(first)))
+    wb_path.write_text(json.dumps(wb_dup, ensure_ascii=False), encoding="utf-8")
+    run("收敛重复的 WorkBuddy 分发条目", wb_upgrade)
+    wb_fixed = json.loads(wb_path.read_bytes())
+    for event in ("UserPromptSubmit", "PreToolUse"):
+        entries = [entry for group in wb_fixed["hooks"][event]
+                   for entry in group.get("hooks", [])
+                   if isinstance(entry, dict) and "AGENT_KIT_ADAPTER=workbuddy" in
+                   entry.get("command", "")]
+        if len(entries) != 1:
+            raise CiError("重复的 WorkBuddy 条目未收敛：%s（剩 %d 条）" % (event, len(entries)))
+    if not any(custom in group.get("hooks", [])
+               for group in wb_fixed["hooks"]["PreToolUse"]):
+        raise CiError("收敛重复条目时丢失自定义 hook")
 
     for event in legacy:
         installed["hooks"][event][0]["hooks"].append(custom)

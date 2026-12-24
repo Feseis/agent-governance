@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（修正：WorkBuddy hook 命令用 `CODEBUDDY_PROJECT_DIR` 定位仓库——hook 子进程 cwd 不是仓库根）
+
+- 改动：实测 WorkBuddy 桌面端重启后已按用户级 `settings.json` 执行 `PreToolUse`/`UserPromptSubmit`（宿主日志有 `[HookExecutor] spawn ... agent/hook/gate.py`），但 hook 子进程继承的是桌面进程 cwd，`git rev-parse --show-toplevel` 失败后回落到非仓库目录，被 `[ -f "$root/agent/hook/<脚本>" ] || exit 0` 静默放行，审计与会话槽无记录。模板 `assets/hooks/workbuddy.json` 两条命令改为 `root="${CODEBUDDY_PROJECT_DIR:-$(pwd)}"` 再 `git -C "$root" rev-parse --show-toplevel` 回退（`CODEBUDDY_PROJECT_DIR` 由 harness `prepareEnvironment` 按会话 cwd 注入）；`references/02-宿主接入.md` 同步说明。安装器 `skill/scripts/install.py` 把上一版 workbuddy 模板命令加入 `LEGACY_HOOK_COMMANDS`（`workbuddy_v1_command`），`merge_host_hook` 改为原位替换并把重复分发的同命令条目收敛为一条、保留同组自定义 hook；`tools/ci.py` 增加「上一版模板命令原位替换」与「重复条目收敛」两个 smoke 校验。
+- 升级：源仓库人工终端 `py -3 tools/package.py --to ..\agent-kit-skill` → `py -3 ..\agent-kit-skill\scripts\install.py --target . --host workbuddy`（原位替换旧模板命令并把重复条目收敛为一条，重写用户级 `settings.json`，保留原设置并备份）→ 重启 WorkBuddy → 发消息复检 `doctor.py` 与 `mode.py get`。
+- 验证：`py -3 tools/ci.py`、`py -3 agent/hook/selftest.py`（107/107）；宿主侧：重启后 `audit.jsonl` 出现 `adapter=workbuddy` 记录与 `workbuddy:<sid>` 会话槽。
+
 ## 2026-12-24（修正：WorkBuddy hooks 改写用户级 settings.json——CLI `--setting-sources user` 只加载用户级）
 
 - 改动：实测 WorkBuddy 桌面端 CLI 以 `--setting-sources user` 启动，只加载用户级 `settings.json`（桌面端 `~/.workbuddy-ai/settings.json`，`$WORKBUDDY_CONFIG_DIR` 优先），项目级 `<repo>/.codebuddy/settings.json` 不参与加载（上一条按项目级写入导致 hook 未启动，已被本条取代）。安装器 `workbuddy` 宿主改为写用户级 `settings.json`：合并 `hooks` 键、保留原有设置键（`sandbox`/`enabledPlugins` 等）与已有 hooks、首次写入备份为 `settings.json.bak-<摘要>`、重复执行幂等，不再写目标仓库 `.codebuddy/`；模板 `assets/hooks/workbuddy.json` 两条命令先按 Git 根目录检查 `agent/hook/<脚本>` 存在才执行，非 agent-kit 仓库静默 `exit 0`。`tools/ci.py` 用临时 `WORKBUDDY_CONFIG_DIR` 隔离验证（含保留原设置、备份、不写仓库 `.codebuddy/`）。规则层以 `tools/workbuddy-user-settings.patch` 交接：`doctor.py` 改查用户级 `settings.json`（`WORKBUDDY_CONFIG_DIR` 优先，回落 `~/.workbuddy-ai`/`~/.workbuddy`/`~/.codebuddy`，兼容旧项目级文件；需含两个 hook 脚本才提示）、提示文案改为重启或新会话确认；`selftest.py` 用例 107 同步；`agent/hook/README.md` 同步。同步 `README.md`、`SKILL.md`、`references/02`/`04`/`05`、`docs/使用说明书.md`、`docs/workflow.html`、`UPSTREAM.md.template`、`prompts/06-反馈.md`；D-039 修订、T-028 更新。
