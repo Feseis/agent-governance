@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（修复：WorkBuddy 双版本并存时 hooks 只装进旧配置目录，CN 版不生效）
+
+- 改动：实测同机可同时运行 WorkBuddy_AI（配置目录 `~/.workbuddy-ai`）与 WorkBuddy_CN（`~/.workbuddy`），两者各自只读自己的用户级 `settings.json`；原 `workbuddy_settings_path()` 只要检测到 `~/.workbuddy-ai` 就不再写 `~/.workbuddy`，导致 CN 实例没有 hooks。改为 `workbuddy_settings_paths()`：`$WORKBUDDY_CONFIG_DIR` 优先（单路径）；未设置时返回所有已存在的 `~/.workbuddy-ai`、`~/.workbuddy`，都不存在才回落 `~/.workbuddy`。安装器 `merge_hooks` 对每个目录分别合并/备份并汇总结果（重复分发的旧条目仍收敛为一条）；`_installation.replace()` 遇到宿主进程打开 `settings.json`（`os.replace` 报 WinError 5）时退回原位覆写；`host_configuration()` 多目录摘要再合成（单目录语义不变）。同步 `skill/SKILL.md`、`skill/references/02`/`04`/`05`、`docs/使用说明书.md`；受保护 `agent/hook/README.md` 以 `tools/workbuddy-multi-settings.patch` 交接（同时补齐其 WorkBuddy 段落的用户级路径说明）。
+- 升级：AI 版已生效无需操作；CN 版补装用新版产物 `scripts/install.py --target . --host workbuddy`（或默认 `trae,codex,workbuddy`），写入后重启 WorkBuddy 或开新会话确认，`doctor.py` 看 host 调用记录。源仓库由人工终端 `git apply tools/workbuddy-multi-settings.patch` 更新 `agent/hook/README.md`。
+- 验证：`py -3 agent/hook/selftest.py`（107/107）、`py -3 agent/docs/selftest_docs.py`（34/34）、`py -3 agent/docs/ai_doc.py check`、`py -3 tools/check_consistency.py`、`py -3 tools/ci.py`；实机：写入 `~/.workbuddy/settings.json` 后当前会话 `doctor.py` 判定通过，`audit.jsonl` 出现 `adapter=workbuddy` 的 `host=true` 放行与 `R-PLAN-WRITE` 拒绝记录。
+
 ## 2026-12-24（修正：WorkBuddy hook 命令用 `CODEBUDDY_PROJECT_DIR` 定位仓库——hook 子进程 cwd 不是仓库根）
 
 - 改动：实测 WorkBuddy 桌面端重启后已按用户级 `settings.json` 执行 `PreToolUse`/`UserPromptSubmit`（宿主日志有 `[HookExecutor] spawn ... agent/hook/gate.py`），但 hook 子进程继承的是桌面进程 cwd，`git rev-parse --show-toplevel` 失败后回落到非仓库目录，被 `[ -f "$root/agent/hook/<脚本>" ] || exit 0` 静默放行，审计与会话槽无记录。模板 `assets/hooks/workbuddy.json` 两条命令改为 `root="${CODEBUDDY_PROJECT_DIR:-$(pwd)}"` 再 `git -C "$root" rev-parse --show-toplevel` 回退（`CODEBUDDY_PROJECT_DIR` 由 harness `prepareEnvironment` 按会话 cwd 注入）；`references/02-宿主接入.md` 同步说明。安装器 `skill/scripts/install.py` 把上一版 workbuddy 模板命令加入 `LEGACY_HOOK_COMMANDS`（`workbuddy_v1_command`），`merge_host_hook` 改为原位替换并把重复分发的同命令条目收敛为一条、保留同组自定义 hook；`tools/ci.py` 增加「上一版模板命令原位替换」与「重复条目收敛」两个 smoke 校验。

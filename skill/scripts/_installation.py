@@ -17,25 +17,30 @@ HOST_FILES = {
     "trae": Path(".trae") / "hooks.json",
     "codex": Path(".codex") / "hooks.json",
 }
-# WorkBuddy 桌面端以 --setting-sources user 启动，只加载用户级 settings.json
+# WorkBuddy 桌面端以 --setting-sources user 启动，只加载用户级 settings.json。
+# 同机可并存 AI 版（~/.workbuddy-ai）与 CN 版（~/.workbuddy），各自只读自己的配置目录。
 WORKBUDDY_HOST = "workbuddy"
+WORKBUDDY_DIRS = (".workbuddy-ai", ".workbuddy")
 HOST_NAMES = ("trae", "codex", WORKBUDDY_HOST)
 
 
-def workbuddy_settings_path():
-    """WorkBuddy 用户级 settings.json：$WORKBUDDY_CONFIG_DIR 优先，桌面端为 ~/.workbuddy-ai。"""
+def workbuddy_settings_paths():
+    """WorkBuddy 用户级 settings.json 列表：$WORKBUDDY_CONFIG_DIR 优先（单一路径）；
+    否则返回所有已存在的桌面端配置目录（AI 版与 CN 版并存时两个都写），都没有时回落 ~/.workbuddy。"""
     configured = os.environ.get("WORKBUDDY_CONFIG_DIR", "").strip()
     if configured:
-        base = Path(configured).expanduser()
-    else:
-        home = Path.home()
-        if (home / ".workbuddy-ai").is_dir():
-            base = home / ".workbuddy-ai"
-        elif (home / ".workbuddy").is_dir():
-            base = home / ".workbuddy"
-        else:
-            base = home / ".codebuddy"
-    return base / "settings.json"
+        return [Path(configured).expanduser() / "settings.json"]
+    home = Path.home()
+    existing = [home / name / "settings.json"
+                for name in WORKBUDDY_DIRS if (home / name).is_dir()]
+    if existing:
+        return existing
+    return [home / ".workbuddy" / "settings.json"]
+
+
+def workbuddy_settings_path():
+    """单路径入口：取 workbuddy_settings_paths() 的第一个。"""
+    return workbuddy_settings_paths()[0]
 
 
 def host_path(host, root):
@@ -43,6 +48,19 @@ def host_path(host, root):
     if host == WORKBUDDY_HOST:
         return workbuddy_settings_path()
     return Path(root) / HOST_FILES[host]
+
+
+def host_configuration(host, root):
+    """宿主配置摘要：workbuddy 多目录时对全部 settings.json 摘要再合成，单目录与旧版一致。"""
+    if host == WORKBUDDY_HOST:
+        paths = workbuddy_settings_paths()
+        if len(paths) == 1:
+            return digest(content(paths[0]))
+        parts = [digest(content(path)) or "" for path in paths]
+        if not any(parts):
+            return None
+        return digest("\n".join(parts).encode("ascii"))
+    return digest(content(Path(root) / HOST_FILES[host]))
 
 
 def digest(data):
@@ -80,7 +98,14 @@ def replace(path, data):
             temporary.write(data)
             temporary.flush()
             os.fsync(temporary.fileno())
-        os.replace(name, path)
+        try:
+            os.replace(name, path)
+        except PermissionError:
+            # 宿主进程正打开目标（如运行中的 WorkBuddy 持有 settings.json）时无法原子替换，退回原位覆写。
+            with open(path, "wb") as target:
+                target.write(data)
+                target.flush()
+                os.fsync(target.fileno())
     finally:
         if name and Path(name).exists():
             Path(name).unlink()
@@ -250,7 +275,7 @@ def inventory(transaction, assets, selected, source_package, hosts):
             current = digest(transaction.get(rel))
             changed = rel in transaction.files or rel.as_posix() in pending
         else:
-            current = digest(content(host_path(host, transaction.root)))
+            current = host_configuration(host, transaction.root)
             changed = hosts.get(host) == "已写入"
         previous = old.get("hosts", {}).get(host, {})
         result = hosts.get(host, "本次未操作")
@@ -282,7 +307,7 @@ def inspect(root, assets=None):
     hosts = {}
     for name in HOST_NAMES:
         entry = record.get("hosts", {}).get(name, {})
-        actual = digest(content(host_path(name, root)))
+        actual = host_configuration(name, root)
         hosts[name] = {**entry, "actual": actual, "trust": (
             entry.get("trust", "未知") if actual == entry.get("configuration") else "未知")}
     return {"record": record, "changed": changed, "hosts": hosts, "actuals": actuals,

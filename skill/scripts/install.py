@@ -190,35 +190,30 @@ def copy_agent(target: Path, dry: bool, force: bool, only=None, publication=None
     return copied, skipped
 
 
-def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -> str:
-    src = ASSETS / "hooks" / ("%s.json" % host)
+def merge_one_settings(path: Path, target: Path, host: str, ours: dict, dry: bool, publication=None) -> tuple:
+    """把模板 hooks 合并进单个配置文件，返回 (状态说明, 是否写入)。"""
     external = host not in HOST_FILES
-    path = installation.host_path(host, target) if external else target / HOST_FILES[host]
-    if not src.is_file():
-        return "缺少模板 assets/hooks/%s.json（请用打包产物执行）" % host
-    ours = json.loads(src.read_text(encoding="utf-8"))
-
     if path.exists():
         try:
             cur = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
             return "目标 %s 不是合法 JSON，已跳过（请手动合并 assets/hooks/%s.json）" % (
-                path.name, host)
+                path.name, host), False
         if not isinstance(cur, dict):
-            return "目标 %s 结构异常，已跳过" % path.name
+            return "目标 %s 结构异常，已跳过" % path.name, False
         if host == "trae":
             cur.setdefault("version", 1)
         cur.setdefault("hooks", {})
         if not isinstance(cur["hooks"], dict) or any(
                 not isinstance(cur["hooks"].get(event, []), list) for event in ours["hooks"]):
-            return "目标 %s 事件结构异常，已跳过" % path.name
+            return "目标 %s 事件结构异常，已跳过" % path.name, False
         changed = False
         for event, groups in ours["hooks"].items():
             bucket = cur["hooks"].setdefault(event, [])
             for group in groups:
                 changed |= merge_host_hook(host, event, bucket, group)
         if not changed:
-            return "已存在，未改动"
+            return "已存在，未改动", False
         data = cur
     else:
         data = ours
@@ -232,9 +227,35 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -
                 installation.replace(backup, old)
         if not dry:
             installation.replace(path, encoded)
-        return str(path)
+        return str(path), True
     put_file(target, path, encoded, dry, publication)
-    return str(path)
+    return str(path), True
+
+
+def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -> str:
+    src = ASSETS / "hooks" / ("%s.json" % host)
+    external = host not in HOST_FILES
+    if not src.is_file():
+        return "缺少模板 assets/hooks/%s.json（请用打包产物执行）" % host
+    ours = json.loads(src.read_text(encoding="utf-8"))
+    if external:
+        paths = installation.workbuddy_settings_paths()
+    else:
+        paths = [target / HOST_FILES[host]]
+    written, messages = [], []
+    for path in paths:
+        result, did_write = merge_one_settings(path, target, host, ours, dry, publication)
+        if did_write:
+            written.append(result)
+        else:
+            messages.append(result)
+    if written:
+        if len(written) == 1:
+            return written[0]
+        return "已写入：" + "、".join(written)
+    if messages and all(msg == "已存在，未改动" for msg in messages):
+        return "已存在，未改动"
+    return "；".join(messages) if messages else "已存在，未改动"
 
 
 def merge_host_hook(host: str, event: str, bucket: list, group: dict) -> bool:
@@ -371,7 +392,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", default=DEFAULT_HOSTS,
                    help="宿主配置（逗号分隔）：trae 写 .trae/hooks.json、"
                         "codex 写 .codex/hooks.json、workbuddy 写用户级 "
-                        "settings.json（~/.workbuddy-ai 或 $WORKBUDDY_CONFIG_DIR）、"
+                        "settings.json（$WORKBUDDY_CONFIG_DIR 优先；否则写入已存在的 "
+                        "~/.workbuddy-ai 与 ~/.workbuddy）、"
                         "none 只拷代码；默认 %s" % DEFAULT_HOSTS)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--rollback", action="store_true", help="在人工终端恢复未完成安装的文件")
@@ -489,7 +511,7 @@ def main() -> int:
             changed.append("agent")
         for host, result in hook_results:
             if host not in HOST_FILES:
-                if result == str(installation.host_path(host, target)):
+                if result and not result.startswith(("已存在", "已跳过", "缺少")):
                     external_written.append((host, result))
                 continue
             if result and not result.startswith(("已存在", "已跳过", "缺少")):
@@ -510,7 +532,8 @@ def main() -> int:
         if host in HOST_FILES:
             host_actions[host] = "已写入" if HOST_FILES[host] in plan.files else result
         else:
-            host_actions[host] = "已写入" if result == str(installation.host_path(host, target)) else result
+            host_actions[host] = ("已写入" if result and not result.startswith(
+                ("已存在", "已跳过", "缺少")) else result)
     record = installation.inventory(plan, ASSETS, only or installation.COMPONENTS, source, host_actions)
     plan.put(installation.INVENTORY, installation.encode(record))
     if installation.INVENTORY in plan.files and "agent" not in changed:
@@ -519,11 +542,12 @@ def main() -> int:
         plan.apply({"package": source, "only": sorted(only), "hosts": sorted(hosts),
                     "force": args.force, "append_agents": args.append_agents})
 
-    for host, path in external_written:
+    for host, result in external_written:
+        detail = result if result.startswith("已写入：") else "已写入 %s" % result
         if args.dry_run:
-            say("\n用户级配置（dry-run，未写入）：%s -> %s" % (host, path))
+            say("\n用户级配置（dry-run，未写入）：%s -> %s" % (host, detail))
         else:
-            say("\n用户级配置：%s 已写入 %s（不在目标仓库内，无需 git add；原设置已保留并备份为 .bak-*）" % (host, path))
+            say("\n用户级配置：%s %s（不在目标仓库内，无需 git add；原设置已保留并备份为 .bak-*）" % (host, detail))
 
     if changed:
         script = Path(__file__).resolve()

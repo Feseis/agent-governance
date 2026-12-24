@@ -37,7 +37,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 
 `AGENTS.md` 已存在时默认不改原文，只提示缺失章节；显式加 `--append-agents` 才追加（追加前备份为 `AGENTS.md.bak-<时间戳>`）。
 
-`install.py --host` 默认 `trae,codex,workbuddy`（三个宿主都写，互不依赖；WorkBuddy 写用户级 `settings.json`——桌面端 `~/.workbuddy-ai/settings.json`，`$WORKBUDDY_CONFIG_DIR` 优先，CLI 以 `--setting-sources user` 启动、不读项目级 `.codebuddy/settings.json`；模板产物 `assets/hooks/workbuddy.json`，POSIX bash 命令由 WorkBuddy 内置 PortableGit `bash.exe` 执行）；只要一个宿主就写 `--host trae`、`--host codex` 或 `--host workbuddy`，`--host none` 只拷代码。其他宿主按 `references/02-宿主接入.md` 改写，形状一样，差别在文件位置、信任机制与环境变量语法。
+`install.py --host` 默认 `trae,codex,workbuddy`（三个宿主都写，互不依赖；WorkBuddy 写用户级 `settings.json`——`$WORKBUDDY_CONFIG_DIR` 优先，否则写所有已存在的桌面端配置目录 AI 版 `~/.workbuddy-ai` 与 CN 版 `~/.workbuddy`，两者都不存在则回落 `~/.workbuddy`；CLI 以 `--setting-sources user` 启动、不读项目级 `.codebuddy/settings.json`；模板产物 `assets/hooks/workbuddy.json`，POSIX bash 命令由 WorkBuddy 内置 PortableGit `bash.exe` 执行，只有被写入配置的那个发行版会加载 hook）；只要一个宿主就写 `--host trae`、`--host codex` 或 `--host workbuddy`，`--host none` 只拷代码。其他宿主按 `references/02-宿主接入.md` 改写，形状一样，差别在文件位置、信任机制与环境变量语法。
 
 ## 2 改 AGENTS.md（只写四样 + 一条动作规则）
 
