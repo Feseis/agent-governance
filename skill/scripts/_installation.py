@@ -16,8 +16,33 @@ COMPONENTS = ("hook", "docs", "knowledge")
 HOST_FILES = {
     "trae": Path(".trae") / "hooks.json",
     "codex": Path(".codex") / "hooks.json",
-    "workbuddy": Path(".codebuddy") / "settings.json",
 }
+# WorkBuddy 桌面端以 --setting-sources user 启动，只加载用户级 settings.json
+WORKBUDDY_HOST = "workbuddy"
+HOST_NAMES = ("trae", "codex", WORKBUDDY_HOST)
+
+
+def workbuddy_settings_path():
+    """WorkBuddy 用户级 settings.json：$WORKBUDDY_CONFIG_DIR 优先，桌面端为 ~/.workbuddy-ai。"""
+    configured = os.environ.get("WORKBUDDY_CONFIG_DIR", "").strip()
+    if configured:
+        base = Path(configured).expanduser()
+    else:
+        home = Path.home()
+        if (home / ".workbuddy-ai").is_dir():
+            base = home / ".workbuddy-ai"
+        elif (home / ".workbuddy").is_dir():
+            base = home / ".workbuddy"
+        else:
+            base = home / ".codebuddy"
+    return base / "settings.json"
+
+
+def host_path(host, root):
+    """宿主配置文件路径：trae/codex 在目标仓库内，workbuddy 在用户级配置目录。"""
+    if host == WORKBUDDY_HOST:
+        return workbuddy_settings_path()
+    return Path(root) / HOST_FILES[host]
 
 
 def digest(data):
@@ -219,10 +244,15 @@ def inventory(transaction, assets, selected, source_package, hosts):
         result = ("匹配来源包" if matches else "有差异或缺失") if component in selected else "本次未选择"
         groups[component] = {"source": source, "files": actual, "result": result}
     observed = {}
-    for host, path in HOST_FILES.items():
-        current = digest(transaction.get(path))
+    for host in HOST_NAMES:
+        if host in HOST_FILES:
+            rel = HOST_FILES[host]
+            current = digest(transaction.get(rel))
+            changed = rel in transaction.files or rel.as_posix() in pending
+        else:
+            current = digest(content(host_path(host, transaction.root)))
+            changed = hosts.get(host) == "已写入"
         previous = old.get("hosts", {}).get(host, {})
-        changed = path in transaction.files or path.as_posix() in pending
         result = hosts.get(host, "本次未操作")
         if changed:
             result = "已写入"
@@ -250,9 +280,9 @@ def inspect(root, assets=None):
         changed[name] = [path for path, code in entry["files"].items()
                          if digest(publication.get(path)) != code]
     hosts = {}
-    for name, path in HOST_FILES.items():
+    for name in HOST_NAMES:
         entry = record.get("hosts", {}).get(name, {})
-        actual = digest(publication.get(path))
+        actual = digest(content(host_path(name, root)))
         hosts[name] = {**entry, "actual": actual, "trust": (
             entry.get("trust", "未知") if actual == entry.get("configuration") else "未知")}
     return {"record": record, "changed": changed, "hosts": hosts, "actuals": actuals,

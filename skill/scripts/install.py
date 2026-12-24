@@ -174,7 +174,8 @@ def copy_agent(target: Path, dry: bool, force: bool, only=None, publication=None
 
 def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -> str:
     src = ASSETS / "hooks" / ("%s.json" % host)
-    path = target / HOST_FILES[host]
+    external = host not in HOST_FILES
+    path = installation.host_path(host, target) if external else target / HOST_FILES[host]
     if not src.is_file():
         return "缺少模板 assets/hooks/%s.json（请用打包产物执行）" % host
     ours = json.loads(src.read_text(encoding="utf-8"))
@@ -205,6 +206,15 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -
         data = ours
 
     encoded = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if external:
+        old = installation.content(path)
+        if old is not None and not dry:
+            backup = path.with_name(path.name + ".bak-" + installation.digest(old)[:12])
+            if not backup.exists():
+                installation.replace(backup, old)
+        if not dry:
+            installation.replace(path, encoded)
+        return str(path)
     put_file(target, path, encoded, dry, publication)
     return str(path)
 
@@ -299,7 +309,8 @@ def parse_hosts(text: str):
     items = [x.strip().lower() for x in (text or "").split(",") if x.strip()]
     if not items:
         return []
-    bad = [x for x in items if x not in HOST_FILES and x != "none"]
+    bad = [x for x in items if x not in HOST_FILES
+           and x != installation.WORKBUDDY_HOST and x != "none"]
     if bad:
         return None
     if "none" in items:
@@ -317,7 +328,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--target", required=True, help="目标仓库根目录")
     p.add_argument("--host", default=DEFAULT_HOSTS,
                    help="宿主配置（逗号分隔）：trae 写 .trae/hooks.json、"
-                        "codex 写 .codex/hooks.json、workbuddy 写 .codebuddy/settings.json、"
+                        "codex 写 .codex/hooks.json、workbuddy 写用户级 "
+                        "settings.json（~/.workbuddy-ai 或 $WORKBUDDY_CONFIG_DIR）、"
                         "none 只拷代码；默认 %s" % DEFAULT_HOSTS)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--rollback", action="store_true", help="在人工终端恢复未完成安装的文件")
@@ -393,6 +405,7 @@ def main() -> int:
     say("  %s" % upstream_result)
 
     hook_results = []
+    external_written = []
     gitignore_result = ""
     agents_result = ""
     if only:
@@ -433,6 +446,10 @@ def main() -> int:
         if copied:
             changed.append("agent")
         for host, result in hook_results:
+            if host not in HOST_FILES:
+                if result == str(installation.host_path(host, target)):
+                    external_written.append((host, result))
+                continue
             if result and not result.startswith(("已存在", "已跳过", "缺少")):
                 path = HOST_FILES[host].as_posix()
                 if path not in changed:
@@ -446,8 +463,12 @@ def main() -> int:
         changed.append("agent" if (not only and copied) else "agent/UPSTREAM.md")
 
     source = _snapshot_digest(ASSETS / "SNAPSHOT.txt")
-    host_actions = {host: ("已写入" if HOST_FILES[host] in plan.files else result)
-                    for host, result in hook_results}
+    host_actions = {}
+    for host, result in hook_results:
+        if host in HOST_FILES:
+            host_actions[host] = "已写入" if HOST_FILES[host] in plan.files else result
+        else:
+            host_actions[host] = "已写入" if result == str(installation.host_path(host, target)) else result
     record = installation.inventory(plan, ASSETS, only or installation.COMPONENTS, source, host_actions)
     plan.put(installation.INVENTORY, installation.encode(record))
     if installation.INVENTORY in plan.files and "agent" not in changed:
@@ -455,6 +476,12 @@ def main() -> int:
     if not args.dry_run:
         plan.apply({"package": source, "only": sorted(only), "hosts": sorted(hosts),
                     "force": args.force, "append_agents": args.append_agents})
+
+    for host, path in external_written:
+        if args.dry_run:
+            say("\n用户级配置（dry-run，未写入）：%s -> %s" % (host, path))
+        else:
+            say("\n用户级配置：%s 已写入 %s（不在目标仓库内，无需 git add；原设置已保留并备份为 .bak-*）" % (host, path))
 
     if changed:
         script = Path(__file__).resolve()
@@ -478,7 +505,7 @@ def main() -> int:
         return 0
 
     say("\n下一步：")
-    say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）；WorkBuddy 确认 hooks 已加载（CLI 用 /hooks 审核；配置改动后开新会话确认）")
+    say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）；WorkBuddy 确认用户级 settings.json 的 hooks 已加载（CLI 用 /hooks 审核；配置改动后重启 WorkBuddy 或开新会话确认）")
     say("  2. 填 AGENTS.md 的 {{占位符}}，只写命令与非常规约定")
     say("  3. 跑 python agent/hook/selftest.py 与 doctor.py")
     say("  4. 按上方人工终端交接命令提交改动（agent 不提交受保护路径）")

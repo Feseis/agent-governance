@@ -33,11 +33,11 @@ python scripts/install.py --target <目标仓库> --only hook --force
 
 `install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`scripts/*.py` 均在打包产物目录执行，`--target` 指向目标仓库；目标仓库只安装 `agent/`，不含 `scripts/`；`--only hook --force` 也会同步 `agent/CHANGELOG.md` 并刷新 `agent/UPSTREAM.md`。脚本支持 `--skill-dir` 或环境变量 `AGENT_KIT_SKILL_DIR` 指定技能包目录（默认取脚本所在包）；安装器生成/追加 `AGENTS.md` 与刷新 `agent/UPSTREAM.md` 时把 `<agent-kit-skill>` 回填为相对本仓库的技能包路径（同盘可算时；跨盘保留占位，不写绝对路径）。源仓库自举同理走人工终端：改 `agent/hook` 由人工终端应用补丁或人工编辑，不放行 build 直接升级。
 
-它会做五件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、生成/刷新 `agent/UPSTREAM.md` 接入说明（上下游定义、文件归属、来源版本与升级命令，勿手改）、按 `--host` 写 `.trae/hooks.json` 与/或 `.codex/hooks.json`、合并写入 `.codebuddy/settings.json` 的 `hooks` 键（保留其它设置键与已有 hooks）、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
+它会做五件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、生成/刷新 `agent/UPSTREAM.md` 接入说明（上下游定义、文件归属、来源版本与升级命令，勿手改）、按 `--host` 写 `.trae/hooks.json` 与/或 `.codex/hooks.json`、合并写入 WorkBuddy 用户级 `settings.json` 的 `hooks` 键（保留原有设置键与已有 hooks，首次写入备份原文件为 `.bak-*`）、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
 
 `AGENTS.md` 已存在时默认不改原文，只提示缺失章节；显式加 `--append-agents` 才追加（追加前备份为 `AGENTS.md.bak-<时间戳>`）。
 
-`install.py --host` 默认 `trae,codex,workbuddy`（三个宿主都写，互不依赖；WorkBuddy 项目级配置为 `<repo>/.codebuddy/settings.json`，模板产物 `assets/hooks/workbuddy.json`，POSIX bash 命令由 WorkBuddy 内置 PortableGit `bash.exe` 执行）；只要一个宿主就写 `--host trae`、`--host codex` 或 `--host workbuddy`，`--host none` 只拷代码。其他宿主按 `references/02-宿主接入.md` 改写，形状一样，差别在文件位置、信任机制与环境变量语法。
+`install.py --host` 默认 `trae,codex,workbuddy`（三个宿主都写，互不依赖；WorkBuddy 写用户级 `settings.json`——桌面端 `~/.workbuddy-ai/settings.json`，`$WORKBUDDY_CONFIG_DIR` 优先，CLI 以 `--setting-sources user` 启动、不读项目级 `.codebuddy/settings.json`；模板产物 `assets/hooks/workbuddy.json`，POSIX bash 命令由 WorkBuddy 内置 PortableGit `bash.exe` 执行）；只要一个宿主就写 `--host trae`、`--host codex` 或 `--host workbuddy`，`--host none` 只拷代码。其他宿主按 `references/02-宿主接入.md` 改写，形状一样，差别在文件位置、信任机制与环境变量语法。
 
 ## 2 改 AGENTS.md（只写四样 + 一条动作规则）
 
@@ -77,12 +77,12 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 
 再做一次行为验收：发一条**不授权**的改文件请求，应被拒（`R-PLAN-WRITE`）；在消息末尾加 `do`（或 `/do`）再发，应放行。
 
-宿主覆盖验收（必做）：Trae 的 `DeleteFile` 不在 PreToolUse 支持列表中，接入后必须按 `references/05-宿主权限兜底.md` 开启 `deleteToolApproval` 并做删除探针，确认出现审批框且拒绝后文件保留。Codex 的 `apply_patch` 是否触发 PreToolUse 需在目标版本实测，未覆盖时按同一文档用宿主审批/沙箱兜底。WorkBuddy 确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后开新会话确认，`doctor.py` 看 host 调用记录），并按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底（`Agent`、`DeferExecuteTool`、`mcp__*` 在 plan 仍按未知拒绝，`TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`/`TaskOutput`/`TaskStop`、`ViewImage`、`present_files`、`show_widget`、`widget_guidelines` 已加入只读白名单放行（不写仓库文件））。
+宿主覆盖验收（必做）：Trae 的 `DeleteFile` 不在 PreToolUse 支持列表中，接入后必须按 `references/05-宿主权限兜底.md` 开启 `deleteToolApproval` 并做删除探针，确认出现审批框且拒绝后文件保留。Codex 的 `apply_patch` 是否触发 PreToolUse 需在目标版本实测，未覆盖时按同一文档用宿主审批/沙箱兜底。WorkBuddy 确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后重启或开新会话确认，`doctor.py` 看 host 调用记录），并按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底（`Agent`、`DeferExecuteTool`、`mcp__*` 在 plan 仍按未知拒绝，`TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`/`TaskOutput`/`TaskStop`、`ViewImage`、`present_files`、`show_widget`、`widget_guidelines` 已加入只读白名单放行（不写仓库文件））。
 被拒却没有提示，说明 hook 没启用——去宿主的 Hooks 设置里确认开关与目录信任。
 
 ## 4 回滚
 
-删 `agent/`、删 `.trae/hooks.json` 与 `.codex/hooks.json` 里的两个事件（或整个文件）、删 `.codebuddy/settings.json` 的 `hooks` 键/两个事件（或整个文件）、用备份恢复 `AGENTS.md`。
+删 `agent/`、删 `.trae/hooks.json` 与 `.codex/hooks.json` 里的两个事件（或整个文件）、删 WorkBuddy 用户级 `settings.json` 的 `hooks` 键/两个事件（或用同目录 `settings.json.bak-<摘要>` 备份恢复）、用备份恢复 `AGENTS.md`。
 三步都做完，仓库回到接入前状态；`agent/` 不参与业务代码，删除是安全的。
 
 ## 5 边界（先告诉用户，再安装）

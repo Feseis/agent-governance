@@ -338,7 +338,7 @@ summary{font-size:15px;padding:17px}.box{border-radius:15px}
 <h3>03　让宿主调用两个事件</h3>
 <p id="codex">Codex 需支持 Hooks。在 Settings → Hooks 或 <code>/hooks</code> 审核并信任两个事件。命令内容改变后需要重新信任。</p>
 <p id="trae" hidden>在 Trae 检查 .trae/hooks.json，启用 Hook 并重新加载配置。项目记录的 DeleteFile 不触发工具闸门，请开启 deleteToolApproval 审批。</p>
-<p id="workbuddy" hidden>WorkBuddy 使用项目级 .codebuddy/settings.json，安装器合并写入 hooks 键并保留其它设置。确认 hooks 已加载（CLI 可用 /hooks 审核；配置改动后开新会话确认，doctor 看 host 调用记录）。宿主对 hook 异常/超时 fail-open，工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针。</p>
+<p id="workbuddy" hidden>WorkBuddy 写用户级 settings.json（桌面端 ~/.workbuddy-ai/settings.json，$WORKBUDDY_CONFIG_DIR 优先；CLI 以 --setting-sources user 启动，不读项目级 .codebuddy/settings.json），安装器合并写入 hooks 键并保留原有设置、首次写入备份原文件。确认 hooks 已加载（CLI 可用 /hooks 审核；配置改动后重启或开新会话确认，doctor 看 host 调用记录）。宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针。</p>
 <h3>04　分开确认安装与实际调用</h3>
 <p>先在人工终端运行安装验收。完整安装时，单宿主通常有 26 项，双宿主 28 项，未配置宿主时 25 项。以实际检测到的配置和逐项结果为准。</p>
 <div id="verify"></div>

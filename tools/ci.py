@@ -36,8 +36,10 @@ class CiError(Exception):
     pass
 
 
-def run(label: str, args: list) -> None:
+def run(label: str, args: list, extra_env: dict = None) -> None:
     env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    if extra_env:
+        env.update(extra_env)
     print("[ci] %s" % label)
     proc = subprocess.run(
         [PY] + [str(a) for a in args], cwd=str(ROOT),
@@ -210,7 +212,19 @@ def check_reachability(pkg: Path, target: Path) -> None:
 def smoke_install(pkg: Path, parent: Path) -> None:
     target = parent / "target"
     target.mkdir(parents=True, exist_ok=True)
+    wb_path = Path(os.environ["WORKBUDDY_CONFIG_DIR"]) / "settings.json"
+    wb_path.parent.mkdir(parents=True, exist_ok=True)
+    wb_original = {"theme": "keep-me", "sandbox": {"allowUnsandboxedCommands": False}}
+    wb_path.write_text(json.dumps(wb_original, ensure_ascii=False), encoding="utf-8")
     run("安装到临时空目录", [pkg / "scripts" / "install.py", "--target", target, "--no-verify"])
+    if (target / ".codebuddy").exists():
+        raise CiError("WorkBuddy 配置不应写进目标仓库 .codebuddy/（CLI 只加载用户级 settings.json）")
+    wb_initial = json.loads(wb_path.read_text(encoding="utf-8"))
+    if (wb_initial.get("theme") != "keep-me"
+            or wb_initial.get("sandbox") != wb_original["sandbox"]):
+        raise CiError("WorkBuddy 用户级 settings.json 未保留原有设置键")
+    if not list(wb_path.parent.glob("settings.json.bak-*")):
+        raise CiError("WorkBuddy 用户级 settings.json 首次写入未备份原文件")
     upstream = target / "agent" / "UPSTREAM.md"
     if not upstream.is_file():
         raise CiError("安装未生成 agent/UPSTREAM.md")
@@ -242,7 +256,6 @@ def smoke_install(pkg: Path, parent: Path) -> None:
         "PreToolUse": "$env:AGENT_KIT_HOST='1'; py -3 agent/hook/gate.py",
     }
     custom = {"type": "command", "command": "echo custom-hook"}
-    wb_path = target / ".codebuddy" / "settings.json"
     wb = json.loads(wb_path.read_text(encoding="utf-8"))
     wb_hooks = wb.get("hooks", {})
     for event in ("UserPromptSubmit", "PreToolUse"):
@@ -431,6 +444,8 @@ def main() -> int:
                           "--target", ROOT, "--strict"])
 
         tmp_root = Path(tempfile.mkdtemp(prefix="agkit-ci-"))
+        # WorkBuddy 写用户级 settings.json：临时安装必须重定向到隔离目录，不能碰本机真实配置。
+        os.environ["WORKBUDDY_CONFIG_DIR"] = str(tmp_root / "workbuddy-home")
         pkg = tmp_root / "agent-kit-skill"
         run("打包", [ROOT / "tools" / "package.py", "--to", pkg])
         check_snapshot(pkg)

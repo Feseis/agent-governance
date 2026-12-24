@@ -24,10 +24,10 @@ Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和
 ## 三步接入
 
 1. 把 `agent/` 整个目录复制到目标仓库根。
-2. 按 `agent/hook/README.md` 把 `gate.py` / `mode.py` 配进宿主的 hook 事件（Trae 用项目级 `.trae/hooks.json`，Codex 用 `.codex/hooks.json`，WorkBuddy 用项目级 `.codebuddy/settings.json` 合并写入 `hooks` 键并保留其它设置，本仓库已带前两份、WorkBuddy 模板见产物 `assets/hooks/workbuddy.json`；安装器 `--host` 默认 `trae,codex,workbuddy` 三写，可选 `trae` / `codex` / `workbuddy` / `none` 或组合）。**只接 `PreToolUse` 不够**：没有用户消息事件时，上一轮的 build 会一直沿用，直到状态被覆盖。
+2. 按 `agent/hook/README.md` 把 `gate.py` / `mode.py` 配进宿主的 hook 事件（Trae 用项目级 `.trae/hooks.json`，Codex 用 `.codex/hooks.json`，WorkBuddy 用**用户级** `settings.json` 合并写入 `hooks` 键并保留其它设置——桌面端 `~/.workbuddy-ai/settings.json`，`$WORKBUDDY_CONFIG_DIR` 优先，CLI 以 `--setting-sources user` 启动、不读项目级 `.codebuddy/settings.json`；本仓库已带前两份、WorkBuddy 模板见产物 `assets/hooks/workbuddy.json`；安装器 `--host` 默认 `trae,codex,workbuddy` 三写，可选 `trae` / `codex` / `workbuddy` / `none` 或组合）。**只接 `PreToolUse` 不够**：没有用户消息事件时，上一轮的 build 会一直沿用，直到状态被覆盖。
 3. 复制 `AGENTS.md.template` 为目标仓库的 `AGENTS.md`，替换其中的 `{{占位符}}`。
 
-三个宿主都要同时接 `PreToolUse`（matcher `*`）与 `UserPromptSubmit`：Trae 在 设置 → Hooks 里启用并信任目录；Codex 在 `/hooks` 里浏览并信任这些命令，命令串（哈希）一改信任即失效、hook 会被跳过，升级后要重新信任（`codex --dangerously-bypass-hook-trust` 仅 CI 临时环境考虑，谨慎使用）；WorkBuddy 确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后开新会话确认，`doctor.py` 看 host 调用记录）。版本前提：只支持带 hooks 的 Codex 版本，更老的版本装了也不会执行，此时只有 `AGENTS.md` 约定、不构成强制。WorkBuddy 事件无 `turn_id`，授权槽为会话级 `workbuddy:<session_id>`（语义同 Trae 会话槽，不绑轮次），`is_internal_continuation: true` 的内部续跑消息不改写槽、不输出上下文；Windows 下命令由 WorkBuddy 内置 PortableGit 的 `bash.exe` 执行，模板为 POSIX bash；桌面端用户级兜底 `~/.workbuddy-ai/settings.json`（`$WORKBUDDY_CONFIG_DIR/settings.json`），CLI 回落 `~/.workbuddy/settings.json` 或 `~/.codebuddy/settings.json`。
+三个宿主都要同时接 `PreToolUse`（matcher `*`）与 `UserPromptSubmit`：Trae 在 设置 → Hooks 里启用并信任目录；Codex 在 `/hooks` 里浏览并信任这些命令，命令串（哈希）一改信任即失效、hook 会被跳过，升级后要重新信任（`codex --dangerously-bypass-hook-trust` 仅 CI 临时环境考虑，谨慎使用）；WorkBuddy 确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后重启或开新会话确认，`doctor.py` 看 host 调用记录）。版本前提：只支持带 hooks 的 Codex 版本，更老的版本装了也不会执行，此时只有 `AGENTS.md` 约定、不构成强制。WorkBuddy 事件无 `turn_id`，授权槽为会话级 `workbuddy:<session_id>`（语义同 Trae 会话槽，不绑轮次），`is_internal_continuation: true` 的内部续跑消息不改写槽、不输出上下文；Windows 下命令由 WorkBuddy 内置 PortableGit 的 `bash.exe` 执行，模板为 POSIX bash，从 Git 根目录定位 `agent/hook/`，非 agent-kit 仓库静默放行；用户级配置为 `$WORKBUDDY_CONFIG_DIR/settings.json`，未设置时取桌面端 `~/.workbuddy-ai/settings.json`（CLI 回落 `~/.workbuddy` 或 `~/.codebuddy`）。
 
 环境要求：Python 3.9+（只用标准库）。Windows 上若 `python` 不可用，把命令里的 `python` 换成 `py -3`。
 

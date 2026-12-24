@@ -1,0 +1,190 @@
+diff --git a/agent/hook/README.md b/agent/hook/README.md
+index ed7add5..c7b4eb5 100644
+--- a/agent/hook/README.md
++++ b/agent/hook/README.md
+@@ -28,7 +28,7 @@
+ | `script_effects.py` | 治理脚本效果单一真源（子命令/写面/选项解析/脚本身份） | 被 cmd_policy 调用 |
+ | `proc_guard.py` | 长时进程登记与残留检查（running/exited/stale 状态机） | 被 gate 调用 / 收尾时手动 |
+ | `selftest.py` | 107 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
+-| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy `.codebuddy/settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
++| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy 用户级 `settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
+ | `sqlite_ro.py` | 受控只读 sqlite 查询（URI `mode=ro` + `query_only` + authorizer 仅允许读；单条 SQL、拒绝点命令与写函数、行数上限）；plan/build 只读放行 | 需要只读取数时（替代直接 `sqlite3`） |
+ 
+ ## 消息、补丁和并发
+@@ -128,7 +128,7 @@ payload / data / event_data             -> 包裹层，会自动展开
+ 
+ **Trae**（项目级 `.trae/hooks.json`，本仓库已带一份；模板同打包产物 `assets/hooks/trae.json`）：两个事件使用 PowerShell 命令，从 Git 根目录定位 `agent/hook/`（非 Git 回落到当前目录），过滤 `Microsoft\WindowsApps` 下的 `python.exe`，设置 `$env:AGENT_KIT_HOST='1'` 后以 `-X utf8` 执行，并用 `exit $LASTEXITCODE` 回传退出码（0 放行、2 阻断）。`install.py --host trae` 会把旧版 `$env:AGENT_KIT_HOST='1'; py -3 ...` 命令原位升级并保留同组其他 hook；macOS/Linux 需把命令改写成 POSIX 形式（`AGENT_KIT_HOST=1 python3 -X utf8 ...`）。
+ 
+-**WorkBuddy**（项目级 `<repo>/.codebuddy/settings.json`，把 hook 合并写入 `hooks` 键并保留其他设置；桌面端用户级为 `~/.workbuddy-ai/settings.json`，即 `$WORKBUDDY_CONFIG_DIR/settings.json`）：接入 `PreToolUse`（`gate.py`）与 `UserPromptSubmit`（`mode.py set --stdin-json`）两个事件，并设置 `AGENT_KIT_HOST=1`、`AGENT_KIT_ADAPTER=workbuddy`。Windows 上命令由 WorkBuddy 内置 Git Bash 执行，必须写 bash 语法：
++**WorkBuddy**（**用户级** `settings.json`：桌面端 `~/.workbuddy-ai/settings.json`，`$WORKBUDDY_CONFIG_DIR` 优先；桌面端 CLI 以 `--setting-sources user` 启动，只加载用户级配置，项目级 `<repo>/.codebuddy/settings.json` 不参与加载）：把 hook 合并写入 `hooks` 键并保留其他设置（首次写入把原文件备份为 `settings.json.bak-<摘要>`）。接入 `PreToolUse`（`gate.py`）与 `UserPromptSubmit`（`mode.py set --stdin-json`）两个事件，并设置 `AGENT_KIT_HOST=1`、`AGENT_KIT_ADAPTER=workbuddy`。Windows 上命令由 WorkBuddy 内置 Git Bash 执行，必须写 bash 语法：
+ 
+ ```json
+ {
+@@ -151,7 +151,7 @@ payload / data / event_data             -> 包裹层，会自动展开
+ }
+ ```
+ 
+-WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 槽，不绑轮次）；`is_internal_continuation=true` 的内部续跑消息不改写模式槽，避免任务中途被降回 plan。退出码 2 时 WorkBuddy 优先取 stdout JSON 的 `reason`，因此拒绝输出把规则号与 `hint` 合并进 `reason`（审计记录仍保留原始 `reason`，`hint` 字段也照常输出）。WorkBuddy 宿主对 hook 超时/启动失败会阻断工具，但脚本非 0/非 2 退出或宿主内部异常时可能 fail-open（本脚本自身仍 fail-closed 退出码 2）；未覆盖的工具靠宿主沙箱/审批兜底，并按「宿主工具覆盖检查」逐项探针确认。查看 WorkBuddy 会话槽用 `mode.py get --session workbuddy:<session_id>`。
++WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 槽，不绑轮次）；`is_internal_continuation=true` 的内部续跑消息不改写模式槽，避免任务中途被降回 plan。退出码 2 时 WorkBuddy 优先取 stdout JSON 的 `reason`，因此拒绝输出把规则号与 `hint` 合并进 `reason`（审计记录仍保留原始 `reason`，`hint` 字段也照常输出）。WorkBuddy 宿主对 hook 超时/启动失败会阻断工具，但脚本非 0/非 2 退出或宿主内部异常时可能 fail-open（本脚本自身仍 fail-closed 退出码 2）；未覆盖的工具靠宿主沙箱/审批兜底，并按「宿主工具覆盖检查」逐项探针确认。用户级 hooks 对所有项目生效，打包模板的命令先从 Git 根目录检查 `agent/hook/<脚本>` 存在才执行，非 agent-kit 仓库静默 `exit 0`；配置改动后重启 WorkBuddy 或开新会话确认。查看 WorkBuddy 会话槽用 `mode.py get --session workbuddy:<session_id>`。
+ 
+ 两条硬要求：
+ 
+diff --git a/agent/hook/doctor.py b/agent/hook/doctor.py
+index b1d1ab6..0bf98ab 100644
+--- a/agent/hook/doctor.py
++++ b/agent/hook/doctor.py
+@@ -8,6 +8,7 @@ from __future__ import annotations
+ 
+ import argparse
+ import json
++import os
+ import re
+ import sys
+ import time
+@@ -24,6 +25,7 @@ import trigger_digest as TD
+ 
+ 
+ AGENTS_MAX_CHARS = 8000
++WORKBUDDY_NOTE = "workbuddy-settings"
+ HOST_COVERAGE_NOTES = (
+     (".trae/hooks.json",
+      "Trae：DeleteFile 不触发 PreToolUse（删除红线与 plan 写保护需宿主权限审批兜底）；"
+@@ -31,8 +33,11 @@ HOST_COVERAGE_NOTES = (
+     (".codex/hooks.json",
+      "Codex：apply_patch 覆盖依赖宿主版本；未覆盖时靠审批/沙箱；"
+      "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针"),
+-    (".codebuddy/settings.json",
+-     "WorkBuddy：hooks 位于 settings.json 的 hooks 键（项目级合并写入）；PreToolUse 工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底"),
++    (WORKBUDDY_NOTE,
++     "WorkBuddy：hooks 写在用户级 settings.json 的 hooks 键（桌面端 ~/.workbuddy-ai/settings.json，"
++     "$WORKBUDDY_CONFIG_DIR 优先；CLI 以 --setting-sources user 启动，项目级 .codebuddy/settings.json 不生效）；"
++     "PreToolUse 工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针；"
++     "宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底"),
+ )
+ 
+ 
+@@ -40,10 +45,43 @@ def _line(label: str, value: str) -> None:
+     print("%-12s %s" % (label, value))
+ 
+ 
++def workbuddy_settings_files(root) -> list:
++    """WorkBuddy hooks 所在 settings.json：CLI 以 --setting-sources user 启动，只读用户级；兼容旧项目级文件。"""
++    files = []
++    configured = os.environ.get("WORKBUDDY_CONFIG_DIR", "").strip()
++    if configured:
++        files.append(Path(configured).expanduser() / "settings.json")
++    else:
++        home = Path.home()
++        files.extend(home / name / "settings.json"
++                     for name in (".workbuddy-ai", ".workbuddy", ".codebuddy"))
++    files.append(Path(root) / ".codebuddy" / "settings.json")
++    return files
++
++
++def workbuddy_wired(root) -> bool:
++    """用户级 settings.json（或旧项目级文件）里是否写了 agent-kit 的两个 hook 脚本。"""
++    for path in workbuddy_settings_files(root):
++        try:
++            text = path.read_text(encoding="utf-8")
++        except OSError:
++            continue
++        if "agent/hook/gate.py" in text and "agent/hook/mode.py" in text:
++            return True
++    return False
++
++
+ def host_coverage(root) -> list:
+-    """按宿主配置文件存在性给出静态覆盖提醒；只读，不探测宿主进程。"""
++    """按宿主配置是否写入给出静态覆盖提醒；只读，不探测宿主进程。"""
+     root = Path(root)
+-    return [text for rel, text in HOST_COVERAGE_NOTES if (root / rel).is_file()]
++    notes = []
++    for rel, text in HOST_COVERAGE_NOTES:
++        if rel == WORKBUDDY_NOTE:
++            if workbuddy_wired(root):
++                notes.append(text)
++        elif (root / rel).is_file():
++            notes.append(text)
++    return notes
+ 
+ 
+ def prompt_evidence(slots, now, window):
+@@ -373,7 +411,7 @@ def main() -> int:
+             _line("最近判定", "%.1f 分钟前，但全部来自手工调用" % (
+                 (datetime.now() - newest).total_seconds() / 60))
+             _line("提示", "没有宿主调用记录：Hook 很可能没启用（或命令串改过导致信任失效），")
+-            _line("", "Trae：设置 > Hooks 启用项目 Hook 并信任目录；Codex：/hooks 浏览并信任；WorkBuddy：确认 hooks 已加载（/hooks 审核、新会话确认）")
++            _line("", "Trae：设置 > Hooks 启用项目 Hook 并信任目录；Codex：/hooks 浏览并信任；WorkBuddy：确认用户级 settings.json 的 hooks 已加载（/hooks 审核、重启或新会话确认）")
+             ok = False
+         else:
+             age_min = (datetime.now() - newest_host).total_seconds() / 60
+@@ -382,12 +420,12 @@ def main() -> int:
+             if not fresh:
+                 _line("提示", "窗口内没有宿主调用：Hook 可能被停用，")
+                 _line("", "Trae 看 设置 > Hooks 开关；Codex 看 /hooks 是否仍是 trusted；"
+-                          "WorkBuddy 新会话/重启后确认 hooks 被加载，doctor 看 host 调用记录")
++                          "WorkBuddy 看用户级 settings.json 的 hooks 与 /hooks，重启或新会话后确认 hooks 被加载，doctor 看 host 调用记录")
+                 ok = False
+     else:
+         _line("审计", "还没有记录")
+         _line("提示", "核对宿主是否已信任并触发 hook，或审计能否写入状态目录；"
+-                      "WorkBuddy 确认 hooks 已加载（/hooks 审核、新会话确认）")
++                      "WorkBuddy 确认用户级 settings.json 的 hooks 已加载（/hooks 审核、重启或新会话确认）")
+         ok = False
+ 
+     print("\n判定：%s" % ("通过" if ok else "未通过，先按上面的提示排查"))
+diff --git a/agent/hook/selftest.py b/agent/hook/selftest.py
+index d6347c5..57d0752 100644
+--- a/agent/hook/selftest.py
++++ b/agent/hook/selftest.py
+@@ -2635,22 +2635,34 @@ def _():
+ def _():
+     with tempfile.TemporaryDirectory() as directory:
+         root = Path(directory)
+-        eq(doctor.host_coverage(root), [], "无宿主配置应为空")
+-        (root / ".trae").mkdir()
+-        (root / ".trae" / "hooks.json").write_text("{}", encoding="utf-8")
+-        notes = doctor.host_coverage(root)
+-        if len(notes) != 1 or "DeleteFile" not in notes[0]:
+-            raise AssertionError("Trae 覆盖提醒异常：%r" % notes)
+-        (root / ".codex").mkdir()
+-        (root / ".codex" / "hooks.json").write_text("{}", encoding="utf-8")
+-        notes = doctor.host_coverage(root)
+-        if len(notes) != 2 or "apply_patch" not in notes[1]:
+-            raise AssertionError("Codex 覆盖提醒异常：%r" % notes)
+-        (root / ".codebuddy").mkdir()
+-        (root / ".codebuddy" / "settings.json").write_text("{}", encoding="utf-8")
+-        notes = doctor.host_coverage(root)
+-        if len(notes) != 3 or "WorkBuddy" not in notes[2]:
+-            raise AssertionError("WorkBuddy 覆盖提醒异常：%r" % notes)
++        home = root / "workbuddy-home"
++        home.mkdir()
++        with patch.dict(os.environ, {"WORKBUDDY_CONFIG_DIR": str(home)}):
++            eq(doctor.host_coverage(root), [], "无宿主配置应为空")
++            (root / ".trae").mkdir()
++            (root / ".trae" / "hooks.json").write_text("{}", encoding="utf-8")
++            notes = doctor.host_coverage(root)
++            if len(notes) != 1 or "DeleteFile" not in notes[0]:
++                raise AssertionError("Trae 覆盖提醒异常：%r" % notes)
++            (root / ".codex").mkdir()
++            (root / ".codex" / "hooks.json").write_text("{}", encoding="utf-8")
++            notes = doctor.host_coverage(root)
++            if len(notes) != 2 or "apply_patch" not in notes[1]:
++                raise AssertionError("Codex 覆盖提醒异常：%r" % notes)
++            # 旧项目级 settings.json 不被 CLI 加载，且无 hook 命令，不产生 WorkBuddy 提醒
++            (root / ".codebuddy").mkdir()
++            (root / ".codebuddy" / "settings.json").write_text("{}", encoding="utf-8")
++            if len(doctor.host_coverage(root)) != 2:
++                raise AssertionError("旧项目级 settings.json 不应触发 WorkBuddy 提醒")
++            (home / "settings.json").write_text(json.dumps({"hooks": {
++                "PreToolUse": [{"hooks": [{"type": "command",
++                                           "command": "AGENT_KIT_HOST=1 python agent/hook/gate.py"}]}],
++                "UserPromptSubmit": [{"hooks": [{"type": "command",
++                                                 "command": "AGENT_KIT_HOST=1 python agent/hook/mode.py set --stdin-json"}]}],
++            }}, ensure_ascii=False), encoding="utf-8")
++            notes = doctor.host_coverage(root)
++            if len(notes) != 3 or "WorkBuddy" not in notes[2]:
++                raise AssertionError("WorkBuddy 覆盖提醒异常：%r" % notes)
+ 
+     event = {"session_id": "host-session", "turn_id": "turn", "tool_use_id": "call",
+              "hook_event_name": "PreToolUse", "tool_name": "Bash"}
