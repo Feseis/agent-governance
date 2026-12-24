@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（Codex 授权边界与自反馈事件流：注入授权来源、插件 consult/delegate、feedback.py）
+
+- 改动：① 规则层补丁 `tools/codex-feedback.patch`（待人工终端应用）：`_common.py` 新增自反馈配置（`feedback_enabled`/`feedback_retention_days`/`feedback_max_mb`/`feedback_capture_cmd`、`readonly_tools`、`delegate_readonly_adapters`）、`CONSULT_TOOLS`/`DELEGATE_TOOLS` 分类与 `feedback_write()`，`emit` 审计增 `auth`（来源/适配器/轮次绑定/消息哈希）并写 `policy` 事件；`mode.py` 注入首行后显示授权来源与「问答回复不授予写权限」，Codex 同轮问答/续跑回复不改写槽且提示不授权，写 `prompt`/`mode` 与异常事件；`gate.py` 放行只读咨询/插件发现（`search_plugins`/`suggest_plugin_install` 等）与配置登记适配器的委托类，只读命令不再被 `PLAN_DENY_CMDS` 文本误伤，记录 `_auth`；`net_guard.py` 对只读命令跳过网络红线误伤；`host_runtime.py` 记录 approval 结果并写 `observe` 事件；新增 `feedback.py`（`summary`/`status`/`export`，四类诊断：未触发/工具未覆盖/记录丢失/宿主异常）；`doctor.py --feedback` 与 `--diagnostic` 反馈状态；`script_effects.py` 登记 `feedback.py` 只读/导出语义；`selftest.py` 扩断言（用例数保持 107）。② 文档同步 references/01/02、使用说明书、README、SKILL、prompts/06 与 D-041/T-030。
+- 升级：源仓库人工终端运行 `py -3 tools/release.py`（应用 `tools/codex-feedback.patch` → 校验 → 重建产物 → 全宿主更新 → 自动提交）；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 同步规则层并重启宿主；启用只读插件可在 `config.json` 的 `readonly_tools` 加工具名（委托类需实测覆盖后登记 `delegate_readonly_adapters`）。
+- 验证：`py -3 agent/hook/selftest.py`（107/107，补丁临时副本验证）、`selftest_docs.py`（36/36）、`check_consistency.py`、`tools/ci.py`。
+
 ## 2026-12-24（release.py 自动提交本轮改动）
 
 - 改动：`tools/release.py` 在补丁应用、三项校验、重建产物、全宿主更新并回读校验全部成功后，默认自动 `git add -A` + `git commit` 提交本轮全部改动（默认说明 `chore(release): 应用补丁并重建产物`）；提交前扫描 git status，命中 `agent/docs/docs.db`、`agent/docs/backup`、`agent/state/`、`agent/view/`、`.env`、`.pem`、`.key`、备份 `.bak-*` 等禁止入库项即停止并报错；工作区干净则跳过提交。新增 `--no-commit`（改回结尾指令块打印手动 git 命令）与 `--commit-message`；结尾「【需要你输入的指令】」块成功时报告短 commit 号并移除手动提交步骤。同步 AGENTS 命令表、`docs/使用说明书.md` §7.4、D-040。

@@ -20,7 +20,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 | 全量校验 | `py -3 tools/ci.py` | 自检 + AGENTS 形态 + 打包哈希 + 临时安装验证 |
 | 打包 | `py -3 tools/package.py --to ..\agent-kit-skill` | 每次更新完成且 ci.py 全过后自动重建产物（无需另轮确认） |
 | 人工发布收尾 | `py -3 tools/release.py` | 人工终端一站式：应用清单补丁 → 三项校验 → 重建产物核对 SNAPSHOT → 默认全宿主更新并校验 timeout → 自动提交本轮改动（`--no-commit` 跳过） |
-| 接线/审计 | `py -3 agent/hook/doctor.py` | 确认 hook 被宿主调用；`--stats`/`--denies` 审计 |
+| 接线/审计 | `py -3 agent/hook/doctor.py` | 确认 hook 被宿主调用；`--stats`/`--denies`/`--feedback` 审计 |
 | 文档校验 | `py -3 agent/docs/ai_doc.py check` | 改文档资产后必跑；单条收尾 `check --doc <编号>`；`--verify` 人工终端/CI |
 | 文档回溯 | `py -3 agent/docs/ai_doc.py --read-only brief` | 新会话查看待办，按需加 `--path 路径` 或 `--task "关键词"` |
 | 知识库校验 | `py -3 skill/scripts/check_knowledge.py --target . --strict` | 索引引用、反向孤儿与条目时效 |
@@ -29,7 +29,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 
 | 路径 | 职责 |
 |---|---|
-| `agent/hook/` | 规则层：模式闸门、删除/下载/进程守卫与自检 |
+| `agent/hook/` | 规则层：模式闸门、守卫、自反馈与自检 |
 | `agent/docs/` | 资产层：`ai_doc.py`、`retrieval.py`、`preview_template.html`、schema、决策/规范/待办库与 export 阅读层 |
 | `agent/knowledge/` | 通用知识库骨架：`README.md` 与 `_template/` |
 | `skill/` | 分发的 SKILL.md、references、安装/校验脚本与模板素材 |
