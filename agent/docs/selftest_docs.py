@@ -1300,6 +1300,70 @@ def _():
             raise AssertionError("非法 aliases 应校验失败：%s" % (proc.stdout + proc.stderr))
 
 
+@case("32 统一路径路由覆盖迁移正例、排除负例和旧动作")
+def _():
+    data = {"libraries": [{"id": "art", "scope": ["src/objects/**"],
+                           "exclude": ["**/build/**"], "actions": ["pixel-art"]}]}
+    real = "src/world_object/chest.png"
+    eq(A.R.route_matches(data, path=real)["libraries"], [], "旧 glob 漏掉新目录")
+    data["libraries"][0]["scope"] = ["src/world_object/**"]
+    eq(A.R.route_matches(data, path=real.replace("/", "\\"))["libraries"][0]["id"], "art")
+    exclusion = A.R.route_matches(data, path="src/world_object/build/generated.png")
+    eq(exclusion["libraries"], [])
+    eq(exclusion["excluded"][0]["match"], "路径排除 **/build/**")
+    eq(A.R.route_matches(data, task="pixel-art")["libraries"][0]["id"], "art")
+
+
+@case("33 交付保存与用户验收按产物修订关联，从 dump 可恢复")
+def _():
+    reset_export()
+    seed()
+    with contextlib.closing(A.connect(read_only=True)) as conn:
+        before = A.delivery_views(A.rows(conn, "SELECT * FROM rev ORDER BY doc_id,rev"))
+        eq(before, {}, "旧库没有交付记录")
+    base = {"task": "D-001", "path": "out/chest.png", "artifact_version": "sha-a",
+            "evidence": "隔离夹具", "reviewer": "user", "check": ["宽高通过"]}
+    for stage in ("preview", "isolated", "saved"):
+        code, output = run(A.cmd_deliver, **base, stage=stage, accept=None)
+        eq(code, 0, output)
+    revision = int(output.strip().split()[-1])
+    acceptance = {"task": "D-001", "path": None, "artifact_version": None, "reviewer": None,
+                  "check": [], "stage": None, "accept": revision, "evidence": "用户确认样例"}
+    eq(run(A.cmd_deliver, **acceptance)[0], 0)
+    code, output = run(A.cmd_brief, task="D-001", path=None, json=True, read_only=True)
+    eq(code, 0, output)
+    eq(json.loads(output)["deliveries"][0]["acceptance"]["evidence"], "用户确认样例")
+    eq(run(A.cmd_deliver, **{**base, "artifact_version": "sha-b"}, stage="saved", accept=None)[0], 0)
+    eq(run(A.cmd_load, inp=str(A.DUMP))[0], 0)
+    code, output = run(A.cmd_brief, task=None, path=base["path"], json=True, read_only=True)
+    eq(code, 0, output)
+    item = json.loads(output)["deliveries"][0]
+    eq((item["artifact_version"], item["acceptance"]), ("sha-b", None), "新版本等待其自己的验收")
+
+
+@case("34 派生中断可识别，恢复失败保留原数据库")
+def _():
+    reset_export()
+    seed()
+    code, output = run(A.cmd_export, view=False, out=None)
+    eq(code, 0, output)
+    marker = TMP / "export" / A.PUBLISH_RECORD
+    record = json.loads(marker.read_text(encoding="utf-8"))
+    A.write_text_lf(marker, json.dumps({**record, "state": "writing"}))
+    code, output = run(A.cmd_check, read_only=True)
+    eq(code, 2, output)
+    if "发布未完成" not in output:
+        raise AssertionError(output)
+    eq(run(A.cmd_export, view=False, out=None)[0], 0)
+    eq(run(A.cmd_check, read_only=True)[0], 0)
+    broken = TMP / "broken.sql"
+    A.write_text_lf(broken, "CREATE TABLE doc (id TEXT);")
+    eq(run(A.cmd_load, inp=str(broken))[0], 2)
+    with contextlib.closing(A.connect(read_only=True)) as conn:
+        eq(conn.execute("SELECT id FROM doc").fetchone()[0], "D-001")
+    reset_export()
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:

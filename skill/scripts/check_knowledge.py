@@ -41,6 +41,13 @@ import sys
 from datetime import date
 from pathlib import Path
 
+_root = Path(__file__).resolve().parents[1]
+_routes_dir = _root / "assets" / "agent" / "docs"
+if not _routes_dir.is_dir():
+    _routes_dir = _root.parent / "agent" / "docs"
+sys.path.insert(0, str(_routes_dir))
+from retrieval import route_matches, route_path_error
+
 MD_REF_RE = re.compile(r"`([^`\n]+?\.md)`")
 SECTION_RE = re.compile(r"§\s*(\d+(?:\.\d+)*)")
 HEAD_NUM_RE = re.compile(r"^#{2,6}\s+(?:Item\s+)?(\d+(?:\.\d+)?)(?=[.、:：\s]|$)")
@@ -171,21 +178,45 @@ def check_metadata(target: Path, lib_dir: Path, topic_files: list,
     return issues, warns
 
 
-def _glob_error(pattern) -> str:
-    """校验触发路径 glob；合法返回空串。"""
-    if not isinstance(pattern, str) or not pattern.strip():
-        return "为空或不是字符串"
-    if "\\" in pattern:
-        return "应使用正斜杠"
-    if pattern.startswith("/") or re.match(r"^[A-Za-z]:", pattern):
-        return "不能是绝对路径"
-    if pattern.startswith("./"):
-        return "不要以 ./ 开头"
-    if re.search(r"(^|/)\.\.(/|$)", pattern):
-        return "不能包含 .."
-    if "\n" in pattern or "\r" in pattern:
-        return "含换行"
-    return ""
+def check_route_examples(target: Path, data: dict, library_ids: set) -> list:
+    """验证项目显式声明的真实正例与路径排除负例。"""
+    examples = data.get("examples", [])
+    if not isinstance(examples, list):
+        return ["triggers.json examples 必须是数组"]
+    issues = []
+    for i, example in enumerate(examples, 1):
+        label = "triggers.json examples[%d]" % i
+        if not isinstance(example, dict):
+            issues.append("%s 必须是对象" % label)
+            continue
+        path = example.get("path")
+        error = route_path_error(path)
+        if error:
+            issues.append("%s path 非法：%s" % (label, error))
+            continue
+        expected = {}
+        for key in ("must_match", "must_not_match"):
+            values = example.get(key, [])
+            if not isinstance(values, list) or any(
+                    not isinstance(value, str) or value not in library_ids for value in values):
+                issues.append("%s %s 必须列出已声明库" % (label, key))
+                break
+            expected[key] = set(values)
+        if len(expected) != 2:
+            continue
+        positive, negative = expected["must_match"], expected["must_not_match"]
+        if positive & negative or not (positive or negative):
+            issues.append("%s 需声明非空且互不冲突的预期" % label)
+            continue
+        file = target / path.replace("\\", "/")
+        if positive and (not file.resolve().is_relative_to(target.resolve()) or not file.is_file()):
+            issues.append("%s 正例路径不存在或不在仓库内：%s" % (label, path))
+        actual = {item["id"] for item in route_matches(data, path=path)["libraries"]}
+        if positive - actual:
+            issues.append("%s %s 漏匹配：%s" % (label, path, "、".join(sorted(positive - actual))))
+        if negative & actual:
+            issues.append("%s %s 意外匹配：%s" % (label, path, "、".join(sorted(negative & actual))))
+    return issues
 
 
 def _probe_hint_digest(target: Path, data: dict):
@@ -295,7 +326,7 @@ def check_triggers(target: Path) -> tuple:
             excludes = []
         for key, values in (("scope", scopes), ("exclude", excludes)):
             for pat in values:
-                err = _glob_error(pat)
+                err = route_path_error(pat, pattern=True)
                 if err:
                     issues.append("%s %s 非法（%s）：%r" % (tag, key, err, pat))
         for pat in scopes:
@@ -331,6 +362,7 @@ def check_triggers(target: Path) -> tuple:
             elif len(hint.strip()) > 60:
                 issues.append("%s hint 超过 60 字（当前 %d 字）" % (tag, len(hint.strip())))
 
+    issues.extend(check_route_examples(target, data, seen))
     missing = sorted(formal - seen)
     if missing:
         warns.append("正式知识库未在 triggers.json 声明：%s" % "、".join(missing))

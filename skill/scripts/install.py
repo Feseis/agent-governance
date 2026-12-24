@@ -17,25 +17,21 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
-from datetime import datetime
 from pathlib import Path
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _paths  # noqa: E402
+import _installation as installation
 
 HERE = Path(__file__).resolve().parents[1]
 ASSETS = HERE / "assets"
 SKILL_PLACEHOLDER = "<agent-kit-skill>"
 
 # 宿主 → hook 配置文件（模板来自 assets/hooks/<host>.json）
-HOST_FILES = {
-    "trae": Path(".trae") / "hooks.json",
-    "codex": Path(".codex") / "hooks.json",
-}
+HOST_FILES = installation.HOST_FILES
 HOST_COMMAND_FIELDS = {
     "trae": ("command",),
     "codex": ("command", "commandWindows"),
@@ -119,7 +115,14 @@ def render_upstream(text: str, assets: Path) -> str:
     return text
 
 
-def ensure_upstream(target: Path, dry: bool) -> tuple:
+def put_file(target, path, data, dry, publication=None):
+    if publication is not None:
+        publication.put(path.relative_to(target), data)
+    elif not dry:
+        installation.replace(path, data)
+
+
+def ensure_upstream(target: Path, dry: bool, publication=None) -> tuple:
     """生成/刷新 agent/UPSTREAM.md（接入清单）；返回 (结果说明, 是否有变化)。"""
     src = ASSETS / "UPSTREAM.md.template"
     if not src.is_file():
@@ -130,13 +133,11 @@ def ensure_upstream(target: Path, dry: bool) -> tuple:
     old = dst.read_text(encoding="utf-8", errors="replace") if dst.is_file() else None
     if old == text:
         return "已存在，未改动", False
-    if not dry:
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(text, encoding="utf-8")
+    put_file(target, dst, text.encode("utf-8"), dry, publication)
     return ("已生成" if old is None else "已刷新"), True
 
 
-def copy_agent(target: Path, dry: bool, force: bool, only=None) -> tuple:
+def copy_agent(target: Path, dry: bool, force: bool, only=None, publication=None) -> tuple:
     """only: 组件名列表（hook/docs/knowledge）；None 表示全量复制 agent/。"""
     src_root = ASSETS / "agent"
     dst = target / "agent"
@@ -161,13 +162,11 @@ def copy_agent(target: Path, dry: bool, force: bool, only=None) -> tuple:
             skipped.append(str(rel))
             continue
         copied.append(str(rel))
-        if not dry:
-            out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(f, out)
+        put_file(target, out, f.read_bytes(), dry, publication)
     return copied, skipped
 
 
-def merge_hooks(target: Path, dry: bool, host: str = "trae") -> str:
+def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -> str:
     src = ASSETS / "hooks" / ("%s.json" % host)
     path = target / HOST_FILES[host]
     if not src.is_file():
@@ -184,6 +183,9 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae") -> str:
         if host == "trae":
             cur.setdefault("version", 1)
         cur.setdefault("hooks", {})
+        if not isinstance(cur["hooks"], dict) or any(
+                not isinstance(cur["hooks"].get(event, []), list) for event in ours["hooks"]):
+            return "目标 hooks.json 事件结构异常，已跳过"
         changed = False
         for event, groups in ours["hooks"].items():
             bucket = cur["hooks"].setdefault(event, [])
@@ -195,17 +197,17 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae") -> str:
     else:
         data = ours
 
-    if not dry:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-                        encoding="utf-8")
+    encoded = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    put_file(target, path, encoded, dry, publication)
     return str(path)
 
 
 def merge_host_hook(host: str, event: str, bucket: list, group: dict) -> bool:
     """原位升级已分发的命令，保留同组的其他 hook 和用户配置。"""
     desired = group["hooks"][0]
-    known_commands = LEGACY_HOOK_COMMANDS[host][event] | {desired["command"]}
+    known_commands = LEGACY_HOOK_COMMANDS[host].get(event, set()) | {desired["command"]}
+    if host == "codex":
+        known_commands.add(desired["command"].replace(" AGENT_KIT_ADAPTER=codex", ""))
     fields = HOST_COMMAND_FIELDS[host]
     for existing_group in bucket:
         entries = existing_group.get("hooks") if isinstance(existing_group, dict) else None
@@ -234,14 +236,13 @@ def split_sections(md: str) -> list:
     return [p for p in parts if p.strip()]
 
 
-def ensure_agents(target: Path, dry: bool, append: bool = False) -> str:
+def ensure_agents(target: Path, dry: bool, append: bool = False, publication=None) -> str:
     src = ASSETS / "AGENTS.md.template"
     dst = target / "AGENTS.md"
     tpl = fill_skill_placeholder(src.read_text(encoding="utf-8"), target)
 
     if not dst.exists():
-        if not dry:
-            dst.write_text(tpl, encoding="utf-8")
+        put_file(target, dst, tpl.encode("utf-8"), dry, publication)
         return "已生成（含 {{占位符}}，需要人填）"
 
     text = dst.read_text(encoding="utf-8", errors="replace")
@@ -263,16 +264,14 @@ def ensure_agents(target: Path, dry: bool, append: bool = False) -> str:
     if not append:
         return ("已存在，未改动；缺少章节：%s（需追加请加 --append-agents，会先备份）" % names)
 
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    if not dry:
-        shutil.copy2(dst, dst.with_name(dst.name + ".bak-" + stamp))
-        with dst.open("a", encoding="utf-8") as f:
-            f.write("\n")
-            f.write("\n".join(missing))
+    old = dst.read_bytes()
+    stamp = installation.digest(old)[:12]
+    put_file(target, dst.with_name(dst.name + ".bak-" + stamp), old, dry, publication)
+    put_file(target, dst, old + ("\n" + "\n".join(missing)).encode("utf-8"), dry, publication)
     return "已追加 %d 个缺失章节（%s；原文件备份为 .bak-%s）" % (len(missing), names, stamp)
 
 
-def ensure_gitignore(target: Path, dry: bool) -> str:
+def ensure_gitignore(target: Path, dry: bool, publication=None) -> str:
     src = ASSETS / "gitignore.append"
     wanted = [ln.rstrip() for ln in src.read_text(encoding="utf-8").splitlines() if ln.strip()]
     dst = target / ".gitignore"
@@ -281,11 +280,10 @@ def ensure_gitignore(target: Path, dry: bool) -> str:
     add = [ln for ln in wanted if ln not in have]
     if not add:
         return "已包含，未改动"
-    if not dry:
-        with dst.open("a", encoding="utf-8") as f:
-            if existing and existing[-1].strip():
-                f.write("\n")
-            f.write("\n".join(add) + "\n")
+    old = installation.content(dst) or b""
+    prefix = b"\n" if old and not old.endswith(b"\n\n") else b""
+    prefix += b"\n" if old and not old.endswith(b"\n") else b""
+    put_file(target, dst, old + prefix + ("\n".join(add) + "\n").encode("utf-8"), dry, publication)
     return "追加 %d 行（首次记录）" % len(add)
 
 
@@ -315,6 +313,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "codex 写 .codex/hooks.json、none 只拷代码；默认 %s"
                         % DEFAULT_HOSTS)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--rollback", action="store_true", help="在人工终端恢复未完成安装的文件")
     p.add_argument("--force", action="store_true", help="覆盖已存在的 agent/ 文件")
     p.add_argument("--only", default="",
                    help="只更新指定组件（逗号分隔：hook,docs,knowledge）；"
@@ -337,6 +336,13 @@ def main() -> int:
     if not target.is_dir():
         say("目标目录不存在：%s" % target)
         return 2
+    if args.rollback:
+        if args.dry_run or args.only or args.force or args.append_agents:
+            say("--rollback 只能单独用于恢复目标仓库")
+            return 2
+        installation.Publication(target).rollback()
+        say("已恢复未完成安装的文件")
+        return 0
 
     only = [x.strip() for x in (args.only or "").split(",") if x.strip()]
     valid_only = {"hook", "docs", "knowledge"}
@@ -361,7 +367,8 @@ def main() -> int:
     say("目标：%s%s" % (target, "（dry-run，不落盘）" if args.dry_run else ""))
     if only:
         say("模式：--only %s（只更新这些组件，跳过 hooks.json/.gitignore/AGENTS.md，仍刷新 agent/UPSTREAM.md）" % ",".join(only))
-    copied, skipped = copy_agent(target, args.dry_run, args.force, only or None)
+    plan = installation.Publication(target)
+    copied, skipped = copy_agent(target, args.dry_run, args.force, only or None, plan)
     say("\n[1/5] agent/")
     say("  复制 %d 个文件" % len(copied))
     for rel in copied:
@@ -375,7 +382,7 @@ def main() -> int:
         say("  跳过 %d 个已存在文件（--force 可覆盖）" % len(skipped))
 
     say("\n[2/5] 接入清单 agent/UPSTREAM.md")
-    upstream_result, upstream_changed = ensure_upstream(target, args.dry_run)
+    upstream_result, upstream_changed = ensure_upstream(target, args.dry_run, plan)
     say("  %s" % upstream_result)
 
     hook_results = []
@@ -391,16 +398,16 @@ def main() -> int:
             say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json 与 codex.json")
         else:
             for host in hosts:
-                result = merge_hooks(target, args.dry_run, host)
+                result = merge_hooks(target, args.dry_run, host, plan)
                 hook_results.append((host, result))
                 say("  %s：%s" % (host, result))
 
         say("\n[4/5] .gitignore")
-        gitignore_result = ensure_gitignore(target, args.dry_run)
+        gitignore_result = ensure_gitignore(target, args.dry_run, plan)
         say("  %s" % gitignore_result)
 
         say("\n[5/5] AGENTS.md")
-        agents_result = ensure_agents(target, args.dry_run, args.append_agents)
+        agents_result = ensure_agents(target, args.dry_run, args.append_agents, plan)
         say("  %s" % agents_result)
 
     changed = []
@@ -430,6 +437,17 @@ def main() -> int:
 
     if upstream_changed and "agent" not in changed and "agent/UPSTREAM.md" not in changed:
         changed.append("agent" if (not only and copied) else "agent/UPSTREAM.md")
+
+    source = _snapshot_digest(ASSETS / "SNAPSHOT.txt")
+    host_actions = {host: ("已写入" if HOST_FILES[host] in plan.files else result)
+                    for host, result in hook_results}
+    record = installation.inventory(plan, ASSETS, only or installation.COMPONENTS, source, host_actions)
+    plan.put(installation.INVENTORY, installation.encode(record))
+    if installation.INVENTORY in plan.files and "agent" not in changed:
+        changed.append(installation.INVENTORY.as_posix())
+    if not args.dry_run:
+        plan.apply({"package": source, "only": sorted(only), "hosts": sorted(hosts),
+                    "force": args.force, "append_agents": args.append_agents})
 
     if changed:
         script = Path(__file__).resolve()
@@ -477,4 +495,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (OSError, ValueError) as exc:
+        print("安装未完成：%s" % exc, file=sys.stderr)
+        sys.exit(2)

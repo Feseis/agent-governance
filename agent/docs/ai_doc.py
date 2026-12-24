@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -104,6 +105,8 @@ VIEW_HTML = "index.html"
 VIEW_SCHEMA_VERSION = 1
 DATA_PLACEHOLDER = "__AGENT_DOCS_DATA_JSON__"
 PREVIEW_TEMPLATE = Path(__file__).resolve().parent / "preview_template.html"
+PUBLISH_RECORD = ".snapshot.json"
+DELIVERY_STAGES = {"preview": "已出样", "isolated": "已隔离保存", "saved": "正式已保存"}
 COLUMNS = {
     "doc": ["id", "kind", "title", "status", "seq", "created", "updated", "supersedes",
             "deleted_at", "anchor", "verify"],
@@ -155,6 +158,13 @@ def open_conn(args) -> sqlite3.Connection:
 def open_read_conn(args) -> sqlite3.Connection:
     conn = connect(read_only=True)
     conn.execute("BEGIN")
+    return conn
+
+
+def open_publish_conn() -> sqlite3.Connection:
+    """用现有 DB 的写锁串行化发布，锁定后才读取输入，不触发迁移。"""
+    conn = sqlite3.connect("%s?mode=rw" % DB.as_uri(), uri=True)
+    conn.row_factory = sqlite3.Row
     return conn
 
 
@@ -237,6 +247,105 @@ def add_rev(conn, doc_id: str, op: str, payload: dict) -> None:
     conn.execute("INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES(?,?,?,?,?)",
                  (doc_id, n, datetime.now().isoformat(timespec="seconds"), op,
                   json.dumps(payload, ensure_ascii=False)))
+
+
+def delivery_events(records):
+    """只识别版本与结构明确的交付修订，返回可诊断的无效记录。"""
+    accepted, events, invalid = {}, [], []
+    for row in records:
+        op = row["op"]
+        if op not in ("delivery", "accept-delivery"):
+            continue
+        try:
+            event = json.loads(row["payload"])
+            if not isinstance(event, dict) or event.get("version") != 1:
+                raise ValueError("版本未知")
+            if not isinstance(event.get("evidence"), str) or not event["evidence"].strip():
+                raise ValueError("缺少证据")
+            if op == "delivery":
+                if (R.route_path_error(event.get("path")) or event.get("stage") not in DELIVERY_STAGES
+                        or not isinstance(event.get("artifact_version"), str)
+                        or not event["artifact_version"].strip()
+                        or event.get("reviewer") not in (None, "user")
+                        or not isinstance(event.get("checks"), list)
+                        or any(not isinstance(check, str) for check in event["checks"])):
+                    raise ValueError("交付字段无效")
+                accepted[row["doc_id"], row["rev"]] = event.get("reviewer") == "user"
+            elif not accepted.get((row["doc_id"], event.get("delivery_rev"))):
+                raise ValueError("验收没有对应的交付修订")
+            events.append((row, event))
+        except (TypeError, ValueError) as exc:
+            invalid.append((row["doc_id"], row["rev"], str(exc)))
+    return events, invalid
+
+
+def delivery_views(records) -> dict:
+    """按任务和路径读取最新交付，验收绑定到同一条交付修订。"""
+    latest, accepted = {}, {}
+    events, _invalid = delivery_events(records)
+    for row, event in events:
+        doc_id = row["doc_id"]
+        if row["op"] == "delivery":
+            latest[doc_id, repo_path(event["path"])] = {
+                **event, "rev": row["rev"], "at": row["ts"], "task": doc_id,
+            }
+        else:
+            accepted[doc_id, event["delivery_rev"]] = {
+                "evidence": event["evidence"], "at": row["ts"], "rev": row["rev"],
+            }
+    result = defaultdict(list)
+    for entry in latest.values():
+        entry["acceptance"] = accepted.get((entry["task"], entry["rev"]))
+        result[entry["task"]].append(entry)
+    return {key: sorted(value, key=lambda item: item["rev"], reverse=True)
+            for key, value in result.items()}
+
+
+def cmd_deliver(args) -> int:
+    task = normalize_id(args.task)
+    evidence = args.evidence.strip()
+    if not evidence:
+        print("交付和验收均需填写证据", file=sys.stderr)
+        return 2
+    if args.accept is None:
+        error = R.route_path_error(args.path)
+        version = (args.artifact_version or "").strip()
+        if error or not version or args.path in (".", "./"):
+            print("交付需要仓库内产物路径和具体版本", file=sys.stderr)
+            return 2
+        path = args.path.replace("\\", "/").removeprefix("./")
+        event = {"version": 1, "path": path, "artifact_version": version,
+                 "stage": args.stage, "checks": args.check, "reviewer": args.reviewer,
+                 "evidence": evidence}
+        op = "delivery"
+    else:
+        if args.path or args.artifact_version or args.check or args.reviewer:
+            print("验收通过交付修订引用产物，附用户明确的确认凭据", file=sys.stderr)
+            return 2
+        event = {"version": 1, "delivery_rev": args.accept, "evidence": evidence}
+        op = "accept-delivery"
+    if not DB.is_file():
+        return _no_db()
+    with closing(connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not one(conn, "SELECT id FROM doc WHERE id=?", (task,)):
+            print("任务文档不存在：%s" % task, file=sys.stderr)
+            return 2
+        if args.accept is not None:
+            source = one(conn, "SELECT payload FROM rev WHERE doc_id=? AND rev=? AND op='delivery'",
+                         (task, args.accept))
+            if not source or json.loads(source["payload"]).get("reviewer") != "user":
+                print("用户验收必须引用本任务中由用户验收的交付修订", file=sys.stderr)
+                return 2
+        previous = one(conn, "SELECT rev,payload FROM rev WHERE doc_id=? AND op=? ORDER BY rev DESC LIMIT 1",
+                       (task, op))
+        if not previous or json.loads(previous["payload"]) != event:
+            add_rev(conn, task, op, event)
+            previous = one(conn, "SELECT MAX(rev) AS rev FROM rev WHERE doc_id=?", (task,))
+        conn.commit()
+        sync_derivatives(conn, include_dump=True)
+    print("%s rev %s" % (task, previous["rev"]))
+    return 0
 
 
 def sql_lit(value) -> str:
@@ -332,6 +441,13 @@ def _age_days(updated: str) -> int:
 
 def _pending_state_dir(root=None) -> Path:
     root = Path(root or ROOT)
+    runtime = root / "agent" / "hook" / "_common.py"
+    if runtime.is_file():
+        spec = importlib.util.spec_from_file_location("_agentkit_state_reader", runtime)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        if hasattr(module, "state_location"):
+            return module.state_location(root)[0]
     env = os.environ.get("AGENT_KIT_STATE")
     if env:
         return Path(env)
@@ -351,12 +467,12 @@ def _pending_state_dir(root=None) -> Path:
 
 def read_pending(root=None):
     """读取状态目录 pending.jsonl，折叠出 open 项；不创建目录。"""
-    path = _pending_state_dir(root) / "pending.jsonl"
-    if not path.is_file():
-        return [], ""
     try:
+        path = _pending_state_dir(root) / "pending.jsonl"
         raw = path.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
+    except FileNotFoundError:
+        return [], ""
+    except (ImportError, OSError, ValueError) as exc:
         return [], "挂起账本读取失败：%s" % exc
     items, order = {}, []
     for n, line in enumerate(raw.splitlines(), 1):
@@ -389,88 +505,6 @@ def pending_label(item):
     if item.get("target"):
         label += "→" + item["target"]
     return label
-
-
-def _glob_regex(pattern: str):
-    pat = str(pattern or "").replace("\\", "/")
-    out = ["^"]
-    i = 0
-    while i < len(pat):
-        ch = pat[i]
-        if ch == "*":
-            if i + 1 < len(pat) and pat[i + 1] == "*":
-                i += 2
-                if i < len(pat) and pat[i] == "/":
-                    i += 1
-                    out.append("(?:.*/)?")
-                else:
-                    out.append(".*")
-                continue
-            out.append("[^/]*")
-        elif ch == "?":
-            out.append("[^/]")
-        else:
-            out.append(re.escape(ch))
-        i += 1
-    out.append("$")
-    return re.compile("".join(out), re.IGNORECASE)
-
-
-def _glob_match(pattern: str, path: str) -> bool:
-    return bool(_glob_regex(pattern).match(repo_path(path)))
-
-
-def _trigger_libraries(root, task=None, path=None):
-    manifest = Path(root) / "agent" / "knowledge" / "triggers.json"
-    if not manifest.is_file():
-        return []
-    try:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-    except Exception:
-        return []
-    libs = data.get("libraries") if isinstance(data, dict) else None
-    if not isinstance(libs, list):
-        return []
-    tokens = [x.casefold() for x in (task or "").split() if x.strip()]
-    aliases = data.get("aliases") if isinstance(data.get("aliases"), dict) else {}
-    alias_pairs = []
-    for key, values in aliases.items():
-        if isinstance(key, str) and isinstance(values, list):
-            alias_pairs.append((key.casefold(), [str(v).casefold() for v in values if isinstance(v, str)]))
-    matched = []
-    for item in libs:
-        if not isinstance(item, dict):
-            continue
-        lib_id = str(item.get("id") or "").strip()
-        if not lib_id:
-            continue
-        scopes = [str(x) for x in item.get("scope") or [] if isinstance(x, str)]
-        reason = ""
-        if path:
-            for pat in scopes:
-                if _glob_match(pat, path):
-                    reason = "路径匹配 %s" % pat
-                    break
-        if not reason and tokens:
-            actions = [str(x) for x in item.get("actions") or [] if isinstance(x, str)]
-            entries = [str(x) for x in item.get("entry") or [] if isinstance(x, str)]
-            hay = " ".join([lib_id, str(item.get("hint") or "")] + actions + entries + scopes).casefold()
-            hits = [t for t in tokens if t in hay]
-            if not hits:
-                for key, values in alias_pairs:
-                    if any(t == key or t in values for t in tokens) and (key in hay or any(v in hay for v in values)):
-                        hits.append(key)
-            if hits:
-                reason = "任务匹配 %s" % "、".join(dict.fromkeys(hits))
-        if reason:
-            matched.append({
-                "id": lib_id,
-                "entry": [str(x) for x in item.get("entry") or [] if isinstance(x, str)],
-                "hint": str(item.get("hint") or ""),
-                "actions": [str(x) for x in item.get("actions") or [] if isinstance(x, str)],
-                "match": reason,
-            })
-    return matched
 
 
 def _task_commands(root):
@@ -698,9 +732,10 @@ def view_data_from_records(docs, section_rows, links, rev_rows) -> dict:
     revs = defaultdict(list)
     for r in rev_rows:
         revs[r["doc_id"]].append({"rev": r["rev"], "ts": r["ts"], "op": r["op"]})
+    deliveries = delivery_views(rev_rows)
     items = []
     for doc in docs.values():
-        items.append({
+        item = {
             "id": doc["id"], "kind": doc["kind"], "title": doc["title"],
             "status": doc["status"], "seq": doc["seq"],
             "created": doc["created"], "updated": doc["updated"],
@@ -709,7 +744,10 @@ def view_data_from_records(docs, section_rows, links, rev_rows) -> dict:
             "sections": sections.get(doc["id"], []),
             **relations[doc["id"]],
             "revs": revs.get(doc["id"], []),
-        })
+        }
+        if doc["id"] in deliveries:
+            item["deliveries"] = deliveries[doc["id"]]
+        items.append(item)
     return {"schema_version": VIEW_SCHEMA_VERSION, "status_model": SM.model_metadata(),
             "stats": compute_stats(docs.values()), "docs": items}
 
@@ -717,7 +755,7 @@ def view_data_from_records(docs, section_rows, links, rev_rows) -> dict:
 def build_view_data(conn) -> dict:
     """开放数据契约（docs.json 与查看页共用）：只读、确定性、不含易变时间戳。"""
     docs, section_rows, links = document_records(conn)
-    rev_rows = rows(conn, "SELECT doc_id,rev,ts,op FROM rev ORDER BY doc_id,rev")
+    rev_rows = rows(conn, "SELECT doc_id,rev,ts,op,payload FROM rev ORDER BY doc_id,rev")
     return view_data_from_records(docs, section_rows, links, rev_rows)
 
 
@@ -881,7 +919,7 @@ def preview_examples(data):
 
 def view_bundle(conn) -> dict:
     docs, section_rows, links = document_records(conn)
-    rev_rows = rows(conn, "SELECT doc_id,rev,ts,op FROM rev ORDER BY doc_id,rev")
+    rev_rows = rows(conn, "SELECT doc_id,rev,ts,op,payload FROM rev ORDER BY doc_id,rev")
     data = view_data_from_records(docs, section_rows, links, rev_rows)
     knowledge = R.knowledge_data(ROOT)
     context = preview_context(render_index(data["docs"]))
@@ -901,8 +939,8 @@ def render_preview_html(bundle) -> str:
     return template.replace(DATA_PLACEHOLDER, embed_json(bundle))
 
 
-def preview_files(conn):
-    bundle = view_bundle(conn)
+def preview_files(conn, bundle=None):
+    bundle = bundle if bundle is not None else view_bundle(conn)
     data = bundle["documentation"]
     knowledge = bundle["knowledge"]
     yield "docs/docs.json", json.dumps(data, ensure_ascii=False, indent=2) + "\n"
@@ -916,9 +954,9 @@ def preview_files(conn):
     yield VIEW_HTML, render_preview_html(bundle)
 
 
-def reading_files(conn):
+def reading_files(conn, bundle=None):
     """导出与 R13 共用一次批量读取和相同的渲染顺序。"""
-    bundle = view_bundle(conn)
+    bundle = bundle if bundle is not None else view_bundle(conn)
     data = bundle["documentation"]
     for doc in data["docs"]:
         links = sorted(doc["outgoing"], key=lambda link: (link["rel"], link["id"]))
@@ -929,39 +967,108 @@ def reading_files(conn):
     yield VIEW_HTML, render_preview_html(bundle)
 
 
-def export_all(conn, out_dir: Path = None) -> tuple:
-    """写出阅读层，跳过内容相同的文件。"""
-    out = Path(out_dir) if out_dir else (DOCS / "export")
-    count = 0
-    for name, content in reading_files(conn):
-        write_text_lf(out / name, content)
-        if name.endswith(".md") and name != EXPORT_INDEX:
-            count += 1
-    return out, count
+def publish_data(bundle, files):
+    return {"version": 1, "snapshot": bundle["snapshot"], "files": {
+        name: hashlib.sha256(content.encode("utf-8")).hexdigest() for name, content in files.items()
+    }}
 
 
-def write_preview(conn, out_dir) -> Path:
-    output = Path(out_dir).resolve()
-    files = list(preview_files(conn))
-    for name, _ in files:
-        if not (output / name).parent.resolve().is_relative_to(output):
-            raise ValueError("预览输出指向目录以外：%s" % name)
-    for name, content in files:
-        write_text_lf(output / name, content)
-    return output
-
-
-def auto_sync_export(conn) -> None:
-    """写入命令：已启用的阅读层/预览顺带刷新，避免产物过期。"""
+def read_publication(directory):
     try:
-        if (DOCS / "export").is_dir():
-            export_all(conn)
-        view_dir = ROOT / "agent" / "view"
-        if view_dir.is_dir():
-            write_preview(conn, view_dir)
-    except (OSError, ValueError, ImportError) as exc:
-        print("提示：export 自动同步失败：%s（可手动运行 ai_doc.py export）" % exc,
-              file=sys.stderr)
+        record = json.loads((directory / PUBLISH_RECORD).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(record, dict) or record.get("version") != 1:
+        raise ValueError("发布记录版本或格式异常")
+    return record
+
+
+def publication_issues(directory, bundle, files):
+    """比较内容和最后一次完成记录，兼容无记录的旧输出。"""
+    differences = []
+    for name, content in files.items():
+        file = directory / name
+        if not file.is_file():
+            differences.append((name, "缺失"))
+        elif file.read_text(encoding="utf-8", errors="replace") != content:
+            differences.append((name, "与当前输入不一致"))
+    record = read_publication(directory)
+    if EXPORT_INDEX in files:
+        for extra in sorted(directory.glob("*.md")):
+            if extra.name not in files:
+                differences.append((extra.name, "export 存在孤立镜像"))
+    if record and record.get("state") != "complete":
+        differences.append((PUBLISH_RECORD, "发布未完成"))
+    elif record and record != {**publish_data(bundle, files), "state": "complete"}:
+        differences.append((PUBLISH_RECORD, "当前快照与最后完成的发布记录不一致"))
+    return differences, record
+
+
+def publish(directory, bundle, files) -> None:
+    """记录写入开始，逐文件原子替换，完整后才确认该目标。"""
+    directory = Path(directory).resolve()
+    paths = {name: directory / name for name in (*files, PUBLISH_RECORD)}
+    for name, path in paths.items():
+        if path.is_symlink() or not path.parent.resolve().is_relative_to(directory):
+            raise ValueError("发布路径不在输出目录内：%s" % name)
+    data = publish_data(bundle, files)
+    marker = paths[PUBLISH_RECORD]
+    complete = {**data, "state": "complete"}
+    try:
+        differences, previous = publication_issues(directory, bundle, files)
+    except (ValueError, OSError):
+        differences, previous = [(PUBLISH_RECORD, "无法读取")], {}
+    if previous == complete and not differences:
+        return
+    last_complete = previous.get("snapshot") if previous.get("state") == "complete" else previous.get("previous")
+    writing = {**data, "state": "writing", "previous": last_complete}
+    write_text_lf(marker, json.dumps(writing, ensure_ascii=False, indent=2) + "\n")
+    for name, content in files.items():
+        write_text_lf(paths[name], content)
+    write_text_lf(marker, json.dumps(complete, ensure_ascii=False, indent=2) + "\n")
+
+
+def export_all(conn, out_dir: Path = None, bundle=None) -> tuple:
+    out = Path(out_dir) if out_dir else DOCS / "export"
+    bundle = bundle if bundle is not None else view_bundle(conn)
+    files = dict(reading_files(conn, bundle))
+    publish(out, bundle, files)
+    return out, len(bundle["documentation"]["docs"])
+
+
+def write_preview(conn, out_dir, bundle=None) -> Path:
+    out = Path(out_dir).resolve()
+    bundle = bundle if bundle is not None else view_bundle(conn)
+    publish(out, bundle, dict(preview_files(conn, bundle)))
+    return out
+
+
+def sync_derivatives(conn, *, include_dump) -> None:
+    """文档已提交后的发布。每次读取一次输入，失败指出具体目标。"""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        targets = []
+        if include_dump:
+            targets.append((DUMP, lambda: dump_db(conn)))
+        formal = DOCS / "export"
+        preview = ROOT / "agent" / "view"
+        bundle = None
+        if formal.is_dir() or preview.is_dir():
+            try:
+                bundle = view_bundle(conn)
+            except (OSError, ValueError, ImportError) as exc:
+                print("提示：无法读取导出和预览输入：%s" % exc, file=sys.stderr)
+        if bundle is not None and formal.is_dir():
+            targets.append((formal, lambda: export_all(conn, bundle=bundle)))
+        if bundle is not None and preview.is_dir():
+            targets.append((preview, lambda: write_preview(conn, preview, bundle)))
+        for destination, write in targets:
+            try:
+                write()
+            except (OSError, ValueError, ImportError) as exc:
+                print("提示：%s 发布失败：%s" % (destination, exc), file=sys.stderr)
+    finally:
+        conn.rollback()
 
 
 def cmd_new(args) -> int:
@@ -986,8 +1093,7 @@ def cmd_new(args) -> int:
         sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
-            dump_db(conn)
-            auto_sync_export(conn)
+            sync_derivatives(conn, include_dump=True)
     print(doc_id)
     return 0
 
@@ -1146,8 +1252,7 @@ def cmd_edit(args) -> int:
             sync_mentions(conn)
             conn.commit()
             if not args.no_dump:
-                dump_db(conn)
-                auto_sync_export(conn)
+                sync_derivatives(conn, include_dump=True)
             print("已更新 %s / %s" % (doc["id"], args.section))
             return 0
         if not (create or after or before):
@@ -1192,8 +1297,7 @@ def cmd_edit(args) -> int:
         sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
-            dump_db(conn)
-            auto_sync_export(conn)
+            sync_derivatives(conn, include_dump=True)
         print("已新建 %s / %s" % (doc["id"], args.section))
         return 0
 
@@ -1211,8 +1315,7 @@ def cmd_set(args) -> int:
             sync_mentions(conn)
             conn.commit()
             if not args.no_dump:
-                dump_db(conn)
-                auto_sync_export(conn)
+                sync_derivatives(conn, include_dump=True)
         print("正文提及已同步")
         return 0
     if not args.id:
@@ -1268,8 +1371,7 @@ def cmd_set(args) -> int:
         sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
-            dump_db(conn)
-            auto_sync_export(conn)
+            sync_derivatives(conn, include_dump=True)
     print(json.dumps({"ok": True, "id": doc["id"], "changes": changes}, ensure_ascii=False))
     return 0
 
@@ -1288,8 +1390,7 @@ def cmd_link(args) -> int:
         sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
-            dump_db(conn)
-            auto_sync_export(conn)
+            sync_derivatives(conn, include_dump=True)
     print("%s -%s-> %s" % (src, args.rel, dst))
     return 0
 
@@ -1531,6 +1632,9 @@ def focus_data(conn, task, path, limit):
         for s in sections:
             bodies[s["doc_id"]].append(s["body"] or "")
         for ident, doc in docs.items():
+            if normalize_id(query) == ident:
+                ranked[ident] = (100, "任务编号")
+                continue
             fields = (doc["title"], doc["anchor"] or "", "\n".join(bodies[ident]))
             hits = [sum(w in field for w in words) for field in map(str.casefold, fields)]
             if any(hits):
@@ -1559,10 +1663,23 @@ def focus_data(conn, task, path, limit):
                           "anchors_ok": all((ROOT / p).exists() for p in paths) if paths else None})
         result["groups"][status] = {"total": len(ids), "items": items}
     pending_items, pending_error = read_pending()
+    deliveries = delivery_views(rows(conn, "SELECT doc_id,rev,ts,op,payload FROM rev "
+                                          "WHERE op IN ('delivery','accept-delivery') ORDER BY doc_id,rev"))
+    result["deliveries"] = []
+    for ident, entries in deliveries.items():
+        for entry in entries:
+            artifact = repo_path(entry["path"])
+            matches_path = path is not None and (
+                key == "." or artifact == key or artifact.startswith(key + "/") or
+                key.startswith(artifact + "/"))
+            if matches_path or ident in ranked:
+                result["deliveries"].append(entry)
+    result["deliveries"].sort(key=lambda item: (item["at"], item["task"], item["rev"]), reverse=True)
+    result["deliveries"] = result["deliveries"][:limit]
     result["pending"] = pending_items
     result["pending_error"] = pending_error
     result["bootstrap"] = {
-        "libraries": _trigger_libraries(ROOT, task, path),
+        **R.read_routes(ROOT, task, path),
         "pending": _related_pending(pending_items, task, path, set(ranked)),
         "commands": _task_commands(ROOT),
     }
@@ -1582,6 +1699,16 @@ def render_focus(data):
             suffix = "；后继 " + "、".join(replacement) if replacement else ""
             lines.append("  %s %s（%s，%s，%s，verify %s%s）" %
                          (d["id"], d["title"], d["updated"], d["match"], anchor, check, suffix))
+    for item in data.get("deliveries", []):
+        result = DELIVERY_STAGES[item["stage"]]
+        if item["acceptance"]:
+            result += "，用户已验收（%s）" % item["acceptance"]["evidence"]
+        elif item["reviewer"] == "user":
+            result += "，效果由用户验收"
+        lines.append("  %s rev %d %s @ %s（%s）" % (
+            item["task"], item["rev"], item["path"], item["artifact_version"], result))
+        lines.append("    交付证据 %s；已执行检查 %s" % (
+            item["evidence"], "；".join(item["checks"]) or "无记录"))
     boot = data.get("bootstrap") or {}
     if boot.get("libraries"):
         lines.append("命中库：")
@@ -1589,6 +1716,10 @@ def render_focus(data):
             entry = "、".join(lib.get("entry") or []) or "无入口"
             hint = ("；" + lib["hint"]) if lib.get("hint") else ""
             lines.append("  %s → %s（%s%s）" % (lib["id"], entry, lib.get("match", ""), hint))
+    for lib in boot.get("excluded", []):
+        lines.append("排除库 %s（%s）" % (lib["id"], lib["match"]))
+    if boot.get("error"):
+        lines.append("知识路由：%s" % boot["error"])
     if boot.get("pending"):
         lines.append("相关挂起：" + "；".join(pending_label(i) for i in boot["pending"][:8]))
     if boot.get("commands"):
@@ -1600,7 +1731,7 @@ def render_focus(data):
         more = "；…等共 %d 项" % len(data["pending"]) if len(data["pending"]) > len(shown) else ""
         lines.append("挂起 %d：%s%s" % (
             len(data["pending"]), "；".join(pending_label(i) for i in shown), more))
-    return "\n".join(lines if data["groups"] else lines + ["无匹配条目"]) + "\n"
+    return "\n".join(lines if data["groups"] or data.get("deliveries") else lines + ["无匹配条目"]) + "\n"
 
 
 def cmd_brief(args) -> int:
@@ -1634,6 +1765,8 @@ def cmd_brief(args) -> int:
 def cmd_check(args) -> int:
     read_only = bool(getattr(args, "read_only", False))
     conn = open_read_conn(args) if read_only else connect()
+    if not read_only:
+        conn.execute("BEGIN IMMEDIATE")
     docs = rows(conn, "SELECT * FROM doc ORDER BY id")
     ids = {d["id"] for d in docs}
     secs = defaultdict(list)
@@ -1645,6 +1778,12 @@ def cmd_check(args) -> int:
 
     def fail(rule, target, detail):
         failures.append({"rule": rule, "target": target, "detail": detail})
+
+    _events, invalid_deliveries = delivery_events(rows(
+        conn, "SELECT doc_id,rev,op,payload FROM rev WHERE op IN ('delivery','accept-delivery') "
+              "ORDER BY doc_id,rev"))
+    for task, revision, detail in invalid_deliveries:
+        fail("R16", task, "交付修订 %d：%s" % (revision, detail))
 
     for d in docs:
         m = re.match(r"^([A-Z])-(\d+)$", d["id"])
@@ -1743,34 +1882,27 @@ def cmd_check(args) -> int:
         if missing:
             fail("R11", d["id"], "锚点路径不存在：%s" % ", ".join(missing))
 
-    export_dir = DOCS / "export"
-    if export_dir.is_dir():
-        expected_mirrors = {"%s.md" % d["id"] for d in docs} | {EXPORT_INDEX}
+    export_dir, preview_dir = DOCS / "export", ROOT / "agent" / "view"
+    targets = [(export_dir, "", reading_files, "ai_doc.py export"),
+               (preview_dir, "agent/view/", preview_files, "ai_doc.py export --view --out agent/view")]
+    bundle = None
+    for directory, prefix, renderer, command in targets:
+        if not directory.is_dir():
+            continue
         try:
-            for name, expected in reading_files(conn):
-                path = export_dir / name
-                label = "索引" if name == EXPORT_INDEX else "镜像"
-                if not path.is_file():
-                    fail("R13", name, "export %s缺失：运行 ai_doc.py export" % label)
-                elif path.read_text(encoding="utf-8", errors="replace") != expected:
-                    fail("R13", name, "export %s与 DB 不一致：运行 ai_doc.py export" % label)
-        except (OSError, ValueError) as exc:
-            fail("R13", "export", "无法核对阅读层：%s" % exc)
-        for extra in sorted(export_dir.glob("*.md")):
-            if extra.name not in expected_mirrors:
-                fail("R13", extra.stem, "export 存在孤立镜像：%s" % extra.name)
-    preview_dir = ROOT / "agent" / "view"
-    if preview_dir.is_dir():
-        try:
-            for name, expected in preview_files(conn):
-                path = preview_dir / name
-                if not path.is_file() or path.read_text(encoding="utf-8", errors="replace") != expected:
-                    fail("R13", "agent/view/" + name, "预览缺失或已过期：运行 export --view --out agent/view")
+            if bundle is None:
+                bundle = view_bundle(conn)
+            files = dict(renderer(conn, bundle))
+            differences, _record = publication_issues(directory, bundle, files)
+            for name, detail in differences:
+                fail("R13", prefix + name, "%s：运行 %s" % (detail, command))
         except (OSError, ValueError, ImportError) as exc:
-            fail("R13", "agent/view", "无法核对预览：%s" % exc)
+            fail("R13", prefix or "export", "无法核对派生物：%s；运行 %s" % (exc, command))
 
     pending = [d for d in docs if (d.get("verify") or "").strip()]
     verify_wanted = bool(getattr(args, "verify", False)) and not read_only
+    if not read_only:
+        conn.rollback()
     passed = []
     if verify_wanted:
         for d in pending:
@@ -1818,10 +1950,13 @@ def cmd_check(args) -> int:
 
 def cmd_dump(args) -> int:
     try:
-        with closing(open_read_conn(args)) as conn:
+        with closing(open_publish_conn()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
             path = Path(args.out) if args.out else DUMP
             dump_db(conn, path)
-    except FileNotFoundError:
+    except sqlite3.OperationalError:
+        if DB.is_file():
+            raise
         return _no_db()
     print(str(path))
     return 0
@@ -1832,15 +1967,26 @@ def cmd_load(args) -> int:
     if not src.exists():
         print("找不到 dump: %s" % src, file=sys.stderr)
         return 2
-    for suffix in ("", "-wal", "-shm", "-journal"):
-        p = Path(str(DB) + suffix)
-        if p.exists():
-            p.unlink()
-    with closing(sqlite3.connect(DB)) as conn:
-        conn.row_factory = sqlite3.Row
-        conn.executescript(src.read_text(encoding="utf-8"))
-        conn.commit()
-        migrate(conn)
+    try:
+        with closing(sqlite3.connect(":memory:")) as restored:
+            restored.row_factory = sqlite3.Row
+            restored.set_authorizer(lambda action, *args: sqlite3.SQLITE_DENY
+                                    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH)
+                                    else sqlite3.SQLITE_OK)
+            restored.executescript(src.read_text(encoding="utf-8"))
+            tables = {row[0] for row in restored.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            if not set(TABLES).issubset(tables):
+                raise ValueError("dump 缺少文档真源表")
+            restored.executescript(DDL)
+            migrate(restored)
+            for table in TABLES:
+                restored.execute("SELECT %s FROM %s LIMIT 0" % (",".join(COLUMNS[table]), table))
+            with closing(sqlite3.connect(DB)) as conn:
+                restored.backup(conn)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        print("无法恢复 dump：%s" % exc, file=sys.stderr)
+        return 2
     print("已从 %s 重建 %s" % (src, DB))
     return 0
 
@@ -1862,21 +2008,43 @@ def cmd_export(args) -> int:
     """生成阅读层：md 镜像、00-索引.md、docs.json（开放契约）与 index.html（查看页）。"""
     if not DB.exists():
         return _no_db()
-    if getattr(args, "view", False):
-        if not args.out:
-            print("export --view 需要 --out <目录>，例如 --out agent/view", file=sys.stderr)
-            return 2
-        try:
-            with closing(open_read_conn(args)) as conn:
-                write_preview(conn, args.out)
-        except (OSError, ValueError, ImportError) as exc:
-            print("无法生成预览：%s" % exc, file=sys.stderr)
-            return 2
-        print("已生成预览 → %s" % args.out)
-        return 0
-    with closing(open_read_conn(args)) as conn:
-        out_dir, count = export_all(conn, args.out)
-    print("%d 篇 → %s（md / %s / %s）" % (count, out_dir, VIEW_JSON, VIEW_HTML))
+    view = getattr(args, "view", False)
+    if view and not args.out:
+        print("export --view 需要 --out <目录>，例如 --out agent/view", file=sys.stderr)
+        return 2
+    try:
+        with closing(open_publish_conn()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            bundle = view_bundle(conn)
+            if view:
+                print("已生成预览 → %s" % write_preview(conn, args.out, bundle))
+            else:
+                out_dir, count = export_all(conn, args.out, bundle)
+                print("%d 篇 → %s（md / %s / %s）" % (count, out_dir, VIEW_JSON, VIEW_HTML))
+            for directory, label, renderer, command in (
+                    (DOCS / "export", "正式镜像", reading_files, "ai_doc.py export"),
+                    (ROOT / "agent" / "view", "本地预览", preview_files,
+                     "ai_doc.py export --view --out agent/view")):
+                if not directory.is_dir():
+                    print("%s：%s" % (label, "未启用" if label == "本地预览" else "缺失"))
+                    print("  重建命令：%s" % command)
+                    continue
+                try:
+                    differences, record = publication_issues(
+                        directory, bundle, dict(renderer(conn, bundle)))
+                    if record.get("state") == "writing":
+                        state, snapshot = "发布未完成", record.get("previous") or "无完成记录"
+                    else:
+                        state = "过期或缺失" if differences else "最新"
+                        snapshot = record.get("snapshot", "旧版未登记")
+                except (OSError, ValueError) as exc:
+                    state, snapshot = "无法核对（%s）" % exc, "未知"
+                print("%s：%s（记录 %s，当前 %s）" % (label, state, snapshot, bundle["snapshot"]))
+                if state != "最新":
+                    print("  重建命令：%s" % command)
+    except (OSError, ValueError, ImportError, sqlite3.Error) as exc:
+        print("无法发布：%s" % exc, file=sys.stderr)
+        return 2
     return 0
 
 
@@ -1931,8 +2099,7 @@ def cmd_import_md(args) -> int:
         sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
-            dump_db(conn)
-            auto_sync_export(conn)
+            sync_derivatives(conn, include_dump=True)
     print("导入 %d 篇，跳过 %d 个无编号文件" % (imported, skipped))
     for c in conflicts:
         print("  编号重复，未导入：%s" % c)
@@ -1997,6 +2164,18 @@ def build_parser() -> argparse.ArgumentParser:
                    choices=["cites", "supersedes", "blocks", "part_of", "implements"])
     l.add_argument("--no-dump", action="store_true")
     l.set_defaults(func=cmd_link)
+
+    de = add("deliver", help="追加交付证据或用户验收记录")
+    de.add_argument("task", help="任务文档编号")
+    action = de.add_mutually_exclusive_group(required=True)
+    action.add_argument("--stage", choices=DELIVERY_STAGES)
+    action.add_argument("--accept", type=int, metavar="REV", help="用户已确认的交付修订")
+    de.add_argument("--path", help="仓库相对产物路径")
+    de.add_argument("--artifact-version", help="产物摘要或其他可复核版本")
+    de.add_argument("--reviewer", choices=("user",), help="素材效果验收方")
+    de.add_argument("--check", action="append", default=[], help="实际执行的检查和结果，可重复")
+    de.add_argument("--evidence", required=True, help="交付依据或用户明确确认的记录")
+    de.set_defaults(func=cmd_deliver)
 
     q = add("search", help="检索标题与正文")
     q.add_argument("query")

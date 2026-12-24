@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -265,3 +266,123 @@ def search_knowledge(data, words, partial=False, match_label=""):
             hits.append((sum(weights), hit))
     hits.sort(key=lambda item: (-item[0], item[1]["path"], item[1]["line"]))
     return hits
+
+
+def route_path(value: str) -> str:
+    return posixpath.normpath(value.replace(chr(92), "/")).casefold()
+
+
+def route_path_error(value, pattern=False) -> str:
+    if not isinstance(value, str) or not value or value != value.strip():
+        return "为空、不是字符串或首尾有空白"
+    if any(ord(ch) < 32 for ch in value):
+        return "含控制字符"
+    if pattern and chr(92) in value:
+        return "应使用正斜杠"
+    name = value.replace(chr(92), "/")
+    if name.startswith("/") or re.match(r"^[A-Za-z]:", name) or ".." in name.split("/"):
+        return "必须是仓库内相对路径"
+    if pattern and name.startswith("./"):
+        return "不要以 ./ 开头"
+    if not pattern and any(ch in name for ch in "*?"):
+        return "样例需要点名路径"
+    return ""
+
+
+def _glob_regex(pattern: str):
+    pat = str(pattern or "").replace("\\", "/")
+    out = ["^"]
+    i = 0
+    while i < len(pat):
+        ch = pat[i]
+        if ch == "*":
+            if i + 1 < len(pat) and pat[i + 1] == "*":
+                i += 2
+                if i < len(pat) and pat[i] == "/":
+                    i += 1
+                    out.append("(?:.*/)?")
+                else:
+                    out.append(".*")
+                continue
+            out.append("[^/]*")
+        elif ch == "?":
+            out.append("[^/]")
+        else:
+            out.append(re.escape(ch))
+        i += 1
+    out.append("$")
+    return re.compile("".join(out), re.IGNORECASE)
+
+
+def _glob_match(pattern: str, path: str) -> bool:
+    return bool(_glob_regex(pattern).match(route_path(path)))
+
+
+def route_matches(data, task=None, path=None) -> dict:
+    """统一查询与校验的匹配顺序，向调用方返回命中和排除依据。"""
+    result = {"libraries": [], "excluded": []}
+    if path and route_path_error(path):
+        result["error"] = route_path_error(path)
+        return result
+    libs = data.get("libraries") if isinstance(data, dict) else None
+    if not isinstance(libs, list):
+        return result
+    tokens = [x.casefold() for x in (task or "").split() if x.strip()]
+    aliases = data.get("aliases") if isinstance(data.get("aliases"), dict) else {}
+    alias_pairs = []
+    for key, values in aliases.items():
+        if isinstance(key, str) and isinstance(values, list):
+            alias_pairs.append((key.casefold(), [str(v).casefold() for v in values if isinstance(v, str)]))
+    for item in libs:
+        if not isinstance(item, dict):
+            continue
+        lib_id = str(item.get("id") or "").strip()
+        if not lib_id:
+            continue
+        def strings(key):
+            value = item.get(key)
+            return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
+
+        scopes = strings("scope")
+        reason = ""
+        if path:
+            excluded = next((pat for pat in strings("exclude") if _glob_match(pat, path)), "")
+            if excluded:
+                if any(_glob_match(pat, path) for pat in scopes):
+                    result["excluded"].append({"id": lib_id, "match": "路径排除 " + excluded})
+                continue
+            for pat in scopes:
+                if _glob_match(pat, path):
+                    reason = "路径匹配 %s" % pat
+                    break
+        if not reason and tokens:
+            actions = strings("actions")
+            entries = strings("entry")
+            hay = " ".join([lib_id, str(item.get("hint") or "")] + actions + entries + scopes).casefold()
+            hits = [t for t in tokens if t in hay]
+            if not hits:
+                for key, values in alias_pairs:
+                    if any(t == key or t in values for t in tokens) and (key in hay or any(v in hay for v in values)):
+                        hits.append(key)
+            if hits:
+                reason = "任务匹配 %s" % "、".join(dict.fromkeys(hits))
+        if reason:
+            result["libraries"].append({
+                "id": lib_id,
+                "entry": strings("entry"),
+                "hint": str(item.get("hint") or ""),
+                "actions": strings("actions"),
+                "match": reason,
+            })
+    return result
+
+
+def read_routes(root: Path, task=None, path=None) -> dict:
+    try:
+        manifest = root / "agent" / "knowledge" / "triggers.json"
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return route_matches({})
+    except (OSError, ValueError) as exc:
+        return {**route_matches({}), "error": str(exc)}
+    return route_matches(data, task, path)

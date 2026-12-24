@@ -60,7 +60,8 @@ FILES = [
     (".codex/hooks.json", "assets/hooks/codex.json"),
 ]
 
-GITIGNORE = ("agent/state/\nagent/docs/docs.db\nagent/docs/docs.db-*\n"
+GITIGNORE = ("agent/state/\nagent/.install-journal.json\nagent/.install-lock.db*\n"
+             "agent/docs/docs.db\nagent/docs/docs.db-*\n"
              "agent/docs/backup/\nagent/view/\n__pycache__/\nAGENTS.md.bak-*\n")
 
 

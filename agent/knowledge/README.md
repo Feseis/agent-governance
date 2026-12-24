@@ -90,6 +90,8 @@ agent/knowledge/
 
 ## 维护协议
 
+关键路由可在 `triggers.json` 增加可选的 `examples` 数组。每项填 `path` 和 `must_match`、`must_not_match` 至少一项，库名必须已声明。正例使用仓库内真实文件，负例可以使用合成路径。严格校验与任务查询共用匹配器。路径匹配先执行 `exclude`，再检查 `scope`。
+
 - 新增或修改条目时，同步更新该库 `00-索引.md` 的类型表与信号表；
 - 新增/删除库、调整适用范围或入口时，同步更新 `triggers.json`（存在时）；反向同理：`triggers.json` 的 scope 变化时同步各库 `00-使用说明.md` 的适用范围；
 - 只沉淀可复用原则；项目专有结论、审查结果写入 `agent/docs/` 或不入库；

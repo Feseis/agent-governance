@@ -646,6 +646,18 @@ function documentPage(doc, jump) {
     if (doc.anchor) el("pre", doc.anchor.split(/[;,]/).join("\n"), details);
     if (doc.verify) el("pre", doc.verify, details);
   }
+  if (doc.deliveries?.length) {
+    const delivery = el("details", null, details);
+    el("summary", "最近交付", delivery);
+    const stages = {preview: "已出样", isolated: "已隔离保存", saved: "正式已保存"};
+    for (const item of doc.deliveries) {
+      el("p", item.path + " @ " + item.artifact_version + " · " + stages[item.stage], delivery);
+      el("p", item.evidence, delivery);
+      for (const check of item.checks) el("p", check, delivery);
+      if (item.acceptance) el("p", "用户已验收 · " + item.acceptance.evidence, delivery);
+      else if (item.reviewer === "user") el("p", "效果由用户验收", delivery);
+    }
+  }
   if (doc.revs?.length) {
     const history = el("details", null, metaBox);
     el("summary", "修订记录（" + doc.revs.length + "）", history);

@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -291,11 +292,108 @@ def smoke_install(pkg: Path, parent: Path) -> None:
          "--force", "--host", "none", "--no-verify"])
     if not upstream.is_file() or upstream.read_bytes() != up_bytes:
         raise CiError("--only 升级未生成或改变了 agent/UPSTREAM.md")
+    inventory_path = target / "agent" / "INSTALLATION.json"
+    inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+    if not inventory["components"]["hook"]["source"] or inventory["components"]["hook"]["result"] != "本次未选择":
+        raise CiError("仅升级 docs 丢失既有 hook 的来源")
+    if inventory["hosts"]["codex"]["result"] != "本次未操作":
+        raise CiError("仅升级 docs 不应写入宿主配置")
+    run("组件实装复核", [pkg / "scripts" / "verify.py", "--target", target, "--inventory"])
+    smoke_install_recovery(pkg, parent)
+
+
+def smoke_install_recovery(pkg: Path, parent: Path):
+    """真实文件中断后复验，分别覆盖同计划重试、冲突拒绝和回滚。"""
+    library = runpy.run_path(str(pkg / "scripts" / "_installation.py"))
+    publication = library["Publication"]
+    journal = library["JOURNAL"]
+    scope = publication._apply_locked.__globals__
+    basename = Path("agent/UPSTREAM.md")
+    second = Path("agent/INSTALLATION.json")
+    identity = {"package": "fixture"}
+    replace = scope["replace"]
+
+    def interrupt(path, data):
+        if path.name == second.name:
+            raise OSError("模拟第二个文件写入失败")
+        return replace(path, data)
+
+    for action in ("resume", "rollback"):
+        target = parent / action
+        (target / "agent").mkdir(parents=True)
+        (target / basename).write_bytes(b"original")
+        install = publication(target)
+        install.put(basename, b"updated")
+        install.put(second, b"new")
+        scope["replace"] = interrupt
+        try:
+            install.apply(identity)
+        except OSError:
+            pass
+        else:
+            raise CiError("未触发安装中断")
+        finally:
+            scope["replace"] = replace
+        if not (target / journal).is_file() or (target / basename).read_bytes() != b"updated":
+            raise CiError("中断后未保存实际安装进度")
+        (target / basename).write_bytes(b"user change")
+        retry = publication(target)
+        retry.put(second, b"new")
+        try:
+            retry.apply(identity)
+        except ValueError:
+            pass
+        else:
+            raise CiError("中断后覆盖了用户修改")
+        (target / basename).write_bytes(b"updated")
+        if action == "resume":
+            retry.apply(identity)
+            expected = b"updated"
+        else:
+            retry.rollback()
+            expected = b"original"
+        if (target / journal).exists() or (target / basename).read_bytes() != expected:
+            raise CiError("恢复计划结果异常：" + action)
+    print("[ci] 组件安装中断、重试、回滚")
+
+
+def candidate_ci() -> int:
+    """在独立镜像验证人工补丁和整套候选，不写源仓库的保护路径。"""
+    patch = ROOT / "tools" / "runtime-hook.patch"
+    if not patch.is_file():
+        raise CiError("候选缺少人工规则补丁")
+    raw = subprocess.check_output(["git", "ls-files", "-c", "-o", "--exclude-standard", "-z"],
+                                  cwd=ROOT)
+    paths = sorted(set(filter(None, raw.decode("utf-8").split("\0"))))
+    with tempfile.TemporaryDirectory(prefix="agkit-review-") as directory:
+        target = Path(directory) / "source"
+        target.mkdir()
+        for name in paths:
+            source = ROOT / name
+            if not source.is_file():
+                continue
+            path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, path)
+        subprocess.run(["git", "apply", "--check", str(patch)], cwd=target, check=True)
+        subprocess.run(["git", "apply", str(patch)], cwd=target, check=True)
+        env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+        doc = target / "agent" / "docs" / "ai_doc.py"
+        dump = target / "agent" / "docs" / "docs.dump.sql"
+        if dump.is_file():
+            subprocess.run([PY, str(doc), "load", "--in", str(dump)], cwd=target,
+                           env=env, check=True)
+        return subprocess.run([PY, str(target / "tools" / "ci.py")], cwd=target, env=env).returncode
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--candidate", action="store_true", help="在隔离镜像验证人工补丁候选")
+    args = parser.parse_args()
     tmp_root = None
     try:
+        if args.candidate:
+            return candidate_ci()
         run("hook 自检", [ROOT / "agent" / "hook" / "selftest.py"])
         run("文档自检", [ROOT / "agent" / "docs" / "selftest_docs.py"])
         check_agents()
@@ -317,7 +415,7 @@ def main() -> int:
         smoke_install(pkg, tmp_root)
         print("\n全部通过")
         return 0
-    except CiError as exc:
+    except (CiError, subprocess.CalledProcessError) as exc:
         print("\n失败：%s" % exc, file=sys.stderr)
         return 1
     finally:

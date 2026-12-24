@@ -93,32 +93,32 @@
     }
   },
   "stats": {
-    "total": 64,
-    "active": 63,
-    "effective": 39,
-    "pending": 4,
-    "todos": 4,
+    "total": 67,
+    "active": 66,
+    "effective": 40,
+    "pending": 6,
+    "todos": 6,
     "completed": 15,
     "held": 5,
     "held_all": 5,
     "historical": 1,
     "archived": 1,
     "by_kind": {
-      "decision": 37,
+      "decision": 38,
       "manual": 1,
       "spec": 1,
-      "todo": 25
+      "todo": 27
     },
     "by_status": {
-      "生效": 39,
-      "待办": 4,
+      "生效": 40,
+      "待办": 6,
       "已完成": 15,
       "搁置": 5,
       "已废弃": 1
     },
     "by_kind_status": {
       "decision": {
-        "生效": 37
+        "生效": 38
       },
       "manual": {
         "生效": 1
@@ -129,7 +129,7 @@
       "todo": {
         "已完成": 15,
         "已废弃": 1,
-        "待办": 4,
+        "待办": 6,
         "搁置": 5
       }
     }
@@ -2152,6 +2152,17 @@
               "line": 1
             }
           ]
+        },
+        {
+          "id": "T-026",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
         }
       ],
       "superseded_by": [],
@@ -2341,7 +2352,19 @@
           ]
         }
       ],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "T-026",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -3306,6 +3329,108 @@
       ]
     },
     {
+      "id": "D-038",
+      "kind": "decision",
+      "title": "治理重构：宿主证据、组件实装与项目交付契约",
+      "status": "生效",
+      "seq": 38,
+      "created": "2026-12-24",
+      "updated": "2026-12-24",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/README.md;skill/scripts/install.py;agent/docs/ai_doc.py;skill/references/03-文档资产.md",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "根因：规则放行、来源包、glob 格式及导出命令分别只证明局部事实，读者缺少事实归属、关联依据及恢复入口。影响面包括宿主启动/事件、状态目录、组件实装、路由匹配、交付证据与派生物。\n落点：复用规则核心、现有 SQLite 和确定性渲染。以版本化输入和只读查询分隔宿主、规则、安装、项目事实与派生物。兼容性变更集中在共享匹配、受管组件和派生契约，避免各 CLI 按现象自行推断。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1. 宿主证据独立描述规则判定、宿主权限和执行结果。仅按可靠调用标识关联，缺失证据为未知。路径定位与读写能力分开，状态失败保持授权边界。Trae 专项交由独立待办执行。\n2. 组件安装独立记录受管来源、当前文件摘要、安装结果和宿主信任证据。允许兼容的局部升级，受保护路径与宿主重新信任走人工终端。\n3. 路由匹配和严格校验复用同一语义。项目可用真实路径和排除样例锁定覆盖。交付按任务与产物版本保存，用户验收绑定明确的证据；授权保持当轮规则。\n4. 正式镜像与可选本地预览复用固定输入和逐目标完成标记。检查可发现半写、过期和缺失，保持旧阅读入口可用。\nTrae 专项见 T-026。"
+        },
+        {
+          "seq": 3,
+          "kind": "后果与约束",
+          "heading": "后果与约束",
+          "body": "验证档 T3。覆盖旧输入、缺字段、状态目录只读、跨 worktree、锁并发、组件局部升级及恢复、路由排除与目录迁移、交付版本与效果验收、派生输出漂移。Windows Codex 的 apply_patch 真实覆盖与子代理摘要见 T-027。源码规则补丁先在隔离镜像验证，再由维护者应用。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "T-026",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 5
+            }
+          ]
+        },
+        {
+          "id": "T-027",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "后果与约束",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "T-027",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-24T12:13:18",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-24T12:13:18",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-24T12:13:18",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-24T12:15:07",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-24T13:48:10",
+          "op": "update"
+        }
+      ]
+    },
+    {
       "id": "M-001",
       "kind": "manual",
       "title": "第三方使用反馈闭环",
@@ -3741,6 +3866,17 @@
             {
               "section": "验收",
               "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-026",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
               "line": 1
             }
           ]
@@ -4473,6 +4609,17 @@
               "section": "目标",
               "seq": 1,
               "line": 2
+            }
+          ]
+        },
+        {
+          "id": "T-026",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
             }
           ]
         }
@@ -6004,6 +6151,211 @@
           "rev": 4,
           "ts": "2026-12-23T23:58:43",
           "op": "status"
+        }
+      ]
+    },
+    {
+      "id": "T-026",
+      "kind": "todo",
+      "title": "Trae 智能体接手宿主契约迁移与实测",
+      "status": "待办",
+      "seq": 26,
+      "created": "2026-12-24",
+      "updated": "2026-12-24",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "skill/references/02-宿主接入.md;agent/hook/README.md",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "由用户另在 Trae 会话委托 Trae 智能体完成。先读 D-028、D-026 与本仓库的宿主契约，注明 Trae 版本、系统、工作区和实际接线方式。与已完成的历史接线检查 T-003、待设计的 T-008 区分。本轮上游重构保留既有 Trae 接线兼容，此项负责 Trae 专属适配和复核。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "在隔离工作区保存脱敏事件样例，记录 UserPromptSubmit、PreToolUse、宿主权限和实际执行结果各自可见的字段，覆盖字段缺失、状态目录只读、受保护路径以及 DeleteFile 和子代理的工具覆盖。实测启动解释器、接线变更后的信任和上下文交接。将有证据的能力接入上游宿主契约，旧 Trae 接线和自定义 hook 通过回归。无证据的字段报告未知；受保护文件改动交人工终端。交接时附复现步骤、预期与实测结果。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-026",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-028",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-003",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-008",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-038",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 5
+            }
+          ]
+        },
+        {
+          "id": "T-027",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-24T12:13:17",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-24T12:13:18",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-24T12:13:18",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-027",
+      "kind": "todo",
+      "title": "Windows Codex 实机验证 apply_patch 覆盖与子代理摘要",
+      "status": "待办",
+      "seq": 27,
+      "created": "2026-12-24",
+      "updated": "2026-12-24",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/README.md;agent/hook/doctor.py;agent/hook/selftest.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "在应用 tools/runtime-hook.patch 后的 Windows Codex 实机核对两项未覆盖证据：apply_patch 的 PreToolUse 覆盖（隔离仓库发起无害补丁，核对审计记录与实际文件结果），以及子代理摘要传递（SubagentStart 注入、主 agent 显式传入、compact 后 SessionStart 留存，且不授予执行权限）。规则单测通过不等于宿主真实覆盖，缺证据的字段报告未知。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "隔离仓库保存脱敏事件与结果：plan/build 下 apply_patch 的判定、审计 runtime 字段与真实文件改动一致；子代理启动及压缩后的注入内容可见且不改变当轮授权。缺口或异常回写 D-038 宿主契约，与 T-026 的 Trae 专项区分；受保护文件改动交人工终端。交接附复现步骤、预期与实测结果。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-038",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-026",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-038",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "后果与约束",
+              "seq": 3,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-24T13:47:36",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-24T13:47:57",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-24T13:48:11",
+          "op": "update"
         }
       ]
     }

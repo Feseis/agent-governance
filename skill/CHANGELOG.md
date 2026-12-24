@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（D-038 治理重构：宿主证据、组件实装与项目交付契约）
+
+- 改动：统一路径路由和严格样例校验；文档修订可保存交付、产物版本、技术检查及用户验收（`deliver`/`accept`、R16）；发布记录区分正式镜像、本地预览和中断（`.snapshot.json`、R13）；安装器记录组件实装和本次操作，支持中断重试及人工回滚（`agent/INSTALLATION.json`、`verify.py --inventory`）。Codex 轮次授权、宿主观察与诊断由 `tools/runtime-hook.patch` 交接。Trae 专项见 T-026，Windows Codex 实机复核见 T-027。
+- 升级：维护者在人工终端核对并应用 `tools/runtime-hook.patch` 后重建产物；下游用新版产物 `install.py` 安装或升级（`--only hook --force --host none` 由人工终端执行），安装后用 `verify.py --inventory` 查看混合组件状态，中断时可在人工终端执行 `install.py --target . --rollback` 恢复；Codex 配置变更后需重新信任并验证实际事件。
+- 验证：规则自测 107/107、文档自测 34/34、`python -X utf8 tools/ci.py`、`python -X utf8 tools/ci.py --candidate`（隔离镜像应用补丁）。实测范围与剩余事项见 D-038。
+
 ## 2026-12-24（外部评审采纳：授权判定修正、注入分层、自举/升级人工终端契约与生成物降噪）
 
 - 改动：① `mode.py` 授权判定结构性修正——`classify_detail` 返回 `(mode, rule)`，单引号统计忽略词内撇号（两侧均为 ASCII 字母/数字，如 `can't`），多行消息末行含 CJK 即独立执行行（去掉动词白名单，与单行一致），英文否定词任意位置拦截；新增 `mode.py explain "<消息>"`（只读白名单）并把 plan 被拒原因附注入上下文；`render_context` 增加 `change/web` 开关，`cmd_set` 按消息特征在 plan 轮省略改动判定契约或外搜提醒（build 恒全量、默认参数全量兜底），合并挂起提示并压缩外搜文案；`doctor.py` 新增宿主覆盖提醒（Trae DeleteFile / Codex apply_patch）；`selftest.py` 更新用例 102 并新增 105–107（104→107），`agent/hook/README.md` 同步。② 自举/升级人工终端契约写入根 `AGENTS.md`、模板/示例、`使用说明书` §7/§8、`references/01`、`SKILL.md`、`agent/hook/README.md`，`tools/check_consistency.py` 新增守卫；不下放 build 放行升级通道。③ `agent/view/` 改为本地派生预览默认不入库（新装 `.gitignore` 与 `package.py` 追加项；源仓库取消跟踪 5 个文件，本地保留，R13 存在才校验不变）；根 `AGENTS.md` 与模板同步。④ `install.py` 生成/追加 `AGENTS.md` 与刷新 `agent/UPSTREAM.md` 时把 `<agent-kit-skill>` 回填为目标仓库相对路径（同盘；跨盘保留占位；幂等）；新增 `skill/scripts/_paths.py`（`--skill-dir` > `AGENT_KIT_SKILL_DIR` > 脚本所在包）并接入 `install/verify/check_all`；`UPSTREAM.md.template` 文案同步。⑤ `tools/ci.py` 知识库校验加 `--strict`；新增 `.gitattributes`（LF）；`ai_doc.py` 三处 `read_text` 加 `errors="replace"`；模板/示例/文档命令加 `--strict`；决策 D-037。注：本轮由维护者临时停用 Hook 直接落地，契约不变（日常自举/升级仍走人工终端）。

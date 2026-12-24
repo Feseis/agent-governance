@@ -1,4 +1,6 @@
 agent/state/
+agent/.install-journal.json
+agent/.install-lock.db*
 agent/docs/docs.db
 agent/docs/docs.db-*
 agent/docs/backup/

@@ -21,6 +21,7 @@ from urllib.parse import unquote
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _paths  # noqa: E402
+import _installation as installation
 
 MECHANISM_WORDS = ("末词", "末 token", "do 结尾", "以 do 结尾", "以独立 do",
                    "末尾加 do", "末尾加 /do")
@@ -209,6 +210,7 @@ def hook_issues(target: Path, hooks: dict) -> list:
 def main() -> int:
     p = argparse.ArgumentParser(description="verify agent-kit installation")
     p.add_argument("--target", required=True)
+    p.add_argument("--inventory", action="store_true", help="只读核对实际安装组件")
     p.add_argument("--skill-dir", default="",
                    help="技能包根目录（默认取 AGENT_KIT_SKILL_DIR 或本脚本所在包）")
     args = p.parse_args()
@@ -219,6 +221,34 @@ def main() -> int:
 
     def check(name, ok, detail=""):
         rows.append((name, bool(ok), detail))
+
+    try:
+        inventory = installation.inspect(target, skill_root / "assets")
+        record = inventory["record"]
+        print("组件实装：")
+        for name in installation.COMPONENTS:
+            component = record.get("components", {}).get(name, {})
+            drift = inventory["changed"].get(name, [])
+            actual = {**inventory["actuals"].get(name, {}), **component.get("files", {})}
+            for file in drift:
+                actual[file] = installation.digest(installation.content(target / file))
+            summary = installation.digest(installation.encode(actual))[:12] if any(actual.values()) else "未知"
+            print("  %s｜来源 %s｜实际摘要 %s｜%s" % (
+                name, component.get("source") or "未知", summary,
+                ("偏离记录 %d 项" % len(drift)) if drift else component.get("result", "旧安装未登记")))
+        for name, host in inventory["hosts"].items():
+            print("  %s｜配置 %s｜信任 %s｜%s" % (
+                name, (host["actual"] or "未知")[:12], host["trust"], host.get("result", "旧安装未登记")))
+        if inventory["interrupted"]:
+            print("  安装中断：请用原来源包与参数重试")
+            check("组件安装状态", False, "存在未完成的写入计划")
+        if args.inventory:
+            return 2 if inventory["interrupted"] or any(inventory["changed"].values()) else 0
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print("无法核对组件实装：%s" % exc)
+        if args.inventory:
+            return 2
+        check("组件安装状态", False, str(exc))
 
     # 1 代码就位
     need = ["agent/hook/gate.py", "agent/hook/mode.py", "agent/hook/selftest.py",
