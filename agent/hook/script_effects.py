@@ -24,7 +24,7 @@ ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 AI_DOC_SUBCMDS = {
     "new", "get", "edit", "set", "link", "search", "list", "graph",
-    "check", "dump", "load", "backup", "export", "import-md", "brief",
+    "check", "dump", "load", "backup", "export", "import-md", "brief", "deliver",
 }
 AI_DOC_RO = {"search", "get", "list", "graph", "check", "brief"}
 AI_DOC_WRITE_FIXED = {
@@ -33,6 +33,7 @@ AI_DOC_WRITE_FIXED = {
     "set": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
     "link": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
     "import-md": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+    "deliver": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
     "load": ["agent/docs/docs.db"],
     "backup": ["agent/docs/backup"],
     "search": ["agent/docs/docs.db"],
@@ -361,8 +362,10 @@ def _install_spec(args: list, env: dict) -> dict:
     vals, flags = parse_cli(
         args,
         value_flags=("--target", "--only", "--host"),
-        bool_flags=("-h", "--help", "--dry-run", "--append-agents", "--force", "--no-verify"),
+        bool_flags=("-h", "--help", "--dry-run", "--append-agents", "--force", "--no-verify", "--rollback"),
     )
+    if flags.get("--rollback"):
+        return {"cap": "state", "subcmd": "rollback"}
     if flags.get("-h") or flags.get("--help") or flags.get("--dry-run"):
         return {"cap": "read"}
     if "--target" not in vals or vals["--target"] in (None, ""):
@@ -377,7 +380,8 @@ def _install_spec(args: list, env: dict) -> dict:
         comps = {x.strip().lower() for x in raw.split(",") if x.strip()}
         only = comps or None               # 空串/纯逗号：install.py 视为全量
     base = str(tval).rstrip("/\\")
-    targets = [tval]
+    targets = [tval, *(base + "/agent/" + name for name in (
+        "UPSTREAM.md", "CHANGELOG.md", "INSTALLATION.json", ".install-journal.json", ".install-lock.db"))]
     if only is None:
         targets += [base + "/agent/hook", base + "/agent/docs", base + "/agent/knowledge",
                     base + "/.gitignore", base + "/AGENTS.md"]

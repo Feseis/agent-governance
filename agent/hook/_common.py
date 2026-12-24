@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 ALLOW = 0
@@ -59,16 +60,60 @@ def _git_state_dir(root: Path):
     return None
 
 
+def state_location(root=None) -> tuple:
+    """同一工作区的状态路径及来源，诊断只读取而不创建。"""
+    root = Path(root or repo_root()).resolve()
+    configured = os.environ.get(STATE_ENV)
+    if configured:
+        path = Path(configured)
+        return (path if path.is_absolute() else root / path).resolve(), "environment"
+    git_path = _git_state_dir(root)
+    if git_path is not None:
+        return git_path.resolve(), "git"
+    if (root / ".git").is_file():
+        raise OSError("无法读取工作树的 gitdir")
+    return root / "agent" / "state", "repository"
+
+
 def state_dir(create: bool = True) -> Path:
-    """状态目录。create=False 时只返回路径、不建目录（只读诊断/契约测试用）。"""
-    env = os.environ.get(STATE_ENV)
-    if env:
-        d = Path(env)
-    else:
-        d = _git_state_dir(repo_root()) or (repo_root() / "agent" / "state")
+    path, _source = state_location()
     if create:
-        d.mkdir(parents=True, exist_ok=True)
-    return d
+        path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def event_id(event, field):
+    value = event.get(field)
+    return value if isinstance(value, str) and value.strip() and len(value) <= 512 else ""
+
+
+def codex_active():
+    return os.environ.get("AGENT_KIT_HOST") == "1" and os.environ.get("AGENT_KIT_ADAPTER") == "codex"
+
+
+def codex_scope(event, expected):
+    """身份字段从对应的宿主事件读取，空身份降级为 plan。"""
+    if event_id(event, "hook_event_name") != expected:
+        return "", ""
+    sid, turn = event_id(event, "session_id"), event_id(event, "turn_id")
+    return ("codex:" + sid, turn) if sid and turn else ("", "")
+
+
+def event_metadata(event, phase):
+    kind = "codex" if codex_active() else (
+        "legacy" if os.environ.get("AGENT_KIT_HOST") == "1" else "manual")
+    sid = event_id(event, "session_id")
+    turn = event_id(event, "turn_id")
+    tool = event_id(event, "tool_use_id")
+    permission = event_id(event, "permission_mode")
+    known_permissions = {"default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"}
+    linked = kind == "codex" and sid and turn and tool
+    return {"version": 1, "adapter": kind, "phase": phase,
+            "turn": sha12(turn) if turn else None,
+            "call": sha12(json.dumps([sid, turn, tool])) if linked else None,
+            "permission_mode": permission if permission in known_permissions else None,
+            "python": sys.executable, "python_version": list(sys.version_info[:3]),
+            "state_source": state_location()[1]}
 
 
 def load_json(path: Path, default=None):
@@ -120,14 +165,21 @@ def load_mode(session_id: str = MANUAL_SESSION) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def save_mode(data: dict, session_id: str = None) -> None:
+def save_mode(data: dict, session_id: str = None):
     """按 data['session_id'] 写对应槽；空会话不落盘，写完做有界清理。"""
     sid = str((data.get("session_id") if session_id is None else session_id) or "")
     if not sid:
         return
     path = mode_path(sid)
-    save_json(path, data)
-    prune_modes(keep=path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with file_lock(path.parent / ".write.lock"):
+        previous = load_mode(sid)
+        if data.get("turn_id") and previous.get("turn_id") == data["turn_id"] and (
+                previous.get("msg_sha") != data.get("msg_sha") or previous.get("conflict")):
+            data = {**data, "mode": "plan", "conflict": True}
+        save_json(path, data)
+        prune_modes(keep=path)
+    return data.get("mode", "plan")
 
 
 def effective_mode(session_id: str = "") -> dict:
@@ -682,17 +734,41 @@ def rules_rev() -> str:
     return _RULES_REV
 
 
-def audit(record: dict) -> None:
+@contextmanager
+def file_lock(path):
+    """并发写者与旋转使用同一持久锁文件。"""
+    with path.open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            acquire = lambda: msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            acquire = lambda: fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                acquire()
+                break
+            except (BlockingIOError, PermissionError):
+                if time.monotonic() >= deadline:
+                    raise OSError("状态文件锁超时")
+                time.sleep(0.01)
+        yield
+
+
+def audit(record: dict) -> str:
     try:
         path = state_dir() / AUDIT_NAME
-        if path.exists() and path.stat().st_size > AUDIT_MAX_BYTES:
-            path.replace(path.with_name("audit.1.jsonl"))
-        record = dict(record)
-        record.setdefault("ts", time.strftime("%Y-%m-%dT%H:%M:%S"))
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
-    except Exception:
-        pass
+        line = json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **record}, ensure_ascii=False)
+        with file_lock(path.with_suffix(".lock")):
+            if path.exists() and path.stat().st_size > AUDIT_MAX_BYTES:
+                path.replace(path.with_name("audit.1.jsonl"))
+            with path.open("a", encoding="utf-8", newline="\n") as stream:
+                stream.write(line + "\n")
+        return ""
+    except (OSError, ValueError, TypeError) as exc:
+        return "审计不可写（%s）" % (getattr(exc, "errno", None) or type(exc).__name__)
 
 
 def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
@@ -717,7 +793,13 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
     if cmd:
         record["cmd"] = redact_cmd(cmd)                    # 脱敏后的命令摘要（≤200）
         record["cmd_len"] = len(cmd)                       # 原始长度，判断是否截断
-    audit(record)
+    record["runtime"] = event_metadata(event or {}, "policy")
+    failure = audit(record)
+    if failure:
+        if codex_active() and code == ALLOW:
+            print(json.dumps({"systemMessage": failure}, ensure_ascii=False))
+        else:
+            print("[agent-hook] " + failure, file=sys.stderr)
 
     if code == ALLOW and not explain:
         sys.exit(ALLOW)

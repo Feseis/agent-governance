@@ -135,6 +135,12 @@ payload / data / event_data             -> 包裹层，会自动展开
 
 - 缺少用户消息事件时，已有授权可能延续。请恢复接线，必要时由人工终端重置。agent 自行调用 `mode.py set/reset` 会被拒绝。
 
+## Codex 事件与诊断
+
+本版 Codex 接线将授权绑定到 UserPromptSubmit 和 PreToolUse 中的会话、轮次标识。缺少标识、不同轮次或冲突的消息均按 plan 处理。PermissionRequest 只记录请求，PostToolUse 只记录宿主报告，输出和审批未知时留空。诊断只关联同一调用标识，不从允许、权限模式或接线文件推断实际权限。运行状态无法写入时从宿主输出查看失败。SubagentStart 与压缩后的 SessionStart 只注入只读摘要。宿主接线变更需人工复核并重新信任。
+
+运行 python agent/hook/doctor.py --diagnostic 查看版本化证据。--stats 与 --denies 继续读取规则分布和拒绝原因，旧审计仍可读取。
+
 ## 宿主工具覆盖检查
 
 `PreToolUse` 并非所有宿主都会对所有工具触发。接入后必须逐个对写/删工具做无害探针：在 plan 下尝试调用，确认被拒且 `audit.jsonl` 有记录；没有审计记录就说明该工具未被 hook 覆盖。

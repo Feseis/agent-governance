@@ -269,12 +269,17 @@ def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "
 
 def cmd_set(args) -> int:
     msg = args.msg
-    session = ""
+    session = turn = ""
+    codex = False
     via_stdin = bool(getattr(args, "stdin_json", False))
     if msg is None and via_stdin:
         data = _event_from_stdin()
         msg = _prompt_of(data)
-        session = str(data.get("session_id") or "")
+        codex = C.codex_active()
+        if codex:
+            session, turn = C.codex_scope(data, "UserPromptSubmit")
+        else:
+            session = str(data.get("session_id") or "")
     if msg is None:                       # 宿主没把原话传进来时，从环境变量取
         msg = os.environ.get("AGENT_KIT_MSG")
     if msg is None:
@@ -300,16 +305,16 @@ def cmd_set(args) -> int:
         auth = False                      # 显式撤销
     else:
         auth = bool(prev.get("authorized_download"))   # 同槽内不被新消息撤销
-
-    C.save_mode({
+    mode = C.save_mode({
         "mode": mode,
         "msg_sha": C.sha12(msg),
         "ts": time.time(),                # 仅供展示；默认不参与判定
         "host_prompt": via_stdin and os.environ.get("AGENT_KIT_HOST") == "1",
         "session_id": stored_session,
+        "turn_id": turn,
         "authorized_download": auth,
         "context_briefed": briefed,
-    })
+    }) or "plan"
     reason = ""
     if via_stdin and mode == "plan" and rule not in ("ok", "no-marker", "empty"):
         reason = "判定原因：%s；补齐后可末词加 do 或 /do 重新授权。" % RULE_TEXT.get(rule, rule)

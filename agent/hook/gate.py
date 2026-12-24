@@ -236,7 +236,9 @@ def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
                 "plan 模式下只允许只读命令（非只读段：%s）" % shown[:120], hint)
     if cap == "unknown":
         hint = "未识别命令不在只读白名单；改用只读工具/白名单命令，或让用户以 do 授权"
-        if "outputencoding" in shown.lower():
+        if "convertfrom-json" in shown.lower() and "audit.jsonl" in cmd.lower():
+            hint = "诊断审计可运行 python -X utf8 agent/hook/doctor.py --stats --denies，按 --rules 或 --since 筛选"
+        elif "outputencoding" in shown.lower():
             hint = "控制台编码赋值改变会话状态。读取中文文件可预先选 Get-Content -Encoding UTF8，Python 只读入口支持 -X utf8"
         elif "sqlite3" in cmd:
             hint = ("直接 sqlite3 无法静态保证只读；改用 "
@@ -360,7 +362,14 @@ def main() -> int:
     event["_tool"] = C.tool_name(event)
     config = C.load_config()
     sid = event.get("session_id") or ""
-    mode = args.mode or resolve_mode(C.effective_mode(sid), config, sid)[0]
+    if C.codex_active():
+        sid, turn = C.codex_scope(event, "PreToolUse")
+        state = C.load_mode(sid)
+        state = state if turn and state.get("turn_id") == turn else {}
+        mode = resolve_mode(state, config, sid)[0]
+        event["_policy_session"] = sid
+    else:
+        mode = args.mode or resolve_mode(C.effective_mode(sid), config, sid)[0]
     code, hit, reason, hint = decide(event, mode=mode, config=config)
     C.emit(code, hit, reason, hint, event=event, explain=args.explain,
            mode=mode, fmt=args.emit)

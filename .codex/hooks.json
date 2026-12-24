@@ -5,8 +5,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && AGENT_KIT_HOST=1 python3 -X utf8 \"$root/agent/hook/mode.py\" set --stdin-json",
-            "commandWindows": "$root = git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE -ne 0) { $root = (Get-Location).Path }; $python = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1; if (!$python) { throw 'agent-kit requires Python 3.9+ on PATH' }; $env:AGENT_KIT_HOST = '1'; & $python.Source -X utf8 (Join-Path $root 'agent/hook/mode.py') set --stdin-json; exit $LASTEXITCODE",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=codex python3 -X utf8 \"$root/agent/hook/mode.py\" set --stdin-json",
+            "commandWindows": "$root = git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE -ne 0) { $root = (Get-Location).Path }; $python = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1; if (!$python) { throw 'agent-kit requires Python 3.9+ on PATH' }; $env:AGENT_KIT_HOST = '1'; $env:AGENT_KIT_ADAPTER = 'codex'; & $python.Source -X utf8 (Join-Path $root 'agent/hook/mode.py') set --stdin-json; exit $LASTEXITCODE",
             "timeout": 10
           }
         ]
@@ -18,11 +18,60 @@
         "hooks": [
           {
             "type": "command",
-            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && AGENT_KIT_HOST=1 python3 -X utf8 \"$root/agent/hook/gate.py\"",
-            "commandWindows": "$root = git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE -ne 0) { $root = (Get-Location).Path }; $python = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1; if (!$python) { throw 'agent-kit requires Python 3.9+ on PATH' }; $env:AGENT_KIT_HOST = '1'; & $python.Source -X utf8 (Join-Path $root 'agent/hook/gate.py'); exit $LASTEXITCODE",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=codex python3 -X utf8 \"$root/agent/hook/gate.py\"",
+            "commandWindows": "$root = git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE -ne 0) { $root = (Get-Location).Path }; $python = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1; if (!$python) { throw 'agent-kit requires Python 3.9+ on PATH' }; $env:AGENT_KIT_HOST = '1'; $env:AGENT_KIT_ADAPTER = 'codex'; & $python.Source -X utf8 (Join-Path $root 'agent/hook/gate.py'); exit $LASTEXITCODE",
             "timeout": 10
           }
         ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=codex python3 -X utf8 \"$root/agent/hook/host_runtime.py\" PermissionRequest",
+            "commandWindows": "$root = git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE -ne 0) { $root = (Get-Location).Path }; $python = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1; if (!$python) { throw 'agent-kit requires Python 3.9+ on PATH' }; $env:AGENT_KIT_HOST = '1'; $env:AGENT_KIT_ADAPTER = 'codex'; & $python.Source -X utf8 (Join-Path $root 'agent/hook/host_runtime.py') PermissionRequest; exit $LASTEXITCODE",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=codex python3 -X utf8 \"$root/agent/hook/host_runtime.py\" PostToolUse",
+            "commandWindows": "$root = git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE -ne 0) { $root = (Get-Location).Path }; $python = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1; if (!$python) { throw 'agent-kit requires Python 3.9+ on PATH' }; $env:AGENT_KIT_HOST = '1'; $env:AGENT_KIT_ADAPTER = 'codex'; & $python.Source -X utf8 (Join-Path $root 'agent/hook/host_runtime.py') PostToolUse; exit $LASTEXITCODE",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=codex python3 -X utf8 \"$root/agent/hook/host_runtime.py\" SubagentStart",
+            "commandWindows": "$root = git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE -ne 0) { $root = (Get-Location).Path }; $python = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1; if (!$python) { throw 'agent-kit requires Python 3.9+ on PATH' }; $env:AGENT_KIT_HOST = '1'; $env:AGENT_KIT_ADAPTER = 'codex'; & $python.Source -X utf8 (Join-Path $root 'agent/hook/host_runtime.py') SubagentStart; exit $LASTEXITCODE",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd) && AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=codex python3 -X utf8 \"$root/agent/hook/host_runtime.py\" SessionStart",
+            "commandWindows": "$root = git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE -ne 0) { $root = (Get-Location).Path }; $python = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1; if (!$python) { throw 'agent-kit requires Python 3.9+ on PATH' }; $env:AGENT_KIT_HOST = '1'; $env:AGENT_KIT_ADAPTER = 'codex'; & $python.Source -X utf8 (Join-Path $root 'agent/hook/host_runtime.py') SessionStart; exit $LASTEXITCODE",
+            "timeout": 10
+          }
+        ],
+        "matcher": "^compact$"
       }
     ]
   }

@@ -2631,6 +2631,21 @@ def _():
         if len(notes) != 2 or "apply_patch" not in notes[1]:
             raise AssertionError("Codex 覆盖提醒异常：%r" % notes)
 
+    event = {"session_id": "host-session", "turn_id": "turn", "tool_use_id": "call",
+             "hook_event_name": "PreToolUse", "tool_name": "Bash"}
+    eq(C.codex_scope(event, "PreToolUse"), ("codex:host-session", "turn"))
+    eq(C.codex_scope({**event, "turn_id": ""}, "PreToolUse"), ("", ""))
+    with patch.dict(os.environ, {"AGENT_KIT_HOST": "1", "AGENT_KIT_ADAPTER": "codex"}):
+        first = C.event_metadata(event, "policy")
+        seen = doctor.host_runtime.observation({**event, "tool_response": {"exit_code": 1}}, "PostToolUse")
+        request = doctor.host_runtime.observation({**event, "tool_use_id": ""}, "PermissionRequest")
+        evidence = doctor.host_runtime.diagnostics([
+            {"decision": "allow", "rule": "", "runtime": first}, request, seen])
+        eq(evidence["calls"][0]["policy"]["decision"], "allow")
+        eq(evidence["calls"][0]["execution"]["exit_code"], 1)
+        eq(evidence["calls"][0]["approval"], None)
+        eq(evidence["unlinked"][0]["approval"], "requested")
+
 
 def main() -> int:
     failed = 0

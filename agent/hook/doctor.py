@@ -17,6 +17,7 @@ from pathlib import Path
 
 import _common as C
 import mode
+import host_runtime
 import pending as pending_store
 import proc_guard
 import trigger_digest as TD
@@ -95,6 +96,8 @@ def _audit_records(path: Path, since: str = "", rules: str = "") -> list:
         try:
             rec = json.loads(line)
         except Exception:
+            continue
+        if not isinstance(rec, dict):
             continue
         if since and str(rec.get("ts") or "") < since:
             continue
@@ -177,6 +180,8 @@ def main() -> int:
     p.add_argument("--since", default="",
                    help="只看该时间之后的记录：YYYY-MM-DD[THH:MM[:SS]]")
     p.add_argument("--rules", default="", help="只匹配该规则指纹（audit.rules）")
+    p.add_argument("--diagnostic", action="store_true",
+                   help="只读输出版本化宿主证据；空值表示未知")
     args = p.parse_args()
 
     since = ""
@@ -186,6 +191,31 @@ def main() -> int:
             print("[doctor] --since 格式应为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]",
                   file=sys.stderr)
             return 2
+    if args.diagnostic:
+        state, origin = C.state_location()
+        current = state / C.AUDIT_NAME
+        paths = (state / "audit.1.jsonl", current)
+        status = "absent"
+        records = []
+        try:
+            for audit_path in paths:
+                if audit_path.is_file():
+                    status = "read"
+                records.extend(rec for _, rec in _audit_records(audit_path, since, args.rules))
+        except OSError:
+            status = "unreadable"
+        evidence = host_runtime.diagnostics(records)
+        limit = 5 if args.last is None else args.last
+        if limit > 0:
+            evidence = {key: value[-limit:] for key, value in evidence.items()}
+        print(json.dumps({
+            "version": 1, "doctor_python": sys.executable,
+            "state": {"path": str(state), "source": origin, "audit": status, "writable": None},
+            "coverage_notes": host_coverage(C.repo_root()), "evidence": evidence,
+            "commands": ["python -X utf8 agent/hook/doctor.py --stats --denies",
+                         "python -X utf8 agent/hook/pending.py list"],
+        }, ensure_ascii=False, indent=2))
+        return 0
     if args.stats or args.denies:
         sd_stats = C.state_dir(create=False)
         if args.stats:
@@ -228,8 +258,8 @@ def main() -> int:
     else:
         _line("AGENTS.md", "未找到（跳过形态检查）")
 
-    sd = C.state_dir(create=False)
-    _line("state", str(sd) if sd.exists() else "%s（尚未创建）" % sd)
+    sd, source = C.state_location()
+    _line("state", "%s（来源 %s，写入能力需实际证据）" % (sd, source))
 
     cfg = C.load_config()
     _line("config", json.dumps({k: cfg.get(k) for k in
@@ -353,7 +383,7 @@ def main() -> int:
                 ok = False
     else:
         _line("审计", "还没有记录")
-        _line("提示", "Hook 可能没接上：发一次工具调用后再跑一遍本命令")
+        _line("提示", "核对宿主是否已信任并触发 hook，或审计能否写入状态目录")
         ok = False
 
     print("\n判定：%s" % ("通过" if ok else "未通过，先按上面的提示排查"))
