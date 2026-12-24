@@ -1161,11 +1161,42 @@ def _():
         mode="build")
     eq(code, C.DENY, "build 控制流含受保护路径仍拒")
     eq(rule, "R-PROTECTED", "build 控制流受保护路径兜底")
+    posix_select = "select x in a b; do echo $x; done"
+    code, rule, reason, hint = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": posix_select}}, mode="plan")
+    eq(code, C.DENY, "POSIX select 仍属控制流：%s" % posix_select)
+    eq(rule, "R-PLAN-SHELL", "POSIX select 规则")
+    if "控制流" not in hint or "select x in a b" not in reason:
+        raise AssertionError("控制流拒绝应附命中分段：%s / %s" % (reason, hint))
+    for cmd, seg in (
+            ("select x; do echo $x; done", "do echo $x"),
+            ("if true; then echo x; fi", "if true")):
+        code, rule, reason, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "控制流仍拒：%s" % cmd)
+        eq(rule, "R-PLAN-SHELL", "控制流规则")
+        if seg not in reason:
+            raise AssertionError("控制流拒绝应附命中分段 %r：%s" % (seg, reason))
     for cmd in ('$skill = "src"; Get-ChildItem $skill', "cd . && ls",
-                "grep -o x f | sort -u"):
+                "grep -o x f | sort -u",
+                "Get-ChildItem C:/tools/skills -Force | select Name",
+                "Get-Content agent/docs/export/D-146.md | select -Last 22",
+                "Get-Content agent/docs/export/D-146.md | select -Last 2",
+                "rg -n 'R-PLAN-SHELL' agent/knowledge/triggers.json | select -First 10",
+                "Get-ChildItem . | select Mode,Length,Name -First 2",
+                "Get-ChildItem . | select -Unique Name"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    code, rule, reason, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "Get-Content agent/docs/export/D-146.md | "
+                                   "select -Last 2 | Set-Content out.txt y"}},
+        mode="plan")
+    eq(code, C.DENY, "只读管道后接写段拒绝")
+    eq(rule, "R-PLAN-SHELL", "写段规则")
+    if "Set-Content out.txt y" not in reason:
+        raise AssertionError("非只读拒绝应附命中分段：%s" % reason)
 
 
 @case("60 Schedule 仅放行只读 action")

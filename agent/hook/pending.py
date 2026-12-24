@@ -47,15 +47,29 @@ def _now() -> str:
 def _writing():
     """同一账本的读改写共用内核锁。文件保留，进程退出会自动释放锁。"""
     lock = C.state_dir(create=True) / (PENDING_NAME + ".lock")
-    with lock.open("a+b") as fh:
+    deadline = time.monotonic() + 5
+    # Windows 下多个写者同时首次创建锁文件时，打开可能瞬时失败（EACCES），
+    # 与等锁一样在截止时间内重试。
+    while True:
+        try:
+            fh = lock.open("a+b")
+            break
+        except (BlockingIOError, PermissionError) as exc:
+            if time.monotonic() >= deadline:
+                raise ValueError("挂起账本锁超时，请稍后重试") from exc
+            time.sleep(0.01)
+    try:
         if os.name == "nt":
             import msvcrt
-            fh.seek(0)
-            acquire = lambda: msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+
+            def acquire():
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
-            acquire = lambda: fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        deadline = time.monotonic() + 5
+
+            def acquire():
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         while True:
             try:
                 acquire()
@@ -66,6 +80,8 @@ def _writing():
                 time.sleep(0.01)
         # 关闭文件释放锁，不删除锁文件，避免另一个写者拿到不同的锁。
         yield
+    finally:
+        fh.close()
 
 
 def _load_events():

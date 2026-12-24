@@ -66,6 +66,63 @@ CONTROL_FLOW_WORDS = {
     "do", "done", "then", "fi", "elif", "else", "esac",
 }
 
+# PowerShell Select-Object 的管道别名 `select`：仅当参数明确是只读属性名/Select-Object
+# 参数时才归一为 select-object；POSIX `select x in ...; do ... done` 仍留在控制流表拒绝。
+PS_SELECT_SWITCHES = {"unique", "wait"}
+PS_SELECT_NUM_PARAMS = {"first", "last", "skip", "skiplast", "index"}
+PS_SELECT_NAME_PARAMS = {"property", "expandproperty", "excludeproperty"}
+PS_SELECT_POSIX_WORDS = CONTROL_FLOW_WORDS | {"in"}
+PS_SELECT_NAME_RE = re.compile(r"^(?:\*|[A-Za-z_][A-Za-z0-9_.]*)$")
+PS_SELECT_NUM_RE = re.compile(r"^\d+(?:\s*,\s*\d+)*$")
+
+
+def _ps_select_name(value: str) -> bool:
+    parts = [p.strip() for p in str(value).split(",")]
+    return bool(parts) and all(PS_SELECT_NAME_RE.match(p) for p in parts)
+
+
+def _ps_select_alias(args: list) -> bool:
+    """`select` 是否明确为 PowerShell Select-Object 只读别名（fail-closed）。"""
+    if not args:
+        return False
+    i = 0
+    while i < len(args):
+        raw = args[i]
+        if not isinstance(raw, str):
+            return False
+        if getattr(raw, "is_dynamic", lambda: False)():
+            return False
+        a = strip_quotes(raw).strip()
+        low = a.lower()
+        if not a or low in PS_SELECT_POSIX_WORDS:
+            return False
+        if a.startswith("-"):
+            param = low.lstrip("-")
+            if param in PS_SELECT_SWITCHES:
+                i += 1
+                continue
+            if param not in PS_SELECT_NUM_PARAMS and param not in PS_SELECT_NAME_PARAMS:
+                return False
+            if i + 1 >= len(args):
+                return False
+            val = args[i + 1]
+            if not isinstance(val, str):
+                return False
+            if getattr(val, "is_dynamic", lambda: False)():
+                return False
+            v = strip_quotes(val).strip()
+            if param in PS_SELECT_NUM_PARAMS:
+                if not PS_SELECT_NUM_RE.match(v):
+                    return False
+            elif not _ps_select_name(v):
+                return False
+            i += 2
+            continue
+        if not _ps_select_name(a):
+            return False
+        i += 1
+    return True
+
 NULL_TARGETS = {"/dev/null", "nul", "$null", "nul:", "con"}
 
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -491,6 +548,8 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         return info
     verb = verb_of(tokens[0])
     args = tokens[1:]
+    if verb == "select" and _ps_select_alias(args):
+        verb = "select-object"                  # PowerShell 只读别名；POSIX select 仍按控制流
     info["verb"] = verb
     cap = "unknown"
     declared, unresolved, subcmd = None, False, ""

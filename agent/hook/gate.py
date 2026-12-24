@@ -211,20 +211,28 @@ def _protected_from_analysis(analysis: dict, guards: list, inline: bool) -> str:
     return ""
 
 
+def _seg_preview(seg: dict, fallback: str = "") -> str:
+    """拒绝原因里的命中分段：只取该段原始文本，长度有界。"""
+    shown = str((seg or {}).get("raw") or "").strip() or fallback.strip()
+    return shown[:120]
+
+
 def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
-    """plan 下非只读命令的拒绝原因与定向提示。"""
+    """plan 下非只读命令的拒绝原因与定向提示（原因附命中分段）。"""
     if not analysis.get("ok"):
         return (C.DENY, "R-PLAN-SHELL",
                 "无法可靠解析命令（引号未闭合或格式异常）：%s" % cmd[:80],
                 "简化命令并保证引号闭合")
     segments = analysis["segments"]
-    if any((s.get("verb") or "") in P.CONTROL_FLOW_WORDS for s in segments):
+    cf = next((s for s in segments
+               if (s.get("verb") or "") in P.CONTROL_FLOW_WORDS), None)
+    if cf is not None:
         return (C.DENY, "R-PLAN-SHELL",
-                "plan 模式下只允许只读命令：%s" % cmd[:80],
+                "plan 模式下只允许只读命令（控制流段：%s）" % _seg_preview(cf, cmd),
                 "plan 不支持控制流（for/while/if 等），请先说明所需检查和替代方案")
     bad = next((s for s in segments if s["cap"] != "read"), None)
     cap = bad["cap"] if bad else "unknown"
-    shown = (bad.get("raw") if bad else cmd) or cmd
+    shown = _seg_preview(bad, cmd) if bad else cmd[:120]
     ai_doc_hint = ("ai_doc.py 在 plan 下须用 --read-only 形式，"
                    "如 ai_doc.py --read-only search 关键词；普通模式会建库/写库，需 build 授权")
     if cap in ("exec", "eval"):

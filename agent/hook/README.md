@@ -58,14 +58,14 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 7. plan 模式下：
    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
    - 已知写命令（gradle/git 写/pip/curl 等）→ 拒绝（`R-PLAN-CMD`）；
-   - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only`，控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；
+   - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only`，控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；PowerShell 管道别名 `select`（`select Name` / `select -Last 22` / `select -First 10`）仅当参数为只读属性名或 Select-Object 参数时归一为 `select-object` 只读，POSIX `select x in ...; do ... done` 仍按控制流拒绝；拒绝原因附命中分段（控制流段或首个非只读段，截断 120 字符）；
    - 未知工具 → 拒绝（`R-PLAN-UNKNOWN`）。
 8. 删除红线、网络红线（与模式无关）。
 9. 登记长时进程，放行。
 
 所有拒绝的 hint 末尾附统一动作：被拒即停，不拆命令、不换工具/语言重试，说明原因与方案，仅需写入或执行时申请 `do`。
 
-只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
+只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令与 PowerShell `Select-Object` 只读别名 `select`；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
 治理脚本按“子命令 + 参数实例”声明效果（选项重复取最后值、`allow_abbrev=False`）：
 - `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md` 声明 `agent/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `agent/docs/export`、`agent/view`；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
 - `mode.py`：仅 `get`/`classify`/`explain`/`--help` 放行，`set/reset` 为 `state`；
@@ -128,7 +128,7 @@ payload / data / event_data             -> 包裹层，会自动展开
 
 **Trae**（项目级 `.trae/hooks.json`，本仓库已带一份；模板同打包产物 `assets/hooks/trae.json`）：两个事件使用 PowerShell 命令，从 Git 根目录定位 `agent/hook/`（非 Git 回落到当前目录），过滤 `Microsoft\WindowsApps` 下的 `python.exe`，设置 `$env:AGENT_KIT_HOST='1'` 后以 `-X utf8` 执行，并用 `exit $LASTEXITCODE` 回传退出码（0 放行、2 阻断）。`install.py --host trae` 会把旧版 `$env:AGENT_KIT_HOST='1'; py -3 ...` 命令原位升级并保留同组其他 hook；macOS/Linux 需把命令改写成 POSIX 形式（`AGENT_KIT_HOST=1 python3 -X utf8 ...`）。
 
-**WorkBuddy**（项目级 `<repo>/.codebuddy/settings.json`，把 hook 合并写入 `hooks` 键并保留其他设置；桌面端用户级为 `~/.workbuddy-ai/settings.json`，即 `$WORKBUDDY_CONFIG_DIR/settings.json`）：接入 `PreToolUse`（`gate.py`）与 `UserPromptSubmit`（`mode.py set --stdin-json`）两个事件，并设置 `AGENT_KIT_HOST=1`、`AGENT_KIT_ADAPTER=workbuddy`。Windows 上命令由 WorkBuddy 内置 Git Bash 执行，必须写 bash 语法：
+**WorkBuddy**（**用户级** `settings.json`：`$WORKBUDDY_CONFIG_DIR` 优先，未设置时写入所有已存在的配置目录——AI 版 `~/.workbuddy-ai`、CN 版 `~/.workbuddy`；桌面端 CLI 以 `--setting-sources user` 启动，项目级 `<repo>/.codebuddy/settings.json` 不参与加载）：安装器把 hook 合并写入 `hooks` 键并保留其他设置（首次写入备份 `settings.json.bak-<摘要>`）；接入 `PreToolUse`（`gate.py`）与 `UserPromptSubmit`（`mode.py set --stdin-json`）两个事件，并设置 `AGENT_KIT_HOST=1`、`AGENT_KIT_ADAPTER=workbuddy`。Windows 上命令由 WorkBuddy 内置 Git Bash 执行，必须写 bash 语法：
 
 ```json
 {
@@ -156,7 +156,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 两条硬要求：
 
 - **两个事件都要接**。只接 `PreToolUse` 时，一旦 agent 自己调过 `mode.py set`，上一轮的 build 会一直生效，直到状态被覆盖；`UserPromptSubmit` 负责让每条新消息重新判定。
-- **文件写了不等于生效**：还要在 设置 > Hooks 里启用项目 Hook 并信任目录；否则配置不会执行。排障看 输出 面板的 `Agent Hooks` 日志。
+- **文件写了不等于生效**：用户级配置改动后需重启 WorkBuddy 或开新会话；同机并存 AI 版与 CN 版时只装到了哪个配置目录，哪个版本才生效；排障看 输出 面板的 `Agent Hooks` 日志与 `doctor.py`。
 
 - 缺少用户消息事件时，已有授权可能延续。请恢复接线，必要时由人工终端重置。agent 自行调用 `mode.py set/reset` 会被拒绝。
 

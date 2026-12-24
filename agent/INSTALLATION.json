@@ -11,7 +11,7 @@
         "agent/docs/view_template.html": "ea756550b969253ba0c63a5959ade28e23ebf51044a2ee69b59be3dcfb70fe81"
       },
       "result": "匹配来源包",
-      "source": "assets/SNAPSHOT.txt sha256=3f3710172a84"
+      "source": "assets/SNAPSHOT.txt sha256=cf69b69788f2"
     },
     "hook": {
       "files": {
@@ -33,7 +33,7 @@
         "agent/hook/trigger_digest.py": "20c31ee56d047d8197f6ca04d961b2ced5e6cc0fabace280401aa22656a979ad"
       },
       "result": "匹配来源包",
-      "source": "assets/SNAPSHOT.txt sha256=3f3710172a84"
+      "source": "assets/SNAPSHOT.txt sha256=cf69b69788f2"
     },
     "knowledge": {
       "files": {
@@ -42,7 +42,7 @@
         "agent/knowledge/_template/00-索引.md": "fb1f7f7fa33a53a0422e62b24a19e6c55a3fda7fabae2590dc4c91bd3f4f6d46"
       },
       "result": "匹配来源包",
-      "source": "assets/SNAPSHOT.txt sha256=3f3710172a84"
+      "source": "assets/SNAPSHOT.txt sha256=cf69b69788f2"
     }
   },
   "hosts": {
@@ -57,7 +57,7 @@
       "trust": "未知"
     },
     "workbuddy": {
-      "configuration": "fbcf95fbf3372141119f543816f07b659c7d6b02ac785395305eb53e6c573736",
+      "configuration": "3274ca165b4bf8e9cd13472c42911be366f19fd79b684c3c6a4803439641f796",
       "result": "已写入",
       "trust": "需重新核对"
     }
