@@ -266,6 +266,8 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     wb["hooks"]["Stop"] = [{"hooks": [custom]}]
     wb_hooks["PreToolUse"][0]["hooks"].append(custom)
     wb_expected = json.loads(json.dumps(wb, ensure_ascii=False))
+    for event in ("UserPromptSubmit", "PreToolUse"):
+        wb_hooks[event][0]["hooks"][0]["timeout"] = 10
     wb_hooks["PreToolUse"][0]["hooks"][0]["command"] = "AGENT_KIT_HOST=1 py -3 agent/hook/gate.py"
     wb_path.write_text(json.dumps(wb, ensure_ascii=False), encoding="utf-8")
     wb_upgrade = [pkg / "scripts" / "install.py", "--target", target,
@@ -273,7 +275,11 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     run("原位升级旧 WorkBuddy 接线", wb_upgrade)
     wb_upgraded = wb_path.read_bytes()
     if json.loads(wb_upgraded) != wb_expected:
-        raise CiError("WorkBuddy 接线升级结果异常或未保留其他设置/自定义 hook")
+        raise CiError("WorkBuddy 接线升级结果异常、timeout 未同步或未保留其他设置/自定义 hook")
+    for event in ("UserPromptSubmit", "PreToolUse"):
+        entry = json.loads(wb_upgraded)["hooks"][event][0]["hooks"][0]
+        if entry.get("timeout") != 30:
+            raise CiError("WorkBuddy 接线升级未同步 timeout：%s（%r）" % (event, entry.get("timeout")))
     run("重复执行 WorkBuddy 接线升级", wb_upgrade)
     if wb_path.read_bytes() != wb_upgraded:
         raise CiError("重复升级修改了 WorkBuddy 接线")
@@ -316,6 +322,7 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     for event, command in legacy.items():
         entry = installed["hooks"][event][0]["hooks"][0]
         entry["command"] = command
+        entry["timeout"] = 10
         del entry["commandWindows"]
     hooks_path.write_text(json.dumps(installed), encoding="utf-8")
 
@@ -324,7 +331,11 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     run("原位升级旧 Codex 接线", upgrade)
     upgraded = hooks_path.read_bytes()
     if json.loads(upgraded) != json.loads(expected):
-        raise CiError("Codex 接线升级结果异常或未保留自定义 hook")
+        raise CiError("Codex 接线升级结果异常、timeout 未同步或未保留自定义 hook")
+    for event in ("UserPromptSubmit", "PreToolUse"):
+        entry = json.loads(upgraded)["hooks"][event][0]["hooks"][0]
+        if entry.get("timeout") != 30:
+            raise CiError("Codex 接线升级未同步 timeout：%s（%r）" % (event, entry.get("timeout")))
     run("重复执行 Codex 接线升级", upgrade)
     if hooks_path.read_bytes() != upgraded:
         raise CiError("重复升级修改了 Codex 接线")
@@ -339,7 +350,9 @@ def smoke_install(pkg: Path, parent: Path) -> None:
         trae["hooks"][event][0]["hooks"].append(custom)
     trae_expected = json.dumps(trae, ensure_ascii=False)
     for event, command in legacy_trae.items():
-        trae["hooks"][event][0]["hooks"][0]["command"] = command
+        entry = trae["hooks"][event][0]["hooks"][0]
+        entry["command"] = command
+        entry["timeout"] = 10
     trae_path.write_text(json.dumps(trae), encoding="utf-8")
 
     trae_upgrade = [pkg / "scripts" / "install.py", "--target", target, "--host", "trae",
@@ -347,7 +360,11 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     run("原位升级旧 Trae 接线", trae_upgrade)
     trae_upgraded = trae_path.read_bytes()
     if json.loads(trae_upgraded) != json.loads(trae_expected):
-        raise CiError("Trae 接线升级结果异常或未保留自定义 hook")
+        raise CiError("Trae 接线升级结果异常、timeout 未同步或未保留自定义 hook")
+    for event in ("UserPromptSubmit", "PreToolUse"):
+        entry = json.loads(trae_upgraded)["hooks"][event][0]["hooks"][0]
+        if entry.get("timeout") != 30:
+            raise CiError("Trae 接线升级未同步 timeout：%s（%r）" % (event, entry.get("timeout")))
     run("重复执行 Trae 接线升级", trae_upgrade)
     if trae_path.read_bytes() != trae_upgraded:
         raise CiError("重复升级修改了 Trae 接线")

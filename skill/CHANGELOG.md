@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（release 全宿主更新与固定指令提醒：timeout 同步、发布提醒 hook）
+
+- 改动：① `skill/scripts/install.py` 的 `merge_host_hook` 原位合并已分发条目时同步模板的 `timeout`（保留自定义字段、其他 hook 与设置键）；`tools/ci.py` 的 WorkBuddy/Codex/Trae 原位升级用例模拟旧 `timeout: 10` 并断言升到 30。② `tools/release.py`：`--host` 默认 `all`（trae,codex,workbuddy；支持 `none`/逗号子集），打包后运行产物 `install.py --host ...` 并清除 `WORKBUDDY_CONFIG_DIR` 单目录隔离以覆盖 WorkBuddy 全部已存在配置目录（AI 版与 CN 版），回读各宿主配置校验模板命令与 `timeout`，失败即停；成功/失败/dry-run 均输出固定「【需要你输入的指令】」块（重启宿主、`git add -A`/`git commit`、下游升级命令）。③ 规则层补丁 `tools/release-reminder.patch`（已登记 `tools/pending-patches.txt`）：仓库根同时存在 `tools/release.py` 且 `tools/pending-patches.txt` 有非注释条目时 `UserPromptSubmit` 注入发布提醒；下游无 `tools/` 不触发；`selftest.py` 用例 106 扩断言（保持 107），`agent/hook/README.md` 同步。④ 收尾协议：`AGENTS.md`/模板/示例、`docs/使用说明书.md`、`skill/SKILL.md`、`references/03`、`prompts/06-反馈.md` 增加每次更新交付固定「【需要你输入的指令】」块，`tools/check_consistency.py` 守卫；修订 D-040。
+- 升级：源仓库人工终端运行 `py -3 tools/release.py` 一次完成补丁应用、校验、重建产物与全部宿主更新（默认 all）并按固定块提交；下游用新版产物 `install.py` 重装 `--only hook,docs --force --host none` 与 `--host codex|trae|workbuddy` 后重启宿主；下游升级新 `mode.py` 但无 `tools/` 不触发发布提醒。
+- 验证：`py -3 tools/release.py --dry-run --skip-checks --skip-package`（默认 all 列出 4 个宿主配置）、`--host none`/非法宿主；`py -3 -m compileall -q tools skill/scripts`；`selftest.py` 107/107（`release-reminder.patch` 临时副本验证 107/107）、`selftest_docs.py` 36/36、`check_consistency.py` PASS、`tools/ci.py` 全部通过。
+
 ## 2026-12-24（人工终端一站式发布收尾 tools/release.py 与待用补丁清单）
 
 - 改动：新增 `tools/release.py`（人工终端执行）：读取 `tools/pending-patches.txt` 逐项应用规则层补丁（`git apply --reverse --check` 已应用跳过、`git apply --check` 确认可应用后应用并移出清单，无法干净应用即失败），依次执行 `selftest.py`、`selftest_docs.py`、`tools/ci.py`，全部通过后重建产物到 `../agent-kit-skill` 并打印 `assets/SNAPSHOT.txt` 指纹，可选 `--host trae|codex|workbuddy` 用产物 `install.py` 重装本机接线，结束打印未提交改动与下游升级命令；支持 `--dry-run`/`--skip-checks`/`--skip-package`/`--product`/`--manifest`。新增 `tools/pending-patches.txt` 清单；`tools/ci.py` 增加 release.py `--help` 与 `--dry-run` 冒烟；同步 `AGENTS.md` 命令表/非常规约定、`docs/使用说明书.md` §7.4/§8 与决策 D-040。agent 准备补丁时登记清单，受保护路径与仓库外产物仍不由 agent 直接写。

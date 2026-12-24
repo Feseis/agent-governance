@@ -1,26 +1,29 @@
 #!/usr/bin/env python3
-"""人工终端一站式发布收尾：应用待用规则层补丁 → 校验 → 重建产物 → 可选重装宿主接线。
+"""人工终端一站式发布收尾：应用待用规则层补丁 → 校验 → 重建产物 → 更新全部宿主接线。
 
-用法（须由用户在人工终端执行；脚本会写受保护路径与仓库外产物，agent 不直接执行本脚本）：
-  py -3 tools/release.py --host workbuddy
-  py -3 tools/release.py --dry-run
+用法（须由用户在人工终端执行；脚本会写受保护路径、仓库外产物与本机用户级配置，agent 不直接执行）：
+  py -3 tools/release.py                 # 默认 --host all：更新 Trae / Codex / WorkBuddy（全部已存在配置目录）
+  py -3 tools/release.py --dry-run       # 只检查与打印计划
 选项：
   --product DIR    产物目录（默认仓库同级 ../agent-kit-skill）
   --manifest FILE  待应用补丁清单（默认 tools/pending-patches.txt，每行一个相对路径）
   --skip-checks    跳过 selftest / selftest_docs / ci
   --skip-package   跳过重建产物
-  --host HOST      打包后用产物 install.py 重装本机宿主接线：trae/codex/workbuddy（默认不重装）
+  --host HOST      宿主接线范围：all（默认，= trae,codex,workbuddy）、none（跳过）、或逗号子集
   --dry-run        只检查与打印计划，不写文件、不应用补丁、不跑校验/打包/安装
 
 补丁清单约定：agent 准备规则层补丁时把相对仓库根的路径登记到清单；
 本脚本逐个用 `git apply --reverse --check` 判已应用（跳过）、`git apply --check` 判可应用后应用，
 应用成功的行从清单移除；无法干净应用的补丁直接失败退出（不静默跳过）。
-校验顺序：selftest.py → selftest_docs.py → tools/ci.py，全部通过后才打包与重装接线。
+校验顺序：selftest.py → selftest_docs.py → tools/ci.py，全部通过后才打包与更新宿主接线。
+宿主更新后用产物模板逐个回读校验命令与 timeout；结束（成功/失败/dry-run）固定输出
+「【需要你输入的指令】」块，列出可直接复制的下一步命令。
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -31,6 +34,10 @@ PY = sys.executable
 DEFAULT_PRODUCT = ROOT.parent / "agent-kit-skill"
 DEFAULT_MANIFEST = ROOT / "tools" / "pending-patches.txt"
 MANIFEST_HEADER = "# 待人工终端应用的规则层补丁（每行一个相对仓库根的路径；release.py 应用后自动移除）\n"
+ALL_HOSTS = ("trae", "codex", "workbuddy")
+WORKBUDDY_DIRS = (".workbuddy-ai", ".workbuddy")
+HOST_FILES = {"trae": Path(".trae") / "hooks.json", "codex": Path(".codex") / "hooks.json"}
+INSTRUCTION_HEADING = "【需要你输入的指令】"
 
 
 class ReleaseError(Exception):
@@ -38,12 +45,11 @@ class ReleaseError(Exception):
 
 
 def _env() -> dict:
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
-    return env
+    return dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
 
 
-def _run(args: list, timeout: int = 600) -> subprocess.CompletedProcess:
-    return subprocess.run([str(a) for a in args], cwd=str(ROOT), env=_env(),
+def _run(args: list, timeout: int = 600, env: dict = None) -> subprocess.CompletedProcess:
+    return subprocess.run([str(a) for a in args], cwd=str(ROOT), env=env or _env(),
                           capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=timeout)
 
@@ -146,6 +152,122 @@ def apply_manifest(manifest: Path, dry_run: bool) -> int:
     return 0
 
 
+def parse_hosts(text: str) -> list:
+    """解析 --host：all（默认）= 全部宿主，none = 跳过，或逗号子集。"""
+    raw = (text or "").strip().lower()
+    if raw in ("", "all"):
+        return list(ALL_HOSTS)
+    if raw == "none":
+        return []
+    out = []
+    for part in raw.split(","):
+        name = part.strip().lower()
+        if not name:
+            continue
+        if name not in ALL_HOSTS:
+            raise ReleaseError("--host 不支持：%s（可选：all、none 或 trae,codex,workbuddy）" % name)
+        if name not in out:
+            out.append(name)
+    if not out:
+        raise ReleaseError("--host 无有效宿主：%s" % text)
+    return out
+
+
+def host_paths(host: str) -> list:
+    """宿主配置路径：trae/codex 在仓库内；workbuddy 覆盖所有已存在的用户级配置目录（AI 版与 CN 版兼更新）。"""
+    if host != "workbuddy":
+        return [ROOT / HOST_FILES[host]]
+    home = Path.home()
+    existing = [home / name / "settings.json"
+                for name in WORKBUDDY_DIRS if (home / name).is_dir()]
+    if existing:
+        return existing
+    return [home / ".workbuddy" / "settings.json"]
+
+
+def verify_hosts(hosts: list, product: Path) -> None:
+    """回读宿主配置，确认每个事件都写入了模板命令且 timeout 与模板一致。"""
+    problems, checked = [], []
+    for host in hosts:
+        tpl_path = product / "assets" / "hooks" / ("%s.json" % host)
+        if not tpl_path.is_file():
+            problems.append("%s：产物缺少模板 %s" % (host, tpl_path))
+            continue
+        try:
+            tpl = json.loads(tpl_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            problems.append("%s：模板不是合法 JSON（%s）" % (host, exc))
+            continue
+        for path in host_paths(host):
+            if not path.is_file():
+                problems.append("%s：配置不存在 %s" % (host, path))
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception as exc:
+                problems.append("%s：%s 不是合法 JSON（%s）" % (host, path, exc))
+                continue
+            hooks = data.get("hooks") if isinstance(data, dict) else None
+            if not isinstance(hooks, dict):
+                problems.append("%s：%s 缺少 hooks 对象" % (host, path))
+                continue
+            ok = True
+            for event, groups in tpl.get("hooks", {}).items():
+                desired = groups[0]["hooks"][0]
+                entries = []
+                for group in hooks.get(event, []):
+                    if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                        entries.extend(e for e in group["hooks"] if isinstance(e, dict))
+                matches = [e for e in entries
+                           if all(e.get(key) == desired.get(key)
+                                  for key in ("command", "commandWindows") if key in desired)]
+                if not matches:
+                    problems.append("%s：%s 的 %s 未写入最新模板命令" % (host, path, event))
+                    ok = False
+                    continue
+                if "timeout" in desired and matches[0].get("timeout") != desired["timeout"]:
+                    problems.append("%s：%s 的 %s timeout=%r，应为 %r" % (
+                        host, path, event, matches[0].get("timeout"), desired["timeout"]))
+                    ok = False
+            if ok:
+                checked.append("%s：%s" % (host, path))
+    if problems:
+        raise ReleaseError("宿主配置校验失败：\n  " + "\n  ".join(problems))
+    print("[release] 宿主配置校验通过：")
+    for item in checked:
+        print("  " + item)
+
+
+def install_hosts(hosts: list, product: Path, dry_run: bool) -> None:
+    if not hosts:
+        print("[release] 宿主接线：跳过（--host none）")
+        return
+    if dry_run:
+        print("[release] 将更新宿主接线：%s" % ", ".join(hosts))
+        for host in hosts:
+            for path in host_paths(host):
+                print("  %s：%s" % (host, path))
+        return
+    installer = product / "scripts" / "install.py"
+    if not installer.is_file():
+        raise ReleaseError("产物中缺少 scripts/install.py：%s（先重建产物或去掉 --skip-package）" % product)
+    print("[release] 更新宿主接线（%s）" % ", ".join(hosts))
+    # 发布收尾要覆盖 WorkBuddy 全部已存在配置目录：清除单目录隔离变量（CI 才用 WORKBUDDY_CONFIG_DIR 隔离）。
+    install_env = {k: v for k, v in _env().items() if k != "WORKBUDDY_CONFIG_DIR"}
+    proc = _run([PY, installer, "--target", ROOT, "--host", ",".join(hosts),
+                 "--skill-dir", product], timeout=900, env=install_env)
+    if proc.returncode != 0:
+        if proc.stdout:
+            print(_tail(proc.stdout, 12))
+        if proc.stderr:
+            print(_tail(proc.stderr, 8), file=sys.stderr)
+        raise ReleaseError("宿主接线更新失败（退出码 %d）" % proc.returncode)
+    for line in (proc.stdout or "").splitlines():
+        if any(host in line for host in hosts) or "hook 配置" in line:
+            print("  " + line.strip())
+    verify_hosts(hosts, product)
+
+
 def run_checks() -> None:
     _step("规则自测", [PY, ROOT / "agent" / "hook" / "selftest.py"])
     _step("文档自测", [PY, ROOT / "agent" / "docs" / "selftest_docs.py"])
@@ -163,33 +285,41 @@ def package(product: Path) -> str:
     return fingerprint
 
 
-def install_host(host: str, product: Path) -> None:
-    if not host:
+def print_final_block(hosts: list, product: Path, failed: bool = False,
+                      dry_run: bool = False) -> None:
+    """固定「需要你输入的指令」块：成功/失败/dry-run 都输出可直接复制的下一步命令。"""
+    dirty = []
+    if not failed and not dry_run:
+        status = _git(["status", "--short"])
+        dirty = [ln for ln in (status.stdout or "").splitlines() if ln.strip()]
+        if dirty:
+            print("\n[release] 未提交改动：")
+            for line in dirty[:25]:
+                print("  " + line)
+    print("\n%s" % INSTRUCTION_HEADING)
+    if failed:
+        print("  修复上述问题后重新执行：")
+        print("    py -3 tools/release.py")
         return
-    installer = product / "scripts" / "install.py"
-    if not installer.is_file():
-        raise ReleaseError("产物中缺少 scripts/install.py：%s（先重建产物或加 --skip-package）" % product)
-    _step("重装宿主接线（%s）" % host,
-          [PY, installer, "--target", ROOT, "--host", host, "--skill-dir", product])
-
-
-def print_next_steps(host: str, product: Path) -> None:
-    print("\n[release] 后续")
-    status = _git(["status", "--short"])
-    dirty = [ln for ln in (status.stdout or "").splitlines() if ln.strip()]
-    if dirty:
-        print("  仓库改动尚未提交（受保护路径与安装生成物由人工终端提交）：")
-        for line in dirty[:20]:
-            print("    " + line)
+    if dry_run:
+        print("  确认计划后正式执行：")
+        print("    py -3 tools/release.py")
+        return
+    if hosts:
+        print("  1) 重启 %s（或重开新会话）使新接线/超时生效" % " / ".join(hosts))
     else:
-        print("  工作区干净")
+        print("  1) 未更新宿主接线（--host none）")
+    if dirty:
+        print("  2) 提交本轮改动：")
+        print("    git add -A")
+        print('    git commit -m "chore(release): 应用补丁并重建产物"')
+    else:
+        print("  2) 工作区干净，无需提交")
     product_s = str(product)
-    print("  下游升级（在目标仓库按授权执行）：")
+    print("  3) 下游需要升级时，在目标仓库按授权执行：")
     print('    py -3 "%s\\scripts\\install.py" --skill-dir "%s" --target <目标仓库> --only hook,docs --force --host none' % (product_s, product_s))
     print('    py -3 "%s\\scripts\\install.py" --skill-dir "%s" --target <目标仓库> --host codex' % (product_s, product_s))
-    print("    然后运行 selftest.py / selftest_docs.py / verify.py --inventory 与 doctor.py")
-    if not host:
-        print("  本次未重装本机宿主接线；需要时加 --host workbuddy|codex|trae（重装后重启或开新会话）")
+    print("    （其他宿主把 --host codex 换成 trae / workbuddy；升级后运行 selftest.py、selftest_docs.py、verify.py --inventory 与 doctor.py）")
 
 
 def main() -> int:
@@ -200,8 +330,8 @@ def main() -> int:
                         help="待应用补丁清单（默认 tools/pending-patches.txt）")
     parser.add_argument("--skip-checks", action="store_true", help="跳过三项校验")
     parser.add_argument("--skip-package", action="store_true", help="跳过重建产物")
-    parser.add_argument("--host", default="", choices=["", "trae", "codex", "workbuddy"],
-                        help="打包后重装本机宿主接线（默认跳过）")
+    parser.add_argument("--host", default="all",
+                        help="宿主接线范围：all（默认，= trae,codex,workbuddy）、none 或逗号子集")
     parser.add_argument("--dry-run", action="store_true", help="只检查与打印计划，不写文件")
     args = parser.parse_args()
     product = Path(args.product).expanduser().resolve()
@@ -211,27 +341,31 @@ def main() -> int:
         print("[release] 仓库：%s" % ROOT)
         print("[release] 产物：%s%s" % (product, "（dry-run）" if args.dry_run else ""))
         apply_manifest(manifest, args.dry_run)
+        hosts = parse_hosts(args.host)
         if args.dry_run:
-            print("[release] 计划：校验 %s → 打包 %s%s" % (
+            print("[release] 计划：校验 %s → 打包 %s → 宿主 %s" % (
                 "跳过" if args.skip_checks else "selftest + selftest_docs + ci",
                 "跳过" if args.skip_package else product,
-                "" if not args.host else " → 重装宿主 %s" % args.host))
+                ",".join(hosts) if hosts else "跳过"))
+            install_hosts(hosts, product, True)
+            print_final_block(hosts, product, dry_run=True)
             return 0
         if not args.skip_checks:
             run_checks()
         fingerprint = ""
         if not args.skip_package:
             fingerprint = package(product)
-        if args.host:
-            install_host(args.host, product)
+        install_hosts(hosts, product, False)
         print("\n[release] 完成%s" % ("（产物指纹 %s）" % fingerprint if fingerprint else ""))
-        print_next_steps(args.host, product)
+        print_final_block(hosts, product)
         return 0
     except ReleaseError as exc:
         print("\n[release] 失败：%s" % exc, file=sys.stderr)
+        print_final_block([], product, failed=True)
         return 1
     except subprocess.TimeoutExpired as exc:
         print("\n[release] 失败：步骤超时（%s）" % exc, file=sys.stderr)
+        print_final_block([], product, failed=True)
         return 1
 
 

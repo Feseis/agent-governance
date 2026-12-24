@@ -184,6 +184,8 @@ def check(root: Path) -> list:
             continue
         if "四行" not in text or "审查/场景" not in text:
             errors.append("%s 缺少四行回执口径（需含「四行」与「审查/场景」）" % rel)
+        if "【需要你输入的指令】" not in text:
+            errors.append("%s 缺少「【需要你输入的指令】」固定指令块口径" % rel)
 
     for rel in COMMIT_FILES:
         text = require_file(root / rel)

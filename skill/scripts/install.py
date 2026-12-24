@@ -297,7 +297,9 @@ def merge_host_hook(host: str, event: str, bucket: list, group: dict) -> bool:
     if matched is None:
         bucket.append(group)
         return True
-    updates = {key: desired[key] for key in fields if key in desired}
+    # 同步已分发条目的模板字段：命令字段与 timeout 等由模板维护的字段（保留用户自定义字段）。
+    sync_keys = list(fields) + (["timeout"] if "timeout" in desired else [])
+    updates = {key: desired[key] for key in sync_keys if key in desired}
     if any(matched.get(key) != value for key, value in updates.items()):
         matched.update(updates)
         changed = True
