@@ -1,0 +1,2 @@
+# 待人工终端应用的规则层补丁（每行一个相对仓库根的路径；release.py 应用后自动移除）
+# 示例：tools/example.patch

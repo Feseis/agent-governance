@@ -465,6 +465,9 @@ def main() -> int:
         run("hook 自检", [ROOT / "agent" / "hook" / "selftest.py"])
         run("文档自检", [ROOT / "agent" / "docs" / "selftest_docs.py"])
         check_agents()
+        run("发布收尾脚本自检", [ROOT / "tools" / "release.py", "--help"])
+        run("发布收尾脚本预演", [ROOT / "tools" / "release.py", "--dry-run",
+                              "--skip-checks", "--skip-package"])
         run("文档协议一致性", [ROOT / "tools" / "check_consistency.py"])
         check_source_no_personal_paths()
         if (ROOT / "agent" / "docs" / "docs.db").exists():

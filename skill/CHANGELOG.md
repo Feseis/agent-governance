@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（人工终端一站式发布收尾 tools/release.py 与待用补丁清单）
+
+- 改动：新增 `tools/release.py`（人工终端执行）：读取 `tools/pending-patches.txt` 逐项应用规则层补丁（`git apply --reverse --check` 已应用跳过、`git apply --check` 确认可应用后应用并移出清单，无法干净应用即失败），依次执行 `selftest.py`、`selftest_docs.py`、`tools/ci.py`，全部通过后重建产物到 `../agent-kit-skill` 并打印 `assets/SNAPSHOT.txt` 指纹，可选 `--host trae|codex|workbuddy` 用产物 `install.py` 重装本机接线，结束打印未提交改动与下游升级命令；支持 `--dry-run`/`--skip-checks`/`--skip-package`/`--product`/`--manifest`。新增 `tools/pending-patches.txt` 清单；`tools/ci.py` 增加 release.py `--help` 与 `--dry-run` 冒烟；同步 `AGENTS.md` 命令表/非常规约定、`docs/使用说明书.md` §7.4/§8 与决策 D-040。agent 准备补丁时登记清单，受保护路径与仓库外产物仍不由 agent 直接写。
+- 升级：无下游新增动作；源仓库维护者在人工终端运行 `py -3 tools/release.py --host workbuddy`（可先 `--dry-run` 预演）一次完成补丁应用、校验、打包与可选宿主重装。
+- 验证：`py -3 tools/release.py --help`、`py -3 tools/release.py --dry-run --skip-checks --skip-package`、`py -3 -m compileall -q tools`、`py -3 tools/ci.py`。
+
 ## 2026-12-24（授权判定结构收口：引用/围栏剥离与指令区扫描；hook 超时 10→30 秒）
 
 - 改动：① `mode.py` 授权判定从「多行且末行含 CJK 才收窄」改为结构分层：先剥离 `<long_text_quote>…</long_text_quote>` 长文本引用块得 clean，在 clean 上判围栏奇偶；再剥离成对代码围栏得指令区，取最后非空行检查中文否定/疑问与英文否定/助动词；引号与中文引号只在指令区检查，`negated-marker` 用剥离引用后的尾部；`do` 标记仍按完整消息末尾匹配。修复粘贴终端日志/长文本引用含 `no/not/don't` 或问句时否决末尾 do 的误拒（如 `log: no errors\nfix bug do`、`<long_text_quote>no errors</long_text_quote>修复问题 do`）；`selftest.py` 用例 105 扩断言、用例数保持 107；规则层受保护，补丁 `tools/mode-classify-scope.patch` 交人工终端。② hook 超时模板 10→30 秒：`skill/assets/hooks/workbuddy.json`、`.trae/hooks.json`、`.codex/hooks.json`，避免 Windows 冷启动偶发 10 秒超时；同步 `references/01/02/03/04/05`、`docs/使用说明书.md` 与补丁内 `agent/hook/README.md`；T-029 进展记录根因与处置。
