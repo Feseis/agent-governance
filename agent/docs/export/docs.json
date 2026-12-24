@@ -93,11 +93,11 @@
     }
   },
   "stats": {
-    "total": 69,
-    "active": 68,
+    "total": 70,
+    "active": 69,
     "effective": 41,
-    "pending": 7,
-    "todos": 7,
+    "pending": 8,
+    "todos": 8,
     "completed": 15,
     "held": 5,
     "held_all": 5,
@@ -107,11 +107,11 @@
       "decision": 39,
       "manual": 1,
       "spec": 1,
-      "todo": 28
+      "todo": 29
     },
     "by_status": {
       "生效": 41,
-      "待办": 7,
+      "待办": 8,
       "已完成": 15,
       "搁置": 5,
       "已废弃": 1
@@ -129,7 +129,7 @@
       "todo": {
         "已完成": 15,
         "已废弃": 1,
-        "待办": 7,
+        "待办": 8,
         "搁置": 5
       }
     }
@@ -6588,6 +6588,57 @@
           "rev": 7,
           "ts": "2026-12-24T15:11:34",
           "op": "status"
+        }
+      ]
+    },
+    {
+      "id": "T-029",
+      "kind": "todo",
+      "title": "上游反馈 2026-12-24：授权范围回显、并行任务归属、只读诊断与验证交付（fall 转交）",
+      "status": "待办",
+      "seq": 29,
+      "created": "2026-12-24",
+      "updated": "2026-12-24",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/mode.py;agent/hook/pending.py;agent/hook/gate.py;skill/references/03-文档资产.md;agent/docs/ai_doc.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "处理 fall 2026-12-24 转交的五项上游反馈并跟踪挂起项：1) P-048 build 轮注入授权范围（do 仅覆盖刚确认动作/目标/停止条件）并要求首步回显，暂停后未执行写入失效、在飞进程边界注明；2) P-049 挂起项/待办增加会话/批次归属与关闭保护，共享 docs 按条目合并、二进制产物单写者锁，先补是否同 worktree 与具体冲突证据；3) P-050 R-PLAN-SHELL 拒绝原因附命中分段并为反馈模板/索引/挂起项提供固定只读入口，先在 fall 复现完整命令并对照 rules 指纹（现行 READ_SIMPLE 已含 get-childitem/get-content/select-object/rg，不先记 defect）；4) P-051 验证/交付回执声明检查覆盖范围与未覆盖项，素材闸门漏检归 fall 项目侧；5) P-052 核对 ai_doc 导出/预览自动刷新与派生过期提示，补单条收尾校验入口。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "五项均有处置结论并挂起：P-048/P-050 按 T1（selftest 注入/拒绝文案与 2-3 个边界），P-049 跨文件协议按 T3；改规则层后同步 selftest 用例数、agent/hook/README.md、prompts/06-反馈.md 与 CHANGELOG，改 docs 后运行 check/export；P-049/P-050 在取得 fall 完整命令、rules 指纹与冲突/worktree 证据前不臆断框架缺陷；受保护路径补丁走人工终端；`py -3 agent/docs/ai_doc.py check`、`py -3 agent/docs/selftest_docs.py`（34/34）与 `py -3 tools/ci.py` 全过。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-24T18:02:10",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-24T18:02:26",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-24T18:02:31",
+          "op": "update"
         }
       ]
     }
