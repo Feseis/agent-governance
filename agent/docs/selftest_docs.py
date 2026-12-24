@@ -1364,6 +1364,166 @@ def _():
     reset_export()
 
 
+@case("35 单条收尾校验 --doc 只读聚焦该条并核对引用/状态/导出同步")
+def _():
+    reset_export()
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute(
+            "INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+            "VALUES('D-002','decision','另一条','生效',2,?,?)", (A.today(), A.today()))
+        for i, name in enumerate(("背景", "决策"), start=1):
+            conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                         ("D-002", i, name, name, "正文"))
+        A.add_rev(conn, "D-002", "create", {})
+        conn.commit()
+        conn.execute("UPDATE section SET body='' WHERE doc_id='D-002' AND kind='决策'")
+        conn.commit()
+        A.dump_db(conn)
+
+    before = check_result_count()
+    code, out = run(A.cmd_check, doc=None, read_only=True)
+    eq(code, 2, out)
+    if "R4" not in out or "D-002" not in out:
+        raise AssertionError("全库 check 应报 D-002 的 R4：%s" % out)
+    eq([line for line in out.splitlines() if "FAIL" in line and "D-001" in line], [],
+       "D-001 不应失败")
+
+    code, out = run(A.cmd_check, doc="d-001", read_only=True)
+    eq(code, 0, out)
+    if "D-001 单条收尾校验：0 项不通过" not in out:
+        raise AssertionError("单条校验应通过：%s" % out)
+    eq(check_result_count(), before, "只读单条校验不应写库")
+    eq(run(A.cmd_check, doc="D-999", read_only=True)[0], 2, "不存在的编号应失败")
+
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE section SET body=? WHERE doc_id='D-001' AND kind='决策'",
+                     (A.PLACEHOLDER,))
+        conn.commit()
+        A.dump_db(conn)
+    code, out = run(A.cmd_check, doc="D-001", read_only=True)
+    eq(code, 2, out)
+    if "FAIL  R4" not in out or "D-002" in out:
+        raise AssertionError("单条 R4 应只报 D-001：%s" % out)
+
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE section SET body='正文' WHERE doc_id='D-001' AND kind='决策'")
+        conn.execute("UPDATE section SET body='正文' WHERE doc_id='D-002' AND kind='决策'")
+        conn.execute("UPDATE doc SET status='已废弃' WHERE id='D-002'")
+        conn.execute("INSERT OR REPLACE INTO link(from_id,to_id,rel,origin) "
+                     "VALUES('D-001','D-002','cites','manual')")
+        conn.commit()
+        A.dump_db(conn)
+    code, out = run(A.cmd_check, doc="D-001", read_only=True)
+    eq(code, 2, out)
+    if "FAIL  R14  D-001" not in out or "R7" in out:
+        raise AssertionError("单条应报 D-001 的 R14 而非 D-002 的 R7：%s" % out)
+
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE doc SET status='生效' WHERE id='D-002'")
+        conn.execute("DELETE FROM link WHERE from_id='D-001' AND to_id='D-002'")
+        conn.commit()
+        A.dump_db(conn)
+    eq(run(A.cmd_check, doc="D-001", read_only=True)[0], 0)
+
+    eq(run(A.cmd_export, out=None)[0], 0)
+    eq(run(A.cmd_check, doc="D-001", read_only=True)[0], 0)
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE doc SET title='导出前改名' WHERE id='D-001'")
+        conn.commit()
+        A.dump_db(conn)
+    code, out = run(A.cmd_check, doc="D-001", read_only=True)
+    eq(code, 2, out)
+    for want in ("R13", "D-001.md", "派生过期提示：正式导出（export）",
+                 "py -3 agent/docs/ai_doc.py export"):
+        if want not in out:
+            raise AssertionError("单条导出校验缺少 %s：%s" % (want, out))
+    eq(run(A.cmd_export, out=None)[0], 0)
+    eq(run(A.cmd_check, doc="D-001", read_only=True)[0], 0)
+
+    reset_export()
+    marker = TMP / "doc-verify-ran.txt"
+    marker.unlink(missing_ok=True)
+    seed(verify='echo ran > "%s"' % marker)
+    code, out = run(A.cmd_check, doc="D-001", read_only=True)
+    eq(code, 0, out)
+    if "未执行 1 条 verify" not in out or marker.exists():
+        raise AssertionError("单条只读校验不应执行 verify：%s" % out)
+    reset_export()
+
+
+@case("36 派生过期提示只对已启用目录报告、可重建，--no-dump 提示")
+def _():
+    reset_export()
+    view_dir = TMP / "agent" / "view"
+    if view_dir.exists():
+        shutil.rmtree(view_dir)
+    seed()
+    code, out = run(A.cmd_check, read_only=True)
+    eq(code, 0, out)
+    for absent in ("派生过期提示", "本地预览", "agent/view"):
+        if absent in out:
+            raise AssertionError("未启用预览不应报过期（%s）：%s" % (absent, out))
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="未启用跳过",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=True)
+    eq(code, 0, out)
+    if "--no-dump" in out or "派生" in out:
+        raise AssertionError("未启用派生目录不应提示过期：%s" % out)
+    with contextlib.closing(A.connect()) as conn:
+        A.dump_db(conn)
+
+    eq(run(A.cmd_export, out=None)[0], 0)
+    eq(run(A.cmd_export, out=str(view_dir), view=True)[0], 0)
+    code, out = run(A.cmd_check, read_only=True)
+    eq(code, 0, out)
+    if "派生过期提示" in out:
+        raise AssertionError("最新派生不应提示过期：%s" % out)
+
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE doc SET title='改名' WHERE id='D-001'")
+        conn.commit()
+        A.dump_db(conn)
+    code, out = run(A.cmd_check, read_only=True)
+    eq(code, 2, out)
+    for want in ("R13", "派生过期提示：正式导出（export）",
+                 "派生过期提示：本地预览（agent/view）",
+                 "py -3 agent/docs/ai_doc.py export",
+                 "py -3 agent/docs/ai_doc.py export --view --out agent/view"):
+        if want not in out:
+            raise AssertionError("派生过期提示缺少 %s：%s" % (want, out))
+
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="跳过刷新",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=True)
+    eq(code, 0, out)
+    for want in ("--no-dump", "已跳过派生同步", "ai_doc.py export",
+                 "ai_doc.py export --view --out agent/view"):
+        if want not in out:
+            raise AssertionError("--no-dump 应提示可能过期：%s" % out)
+    with contextlib.closing(A.connect()) as conn:
+        A.dump_db(conn)
+    eq(run(A.cmd_export, out=None)[0], 0)
+    eq(run(A.cmd_export, out=str(view_dir), view=True)[0], 0)
+    code, out = run(A.cmd_check, read_only=True)
+    eq(code, 0, out)
+
+    reset_export()
+    eq(run(A.cmd_export, out=str(view_dir), view=True)[0], 0)
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE doc SET title='只启预览' WHERE id='D-001'")
+        conn.commit()
+        A.dump_db(conn)
+    code, out = run(A.cmd_check, read_only=True)
+    eq(code, 2, out)
+    if "派生过期提示：本地预览（agent/view）" not in out or "正式导出" in out:
+        raise AssertionError("未启用 export 不应报正式导出过期：%s" % out)
+    if view_dir.exists():
+        shutil.rmtree(view_dir)
+    reset_export()
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:

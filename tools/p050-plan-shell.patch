@@ -1,0 +1,179 @@
+diff --git a/agent/hook/README.md b/agent/hook/README.md
+--- a/agent/hook/README.md
++++ b/agent/hook/README.md
+@@ -58,14 +58,14 @@
+ 7. plan 模式下：
+    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
+    - 已知写命令（gradle/git 写/pip/curl 等）→ 拒绝（`R-PLAN-CMD`）；
+-   - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only`，控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；
++   - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only`，控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；PowerShell 管道别名 `select`（`select Name` / `select -Last 22` / `select -First 10`）仅当参数为只读属性名或 Select-Object 参数时归一为 `select-object` 只读，POSIX `select x in ...; do ... done` 仍按控制流拒绝；拒绝原因附命中分段（控制流段或首个非只读段，截断 120 字符）；
+    - 未知工具 → 拒绝（`R-PLAN-UNKNOWN`）。
+ 8. 删除红线、网络红线（与模式无关）。
+ 9. 登记长时进程，放行。
+ 
+ 所有拒绝的 hint 末尾附统一动作：被拒即停，不拆命令、不换工具/语言重试，说明原因与方案，仅需写入或执行时申请 `do`。
+ 
+-只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
++只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令与 PowerShell `Select-Object` 只读别名 `select`；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
+ 治理脚本按“子命令 + 参数实例”声明效果（选项重复取最后值、`allow_abbrev=False`）：
+ - `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md` 声明 `agent/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `agent/docs/export`、`agent/view`；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
+ - `mode.py`：仅 `get`/`classify`/`explain`/`--help` 放行，`set/reset` 为 `state`；
+diff --git a/agent/hook/cmd_policy.py b/agent/hook/cmd_policy.py
+--- a/agent/hook/cmd_policy.py
++++ b/agent/hook/cmd_policy.py
+@@ -65,6 +65,63 @@
+     "for", "while", "until", "if", "case", "select", "function",
+     "do", "done", "then", "fi", "elif", "else", "esac",
+ }
++
++# PowerShell Select-Object 的管道别名 `select`：仅当参数明确是只读属性名/Select-Object
++# 参数时才归一为 select-object；POSIX `select x in ...; do ... done` 仍留在控制流表拒绝。
++PS_SELECT_SWITCHES = {"unique", "wait"}
++PS_SELECT_NUM_PARAMS = {"first", "last", "skip", "skiplast", "index"}
++PS_SELECT_NAME_PARAMS = {"property", "expandproperty", "excludeproperty"}
++PS_SELECT_POSIX_WORDS = CONTROL_FLOW_WORDS | {"in"}
++PS_SELECT_NAME_RE = re.compile(r"^(?:\*|[A-Za-z_][A-Za-z0-9_.]*)$")
++PS_SELECT_NUM_RE = re.compile(r"^\d+(?:\s*,\s*\d+)*$")
++
++
++def _ps_select_name(value: str) -> bool:
++    parts = [p.strip() for p in str(value).split(",")]
++    return bool(parts) and all(PS_SELECT_NAME_RE.match(p) for p in parts)
++
++
++def _ps_select_alias(args: list) -> bool:
++    """`select` 是否明确为 PowerShell Select-Object 只读别名（fail-closed）。"""
++    if not args:
++        return False
++    i = 0
++    while i < len(args):
++        raw = args[i]
++        if not isinstance(raw, str):
++            return False
++        if getattr(raw, "is_dynamic", lambda: False)():
++            return False
++        a = strip_quotes(raw).strip()
++        low = a.lower()
++        if not a or low in PS_SELECT_POSIX_WORDS:
++            return False
++        if a.startswith("-"):
++            param = low.lstrip("-")
++            if param in PS_SELECT_SWITCHES:
++                i += 1
++                continue
++            if param not in PS_SELECT_NUM_PARAMS and param not in PS_SELECT_NAME_PARAMS:
++                return False
++            if i + 1 >= len(args):
++                return False
++            val = args[i + 1]
++            if not isinstance(val, str):
++                return False
++            if getattr(val, "is_dynamic", lambda: False)():
++                return False
++            v = strip_quotes(val).strip()
++            if param in PS_SELECT_NUM_PARAMS:
++                if not PS_SELECT_NUM_RE.match(v):
++                    return False
++            elif not _ps_select_name(v):
++                return False
++            i += 2
++            continue
++        if not _ps_select_name(a):
++            return False
++        i += 1
++    return True
+ 
+ NULL_TARGETS = {"/dev/null", "nul", "$null", "nul:", "con"}
+ 
+@@ -491,6 +548,8 @@
+         return info
+     verb = verb_of(tokens[0])
+     args = tokens[1:]
++    if verb == "select" and _ps_select_alias(args):
++        verb = "select-object"                  # PowerShell 只读别名；POSIX select 仍按控制流
+     info["verb"] = verb
+     cap = "unknown"
+     declared, unresolved, subcmd = None, False, ""
+diff --git a/agent/hook/gate.py b/agent/hook/gate.py
+--- a/agent/hook/gate.py
++++ b/agent/hook/gate.py
+@@ -211,20 +211,28 @@
+     return ""
+ 
+ 
++def _seg_preview(seg: dict, fallback: str = "") -> str:
++    """拒绝原因里的命中分段：只取该段原始文本，长度有界。"""
++    shown = str((seg or {}).get("raw") or "").strip() or fallback.strip()
++    return shown[:120]
++
++
+ def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
+-    """plan 下非只读命令的拒绝原因与定向提示。"""
++    """plan 下非只读命令的拒绝原因与定向提示（原因附命中分段）。"""
+     if not analysis.get("ok"):
+         return (C.DENY, "R-PLAN-SHELL",
+                 "无法可靠解析命令（引号未闭合或格式异常）：%s" % cmd[:80],
+                 "简化命令并保证引号闭合")
+     segments = analysis["segments"]
+-    if any((s.get("verb") or "") in P.CONTROL_FLOW_WORDS for s in segments):
++    cf = next((s for s in segments
++               if (s.get("verb") or "") in P.CONTROL_FLOW_WORDS), None)
++    if cf is not None:
+         return (C.DENY, "R-PLAN-SHELL",
+-                "plan 模式下只允许只读命令：%s" % cmd[:80],
++                "plan 模式下只允许只读命令（控制流段：%s）" % _seg_preview(cf, cmd),
+                 "plan 不支持控制流（for/while/if 等），请先说明所需检查和替代方案")
+     bad = next((s for s in segments if s["cap"] != "read"), None)
+     cap = bad["cap"] if bad else "unknown"
+-    shown = (bad.get("raw") if bad else cmd) or cmd
++    shown = _seg_preview(bad, cmd) if bad else cmd[:120]
+     ai_doc_hint = ("ai_doc.py 在 plan 下须用 --read-only 形式，"
+                    "如 ai_doc.py --read-only search 关键词；普通模式会建库/写库，需 build 授权")
+     if cap in ("exec", "eval"):
+diff --git a/agent/hook/selftest.py b/agent/hook/selftest.py
+--- a/agent/hook/selftest.py
++++ b/agent/hook/selftest.py
+@@ -1161,11 +1161,42 @@
+         mode="build")
+     eq(code, C.DENY, "build 控制流含受保护路径仍拒")
+     eq(rule, "R-PROTECTED", "build 控制流受保护路径兜底")
++    posix_select = "select x in a b; do echo $x; done"
++    code, rule, reason, hint = gate.decide(
++        {"tool": "RunCommand", "tool_input": {"command": posix_select}}, mode="plan")
++    eq(code, C.DENY, "POSIX select 仍属控制流：%s" % posix_select)
++    eq(rule, "R-PLAN-SHELL", "POSIX select 规则")
++    if "控制流" not in hint or "select x in a b" not in reason:
++        raise AssertionError("控制流拒绝应附命中分段：%s / %s" % (reason, hint))
++    for cmd, seg in (
++            ("select x; do echo $x; done", "do echo $x"),
++            ("if true; then echo x; fi", "if true")):
++        code, rule, reason, _ = gate.decide(
++            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
++        eq(code, C.DENY, "控制流仍拒：%s" % cmd)
++        eq(rule, "R-PLAN-SHELL", "控制流规则")
++        if seg not in reason:
++            raise AssertionError("控制流拒绝应附命中分段 %r：%s" % (seg, reason))
+     for cmd in ('$skill = "src"; Get-ChildItem $skill', "cd . && ls",
+-                "grep -o x f | sort -u"):
++                "grep -o x f | sort -u",
++                "Get-ChildItem C:/tools/skills -Force | select Name",
++                "Get-Content agent/docs/export/D-146.md | select -Last 22",
++                "Get-Content agent/docs/export/D-146.md | select -Last 2",
++                "rg -n 'R-PLAN-SHELL' agent/knowledge/triggers.json | select -First 10",
++                "Get-ChildItem . | select Mode,Length,Name -First 2",
++                "Get-ChildItem . | select -Unique Name"):
+         code, rule, _, _ = gate.decide(
+             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
++    code, rule, reason, _ = gate.decide(
++        {"tool": "RunCommand",
++         "tool_input": {"command": "Get-Content agent/docs/export/D-146.md | "
++                                   "select -Last 2 | Set-Content out.txt y"}},
++        mode="plan")
++    eq(code, C.DENY, "只读管道后接写段拒绝")
++    eq(rule, "R-PLAN-SHELL", "写段规则")
++    if "Set-Content out.txt y" not in reason:
++        raise AssertionError("非只读拒绝应附命中分段：%s" % reason)
+ 
+ 
+ @case("60 Schedule 仅放行只读 action")

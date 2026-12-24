@@ -6520,6 +6520,12 @@
           "kind": "验收",
           "heading": "验收",
           "body": "人工终端依次执行：`git apply tools/workbuddy-user-settings.patch` → `py -3 agent/hook/selftest.py`（仍 107/107）→ `py -3 tools/ci.py` → `py -3 tools/package.py --to ..\\agent-kit-skill` → 用产物 `scripts/install.py --target . --host workbuddy` 写用户级 `settings.json`（保留 `sandbox`/`enabledPlugins` 等原键并生成 `settings.json.bak-*`）→ 删除仓库内旧 `.codebuddy/settings.json` 并提交 → 重启 WorkBuddy。随后在 WorkBuddy 新会话验证：出现 `workbuddy:<session_id>` 会话槽、审计有 `host=true` 且 `runtime.adapter==\"workbuddy\"`、`doctor.py` 判定通过；plan 下写文件被拒且退出码 2 的 stdout `reason` 含规则号与 `hint`、审计保留原始 `reason`；末词 `do` 后放行；`Agent`/`DeferExecuteTool`/`mcp__*` 在 plan 被拒（带只读 `command` 字段也不放行）；`TaskCreate`/`ViewImage`/`present_files`/`show_widget` 等不写仓库的会话/展示工具放行；内部续跑（`is_internal_continuation: true`）不改写 `workbuddy:<session_id>` 槽且不输出上下文；人工终端通配槽 `*` 仍对 WorkBuddy 生效；按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针未覆盖工具并记录超时阻断/异常 fail-open 兜底；非 agent-kit 仓库不触发脚本（静默放行）。缺口或异常回写 D-039。"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-24 实测证据：WorkBuddy 会话审计记录 host=true、runtime.adapter=workbuddy、会话槽 workbuddy:<session_id>，doctor.py 判定通过（规则指纹 016aeabdae75）；plan 下 R-PLAN-WRITE（Edit 写文件）、R-PLAN-PROTECTED、R-PROTECTED、R-PLAN-SHELL 拒绝均带规则号与 host=true 审计。剩余探针：plan 写拒绝的 stdout reason 含规则号与 hint 且审计保留原始 reason、末词 do 后放行、Agent/DeferExecuteTool/mcp__* 在 plan 被拒、TaskCreate/ViewImage/present_files/show_widget 放行、内部续跑不改写槽、人工终端通配槽、未覆盖工具逐项探针、非 agent-kit 仓库静默放行。P-047 的 README 多设置改动已在工作区，待人工终端提交后 resolve。"
         }
       ],
       "outgoing": [],
@@ -6588,6 +6594,11 @@
           "rev": 7,
           "ts": "2026-12-24T15:11:34",
           "op": "status"
+        },
+        {
+          "rev": 8,
+          "ts": "2026-12-24T19:13:53",
+          "op": "update"
         }
       ]
     },
@@ -6614,7 +6625,13 @@
           "seq": 2,
           "kind": "验收",
           "heading": "验收",
-          "body": "五项均有处置结论并挂起：P-048/P-050 按 T1（selftest 注入/拒绝文案与 2-3 个边界），P-049 跨文件协议按 T3；改规则层后同步 selftest 用例数、agent/hook/README.md、prompts/06-反馈.md 与 CHANGELOG，改 docs 后运行 check/export；P-049/P-050 在取得 fall 完整命令、rules 指纹与冲突/worktree 证据前不臆断框架缺陷；受保护路径补丁走人工终端；`py -3 agent/docs/ai_doc.py check`、`py -3 agent/docs/selftest_docs.py`（34/34）与 `py -3 tools/ci.py` 全过。"
+          "body": "五项均有处置结论并挂起：P-048/P-050 按 T1（selftest 注入/拒绝文案与 2-3 个边界），P-049 跨文件协议按 T3；改规则层后同步 selftest 用例数、agent/hook/README.md、prompts/06-反馈.md 与 CHANGELOG，改 docs 后运行 check/export；P-049/P-050 在取得 fall 完整命令、rules 指纹与冲突/worktree 证据前不臆断框架缺陷；受保护路径补丁走人工终端；py -3 agent/docs/ai_doc.py check、py -3 agent/docs/selftest_docs.py（36/36）与 py -3 tools/ci.py 全过。"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-24 本轮处置：① P-046 已复现并定位：Windows 多线程首次创建 pending.jsonl.lock 时 open 偶发 PermissionError(EACCES)，原 _writing() 把 open 放在重试循环外；补丁 tools/p046-pending-race.patch 将 open 纳入 5 秒重试并 finally 关闭句柄，临时副本 300 轮 0 失败、50 轮×16 并发 add/4 并发 close 0 失败；受保护路径，待人工终端应用。② P-050 已由 fall 只读审计实证（rules=42bc8bb31ab7，Get-ChildItem ... | select Name、Get-Content ... | select -Last 22 等 R-PLAN-SHELL 误拒）；根因 select 别名与 CONTROL_FLOW_WORDS 冲突、拒绝原因只截 cmd[:80]；补丁 tools/p050-plan-shell.patch 将只读参数形态的 PS select 归一到 select-object、POSIX select 仍拒，拒绝原因附命中分段并扩 selftest 断言（用例数不变 107）；待人工终端应用。③ P-051 已落盘：references/01 结果记录改为 验证档 X｜命令｜覆盖：…｜产品缺陷 a / 测试脚本 b / 环境 c｜未覆盖：…，AGENTS/模板/示例、使用说明书、SKILL 与 prompts/06 同步要求交付说明声明检查覆盖范围与未覆盖项。④ P-052 已落盘：ai_doc.py check --doc 编号 单条收尾校验与已启用派生过期提示（selftest_docs 36/36）。⑤ P-049 fall 只读证据：存在第二 worktree（.codex/worktrees/.../fall，3 个脏改 Java 文件与 4 个未跟踪 new dualGrid 文件）、主树 audit 多会话时段重叠、procs.json 有相隔 5 秒的重复 gradlew、T-034 要求正式保存串行；设计待确认。⑥ P-048 待实现；素材闸门漏检归 fall 项目侧。"
         }
       ],
       "outgoing": [],
@@ -6638,6 +6655,16 @@
         {
           "rev": 3,
           "ts": "2026-12-24T18:02:31",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-24T19:13:51",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-24T19:14:17",
           "op": "update"
         }
       ]

@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（上游反馈处置：P-051 回执覆盖声明、P-052 单条收尾校验，P-046/P-050 规则层补丁交接）
+
+- 改动：① P-051 验证/交付回执须声明检查覆盖范围与未覆盖项：`skill/references/01-模型与边界.md` 结果记录改为 `验证档 X｜命令｜覆盖：…｜产品缺陷 a / 测试脚本 b / 环境 c｜未覆盖：…`；同步 `AGENTS.md`、`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、`docs/使用说明书.md`、`skill/SKILL.md`、`prompts/06-反馈.md`。② P-052 `ai_doc.py check --doc <编号>` 单条收尾校验（编号/状态/章节/引用/替代/正文提及/锚点/单条 verify/dump 与已启用导出一致性，无关条目失败不混入；`--read-only` 不写库不跑 verify）；`check` 对已启用且过期的 `export`/`agent/view` 汇总派生过期提示与重建命令，未启用预览不报过期；写命令 `--no-dump` 且派生已启用时提示可能过期；`agent/docs/selftest_docs.py` 34→36，文档用例数同步 36/36。③ 规则层补丁交接（受保护路径，人工终端应用）：`tools/p046-pending-race.patch` 修 Windows 并发首次创建锁文件 open 偶发 PermissionError（纳入 5s 重试+finally 关闭），修后临时副本用例 97 300 轮 0 失败；`tools/p050-plan-shell.patch` 修 plan 下 PS `select` 只读管道误拒（只读参数形态归一 select-object，POSIX select 仍按控制流拒）、拒绝原因附命中分段，selftest 用例数保持 107。T-028/T-029 进展已记录，P-053 登记本轮 blocked-check。
+- 升级：源仓库人工终端依次执行 `git apply tools/p046-pending-race.patch`、`git apply tools/p050-plan-shell.patch` → `py -3 agent/hook/selftest.py`（应 107/107）→ `py -3 agent/docs/selftest_docs.py`（应 36/36）→ `py -3 tools/ci.py` → 需要时 `py -3 tools/package.py --to ..\agent-kit-skill`；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 同步规则层，docs 组件用 `--only docs`；随后按 `prompts/06-反馈.md` 复核 P-051/P-052。
+- 验证：`py -3 agent/hook/selftest.py`（107/107）、`py -3 agent/docs/selftest_docs.py`（36/36）、`py -3 agent/docs/ai_doc.py check`、`py -3 tools/check_consistency.py`；规则层补丁在临时副本验证，待人工终端应用后复跑 `tools/ci.py`。
+
 ## 2026-12-24（修正：WorkBuddy hook 命令用 `CODEBUDDY_PROJECT_DIR` 定位仓库——hook 子进程 cwd 不是仓库根）
 
 - 改动：实测 WorkBuddy 桌面端重启后已按用户级 `settings.json` 执行 `PreToolUse`/`UserPromptSubmit`（宿主日志有 `[HookExecutor] spawn ... agent/hook/gate.py`），但 hook 子进程继承的是桌面进程 cwd，`git rev-parse --show-toplevel` 失败后回落到非仓库目录，被 `[ -f "$root/agent/hook/<脚本>" ] || exit 0` 静默放行，审计与会话槽无记录。模板 `assets/hooks/workbuddy.json` 两条命令改为 `root="${CODEBUDDY_PROJECT_DIR:-$(pwd)}"` 再 `git -C "$root" rev-parse --show-toplevel` 回退（`CODEBUDDY_PROJECT_DIR` 由 harness `prepareEnvironment` 按会话 cwd 注入）；`references/02-宿主接入.md` 同步说明。安装器 `skill/scripts/install.py` 把上一版 workbuddy 模板命令加入 `LEGACY_HOOK_COMMANDS`（`workbuddy_v1_command`），`merge_host_hook` 改为原位替换并把重复分发的同命令条目收敛为一条、保留同组自定义 hook；`tools/ci.py` 增加「上一版模板命令原位替换」与「重复条目收敛」两个 smoke 校验。

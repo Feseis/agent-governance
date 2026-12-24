@@ -9,6 +9,7 @@ DB 是工作真源，dump 是 git 可见层，backup 是灾备快照。
   python agent/docs/ai_doc.py get  D-001 [--format md|json|text] [--section 背景]
   python agent/docs/ai_doc.py search 关键词 [--kind decision] [--status 生效]
   python agent/docs/ai_doc.py check              # 结构校验，默认不执行 verify
+  python agent/docs/ai_doc.py check --doc D-001  # 单条收尾校验（编号/引用/状态/导出同步）
   python agent/docs/ai_doc.py check --verify     # 同时执行 verify 命令（人工终端/CI）
   python agent/docs/ai_doc.py --read-only check  # 只读：不建库、不写库、不执行 verify
   python agent/docs/ai_doc.py --read-only brief  # 会话启动视图：待办/近期更新/入口
@@ -1043,6 +1044,18 @@ def write_preview(conn, out_dir, bundle=None) -> Path:
     return out
 
 
+def skipped_sync_hint() -> None:
+    """--no-dump 跳过派生同步时，仅对已启用的派生目录提示可能过期与重建命令。"""
+    targets = []
+    if (DOCS / "export").is_dir():
+        targets.append("ai_doc.py export")
+    if (ROOT / "agent" / "view").is_dir():
+        targets.append("ai_doc.py export --view --out agent/view")
+    if targets:
+        print("提示：--no-dump 已跳过派生同步，已启用派生目录可能过期；重建命令：%s"
+              % "；".join(targets), file=sys.stderr)
+
+
 def sync_derivatives(conn, *, include_dump) -> None:
     """文档已提交后的发布。每次读取一次输入，失败指出具体目标。"""
     conn.execute("BEGIN IMMEDIATE")
@@ -1094,6 +1107,8 @@ def cmd_new(args) -> int:
         conn.commit()
         if not args.no_dump:
             sync_derivatives(conn, include_dump=True)
+        else:
+            skipped_sync_hint()
     print(doc_id)
     return 0
 
@@ -1253,6 +1268,8 @@ def cmd_edit(args) -> int:
             conn.commit()
             if not args.no_dump:
                 sync_derivatives(conn, include_dump=True)
+            else:
+                skipped_sync_hint()
             print("已更新 %s / %s" % (doc["id"], args.section))
             return 0
         if not (create or after or before):
@@ -1298,6 +1315,8 @@ def cmd_edit(args) -> int:
         conn.commit()
         if not args.no_dump:
             sync_derivatives(conn, include_dump=True)
+        else:
+            skipped_sync_hint()
         print("已新建 %s / %s" % (doc["id"], args.section))
         return 0
 
@@ -1316,6 +1335,8 @@ def cmd_set(args) -> int:
             conn.commit()
             if not args.no_dump:
                 sync_derivatives(conn, include_dump=True)
+            else:
+                skipped_sync_hint()
         print("正文提及已同步")
         return 0
     if not args.id:
@@ -1372,6 +1393,8 @@ def cmd_set(args) -> int:
         conn.commit()
         if not args.no_dump:
             sync_derivatives(conn, include_dump=True)
+        else:
+            skipped_sync_hint()
     print(json.dumps({"ok": True, "id": doc["id"], "changes": changes}, ensure_ascii=False))
     return 0
 
@@ -1391,6 +1414,8 @@ def cmd_link(args) -> int:
         conn.commit()
         if not args.no_dump:
             sync_derivatives(conn, include_dump=True)
+        else:
+            skipped_sync_hint()
     print("%s -%s-> %s" % (src, args.rel, dst))
     return 0
 
@@ -1764,11 +1789,27 @@ def cmd_brief(args) -> int:
 
 def cmd_check(args) -> int:
     read_only = bool(getattr(args, "read_only", False))
+    raw_doc = getattr(args, "doc", None)
+    only_doc = normalize_id(raw_doc or "") or None
+    if raw_doc is not None and not only_doc:
+        print("--doc 需要文档编号", file=sys.stderr)
+        return 2
     conn = open_read_conn(args) if read_only else connect()
     if not read_only:
         conn.execute("BEGIN IMMEDIATE")
     docs = rows(conn, "SELECT * FROM doc ORDER BY id")
     ids = {d["id"] for d in docs}
+    if only_doc and only_doc not in ids:
+        if not read_only:
+            conn.rollback()
+        conn.close()
+        print("编号不存在：%s" % only_doc, file=sys.stderr)
+        return 2
+
+    def scoped(doc_id):
+        """--doc 只核对目标条目及其关联；未指定时全库校验。"""
+        return only_doc is None or doc_id == only_doc
+
     secs = defaultdict(list)
     for s in rows(conn, "SELECT * FROM section ORDER BY doc_id,seq"):
         secs[s["doc_id"]].append(s)
@@ -1783,9 +1824,12 @@ def cmd_check(args) -> int:
         conn, "SELECT doc_id,rev,op,payload FROM rev WHERE op IN ('delivery','accept-delivery') "
               "ORDER BY doc_id,rev"))
     for task, revision, detail in invalid_deliveries:
-        fail("R16", task, "交付修订 %d：%s" % (revision, detail))
+        if scoped(task):
+            fail("R16", task, "交付修订 %d：%s" % (revision, detail))
 
     for d in docs:
+        if not scoped(d["id"]):
+            continue
         m = re.match(r"^([A-Z])-(\d+)$", d["id"])
         if not m:
             fail("R1", d["id"], "编号格式不合法")
@@ -1815,7 +1859,8 @@ def cmd_check(args) -> int:
     links = rows(conn, "SELECT * FROM link")
     for l in links:
         if l["to_id"] not in ids:
-            fail("R5", l["from_id"], "引用不存在：%s" % l["to_id"])
+            if scoped(l["from_id"]):
+                fail("R5", l["from_id"], "引用不存在：%s" % l["to_id"])
             continue
         if l.get("origin", "manual") == "mention":
             continue
@@ -1824,27 +1869,36 @@ def cmd_check(args) -> int:
         if l["rel"] == "supersedes":
             replacements.add((l["from_id"], l["to_id"]))
     for src, dst in sorted(stale):
-        fail("R14", src, "引用已废弃或已删除条目：%s" % dst)
+        if scoped(src) or dst == only_doc:
+            fail("R14", src, "引用已废弃或已删除条目：%s" % dst)
     doc_map = {d["id"]: d for d in docs}
     all_sections = [s for rows_ in secs.values() for s in rows_]
     desired = R.mention_pairs(doc_map, all_sections, links)
     persisted = R.mention_persisted(links)
     for src, dst in sorted(desired - persisted):
+        if not (scoped(src) or dst == only_doc):
+            continue
         fail("R15", "%s->%s" % (src, dst),
              "正文提及未写入 link（运行 ai_doc.py set --sync-mentions）")
     for src, dst in sorted(persisted - desired):
+        if not (scoped(src) or dst == only_doc):
+            continue
         fail("R15", "%s->%s" % (src, dst),
              "link 中存在过期或多余的正文提及（运行 ai_doc.py set --sync-mentions）")
     for l in links:
-        if l.get("origin") == "mention" and l["rel"] != "cites":
+        if l.get("origin") == "mention" and l["rel"] != "cites" and (
+                scoped(l["from_id"]) or l["to_id"] == only_doc):
             fail("R15", "%s->%s" % (l["from_id"], l["to_id"]), "正文提及关系只允许 cites")
     if getattr(args, "review", False):
         mentions = R.mention_evidence(ids, (s for src in live for s in secs[src]))
         for src, dst in sorted(mentions):
-            if dst in obsolete and (src, dst) not in stale and (src, dst) not in replacements:
+            if dst in obsolete and (src, dst) not in stale and (src, dst) not in replacements \
+                    and (scoped(src) or dst == only_doc):
                 print("复核 R14 %s 正文提及 %s，可能是历史说明" % (src, dst))
 
     for d in docs:
+        if not scoped(d["id"]):
+            continue
         seen, cur = set(), d["id"]
         while True:
             nxt = next((x["supersedes"] for x in docs
@@ -1858,11 +1912,15 @@ def cmd_check(args) -> int:
             cur = nxt
 
     for d in docs:
+        if not scoped(d["id"]):
+            continue
         if d["status"] == "已废弃" and SM.requires_successor(d["kind"], d["status"]) and not any(x["supersedes"] == d["id"] for x in docs):
             fail("R7", d["id"], "已废弃但无后继条目")
 
     cutoff = (date.today() - timedelta(days=90)).isoformat()
     for d in docs:
+        if not scoped(d["id"]):
+            continue
         if d["status"] == "待办" and d["updated"] < cutoff:
             fail("R8", d["id"], "待办超 90 天未更新：%s" % d["updated"])
 
@@ -1878,15 +1936,19 @@ def cmd_check(args) -> int:
             fail("R10", "dump", "dump 与 DB 内容不一致，运行 ai_doc.py dump")
 
     for d in docs:
+        if not scoped(d["id"]):
+            continue
         missing = [p for p in anchors(d) if not (ROOT / p).exists()]
         if missing:
             fail("R11", d["id"], "锚点路径不存在：%s" % ", ".join(missing))
 
     export_dir, preview_dir = DOCS / "export", ROOT / "agent" / "view"
-    targets = [(export_dir, "", reading_files, "ai_doc.py export"),
-               (preview_dir, "agent/view/", preview_files, "ai_doc.py export --view --out agent/view")]
+    targets = [(export_dir, "", reading_files, "ai_doc.py export", "正式导出（export）"),
+               (preview_dir, "agent/view/", preview_files,
+                "ai_doc.py export --view --out agent/view", "本地预览（agent/view）")]
     bundle = None
-    for directory, prefix, renderer, command in targets:
+    stale_derived = []
+    for directory, prefix, renderer, command, label in targets:
         if not directory.is_dir():
             continue
         try:
@@ -1896,10 +1958,13 @@ def cmd_check(args) -> int:
             differences, _record = publication_issues(directory, bundle, files)
             for name, detail in differences:
                 fail("R13", prefix + name, "%s：运行 %s" % (detail, command))
+            if differences:
+                stale_derived.append((label, len(differences), command))
         except (OSError, ValueError, ImportError) as exc:
             fail("R13", prefix or "export", "无法核对派生物：%s；运行 %s" % (exc, command))
+            stale_derived.append((label, 0, command))
 
-    pending = [d for d in docs if (d.get("verify") or "").strip()]
+    pending = [d for d in docs if (d.get("verify") or "").strip() and scoped(d["id"])]
     verify_wanted = bool(getattr(args, "verify", False)) and not read_only
     if not read_only:
         conn.rollback()
@@ -1931,19 +1996,25 @@ def cmd_check(args) -> int:
             conn.execute("INSERT INTO check_result VALUES(?,?,?,?,?)",
                          (run_at, f["rule"], f["target"], 0, f["detail"]))
         conn.execute("INSERT INTO check_result VALUES(?,?,?,?,?)",
-                     (run_at, "SUMMARY", "%d docs" % len(docs), 1 if not failures else 0,
-                      "%d 项不通过" % len(failures)))
+                     (run_at, "SUMMARY", only_doc or "%d docs" % len(docs),
+                      1 if not failures else 0, "%d 项不通过" % len(failures)))
         conn.commit()
 
     for f in failures:
         print("FAIL  %-4s %-10s %s" % (f["rule"], f["target"], f["detail"]))
+    for label, count, command in stale_derived:
+        state = ("%d 个派生文件过期或缺失" % count) if count else "无法核对"
+        print("派生过期提示：%s %s；重建命令：py -3 agent/docs/%s" % (label, state, command))
     if pending and not verify_wanted:
         if read_only:
             print("未执行 %d 条 verify（--read-only 不执行外部命令；需由人工终端/CI 加 --verify 执行）"
                   % len(pending))
         else:
             print("未执行 %d 条 verify（由人工终端/CI 加 --verify 执行）" % len(pending))
-    print("\n%d 篇文档，%d 项不通过" % (len(docs), len(failures)))
+    if only_doc:
+        print("\n%s 单条收尾校验：%d 项不通过" % (only_doc, len(failures)))
+    else:
+        print("\n%d 篇文档，%d 项不通过" % (len(docs), len(failures)))
     conn.close()
     return 0 if not failures else 2
 
@@ -2100,6 +2171,8 @@ def cmd_import_md(args) -> int:
         conn.commit()
         if not args.no_dump:
             sync_derivatives(conn, include_dump=True)
+        else:
+            skipped_sync_hint()
     print("导入 %d 篇，跳过 %d 个无编号文件" % (imported, skipped))
     for c in conflicts:
         print("  编号重复，未导入：%s" % c)
@@ -2208,6 +2281,8 @@ def build_parser() -> argparse.ArgumentParser:
     br.set_defaults(func=cmd_brief)
 
     c = add("check", help="跑规则校验")
+    c.add_argument("--doc", default=None, metavar="编号",
+                   help="只校验指定编号的单条收尾项（编号/引用/状态/导出同步）")
     c.add_argument("--review", action="store_true", help="额外提示正文中提及的失效编号")
     c.add_argument("--verify", action="store_true",
                    help="执行每个条目的 verify 命令（人工终端/CI 用；agent 非只读会被拒）")

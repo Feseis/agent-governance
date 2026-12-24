@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（上游反馈处置：P-051 回执覆盖声明、P-052 单条收尾校验，P-046/P-050 规则层补丁交接）
+
+- 改动：① P-051 验证/交付回执须声明检查覆盖范围与未覆盖项：`skill/references/01-模型与边界.md` 结果记录改为 `验证档 X｜命令｜覆盖：…｜产品缺陷 a / 测试脚本 b / 环境 c｜未覆盖：…`；同步 `AGENTS.md`、`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、`docs/使用说明书.md`、`skill/SKILL.md`、`prompts/06-反馈.md`。② P-052 `ai_doc.py check --doc <编号>` 单条收尾校验（编号/状态/章节/引用/替代/正文提及/锚点/单条 verify/dump 与已启用导出一致性，无关条目失败不混入；`--read-only` 不写库不跑 verify）；`check` 对已启用且过期的 `export`/`agent/view` 汇总派生过期提示与重建命令，未启用预览不报过期；写命令 `--no-dump` 且派生已启用时提示可能过期；`agent/docs/selftest_docs.py` 34→36，文档用例数同步 36/36。③ 规则层补丁交接（受保护路径，人工终端应用）：`tools/p046-pending-race.patch` 修 Windows 并发首次创建锁文件 open 偶发 PermissionError（纳入 5s 重试+finally 关闭），修后临时副本用例 97 300 轮 0 失败；`tools/p050-plan-shell.patch` 修 plan 下 PS `select` 只读管道误拒（只读参数形态归一 select-object，POSIX select 仍按控制流拒）、拒绝原因附命中分段，selftest 用例数保持 107。T-028/T-029 进展已记录，P-053 登记本轮 blocked-check。
+- 升级：源仓库人工终端依次执行 `git apply tools/p046-pending-race.patch`、`git apply tools/p050-plan-shell.patch` → `py -3 agent/hook/selftest.py`（应 107/107）→ `py -3 agent/docs/selftest_docs.py`（应 36/36）→ `py -3 tools/ci.py` → 需要时 `py -3 tools/package.py --to ..\agent-kit-skill`；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 同步规则层，docs 组件用 `--only docs`；随后按 `prompts/06-反馈.md` 复核 P-051/P-052。
+- 验证：`py -3 agent/hook/selftest.py`（107/107）、`py -3 agent/docs/selftest_docs.py`（36/36）、`py -3 agent/docs/ai_doc.py check`、`py -3 tools/check_consistency.py`；规则层补丁在临时副本验证，待人工终端应用后复跑 `tools/ci.py`。
+
 ## 2026-12-24（修复：WorkBuddy 双版本并存时 hooks 只装进旧配置目录，CN 版不生效）
 
 - 改动：实测同机可同时运行 WorkBuddy_AI（配置目录 `~/.workbuddy-ai`）与 WorkBuddy_CN（`~/.workbuddy`），两者各自只读自己的用户级 `settings.json`；原 `workbuddy_settings_path()` 只要检测到 `~/.workbuddy-ai` 就不再写 `~/.workbuddy`，导致 CN 实例没有 hooks。改为 `workbuddy_settings_paths()`：`$WORKBUDDY_CONFIG_DIR` 优先（单路径）；未设置时返回所有已存在的 `~/.workbuddy-ai`、`~/.workbuddy`，都不存在才回落 `~/.workbuddy`。安装器 `merge_hooks` 对每个目录分别合并/备份并汇总结果（重复分发的旧条目仍收敛为一条）；`_installation.replace()` 遇到宿主进程打开 `settings.json`（`os.replace` 报 WinError 5）时退回原位覆写；`host_configuration()` 多目录摘要再合成（单目录语义不变）。同步 `skill/SKILL.md`、`skill/references/02`/`04`/`05`、`docs/使用说明书.md`；受保护 `agent/hook/README.md` 以 `tools/workbuddy-multi-settings.patch` 交接（同时补齐其 WorkBuddy 段落的用户级路径说明）。
