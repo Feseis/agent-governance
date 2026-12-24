@@ -2322,6 +2322,22 @@ def _():
     for tool in ("Read", "update_plan", "view_image", "WebSearch"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
+    # WorkBuddy 非文件系统只读/展示工具在 plan 放行；写工具与未知/委托工具仍拒
+    for tool in ("TaskCreate", "ViewImage", "present_files", "show_widget"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "Write", "tool_input": {"path": "x.txt"}}, mode="plan")
+    eq(code, C.DENY, "Write")
+    eq(rule, "R-PLAN-WRITE", "Write rule")
+    for tool in ("Agent", "DeferExecuteTool", "mcp__x__y"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (tool, rule))
+        # 带只读 command 字段也不得把未知/委托工具当 shell 放行
+        code, rule, _, _ = gate.decide(
+            {"tool": tool, "tool_input": {"command": "git status"}}, mode="plan")
+        eq(code, C.DENY, "%s+只读 command -> %s" % (tool, rule))
+        eq(rule, "R-PLAN-UNKNOWN", "%s+只读 command 规则" % tool)
 
 
 @case("89 mcp__ 与未知工具在 plan 仍拒（不为换宿主放松）")
@@ -2630,6 +2646,11 @@ def _():
         notes = doctor.host_coverage(root)
         if len(notes) != 2 or "apply_patch" not in notes[1]:
             raise AssertionError("Codex 覆盖提醒异常：%r" % notes)
+        (root / ".codebuddy").mkdir()
+        (root / ".codebuddy" / "settings.json").write_text("{}", encoding="utf-8")
+        notes = doctor.host_coverage(root)
+        if len(notes) != 3 or "WorkBuddy" not in notes[2]:
+            raise AssertionError("WorkBuddy 覆盖提醒异常：%r" % notes)
 
     event = {"session_id": "host-session", "turn_id": "turn", "tool_use_id": "call",
              "hook_event_name": "PreToolUse", "tool_name": "Bash"}
@@ -2645,6 +2666,81 @@ def _():
         eq(evidence["calls"][0]["execution"]["exit_code"], 1)
         eq(evidence["calls"][0]["approval"], None)
         eq(evidence["unlinked"][0]["approval"], "requested")
+
+    wb_event = {"session_id": "wb-session", "hook_event_name": "PreToolUse",
+                "tool_name": "Write", "call_id": "call-1"}
+    with patch.dict(os.environ, {"AGENT_KIT_HOST": "1", "AGENT_KIT_ADAPTER": "workbuddy"}):
+        eq(C.workbuddy_scope(wb_event, "PreToolUse"), ("workbuddy:wb-session", ""))
+        eq(C.workbuddy_scope({**wb_event, "session_id": ""}, "PreToolUse"), ("", ""))
+        eq(C.workbuddy_scope({**wb_event, "hook_event_name": "UserPromptSubmit"},
+                             "PreToolUse"), ("", ""))
+        meta = C.event_metadata(wb_event, "policy")
+        eq(meta["adapter"], "workbuddy", "adapter")
+        if not meta.get("call"):
+            raise AssertionError("workbuddy call 不应为空：%r" % meta)
+        eq(meta.get("turn"), None, "workbuddy 无 turn")
+
+        old = sys.stdin
+        try:
+            def send(payload):
+                sys.stdin = io.StringIO(json.dumps(payload))
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = mode.cmd_set(argparse.Namespace(
+                        msg=None, stdin_json=True, allow_download=False,
+                        revoke_download=False))
+                return rc, out.getvalue()
+
+            rc, _ = send({"session_id": "wb-int-107", "prompt": "帮我改这个 do",
+                          "hook_event_name": "UserPromptSubmit"})
+            eq(rc, C.ALLOW, "do 消息")
+            eq(C.load_mode("workbuddy:wb-int-107").get("mode"), "build", "build 槽")
+            rc, out = send({"session_id": "wb-int-107", "prompt": "继续",
+                            "hook_event_name": "UserPromptSubmit",
+                            "is_internal_continuation": True})
+            eq(rc, C.ALLOW, "内部续跑")
+            eq(out, "", "内部续跑不输出上下文")
+            eq(C.load_mode("workbuddy:wb-int-107").get("mode"), "build", "槽未被改写")
+
+            # 人工终端通配槽（manual）对 WorkBuddy 生效（gate.main 分支）
+            C.save_mode({"mode": "build", "msg_sha": "manual", "ts": time.time(),
+                         "session_id": C.MANUAL_SESSION, "authorized_download": False},
+                        C.MANUAL_SESSION)
+            env = dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1",
+                       AGENT_KIT_ADAPTER="workbuddy", PYTHONUTF8="1")
+            proc = subprocess.run(
+                [sys.executable, str(HERE / "gate.py")],
+                input=json.dumps({"session_id": "wb-manual-107",
+                                  "hook_event_name": "PreToolUse",
+                                  "tool_name": "Write",
+                                  "tool_input": {"file_path": "x.txt"}}),
+                capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+            eq(proc.returncode, C.ALLOW, "manual 槽对 WorkBuddy 生效：%s" % proc.stderr)
+        finally:
+            sys.stdin = old
+            C.clear_modes()
+
+        out, err = io.StringIO(), io.StringIO()
+        code = None
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                C.emit(C.DENY, "R-PLAN-WRITE",
+                       "plan 模式下禁止写操作（tool=Write）",
+                       "用户消息末词为 do 才会进入 build",
+                       event={"tool": "Write", "session_id": "wb-emit"})
+        except SystemExit as exc:
+            code = exc.code
+        eq(code, C.DENY, "emit 退出码")
+        payload = json.loads(out.getvalue().strip())
+        reason = payload.get("reason") or ""
+        for need in ("R-PLAN-WRITE", "plan 模式下禁止写操作（tool=Write）",
+                     "用户消息末词为 do 才会进入 build"):
+            if need not in reason:
+                raise AssertionError("workbuddy deny reason 缺 %s：%r" % (need, payload))
+        eq(payload.get("hint"), "用户消息末词为 do 才会进入 build", "hint 字段保留")
+        audit_path = TMP / C.AUDIT_NAME
+        last = json.loads(audit_path.read_text(encoding="utf-8").strip().splitlines()[-1])
+        eq(last.get("reason"), "plan 模式下禁止写操作（tool=Write）", "审计原始 reason 不变")
 
 
 def main() -> int:

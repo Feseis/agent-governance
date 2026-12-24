@@ -274,10 +274,14 @@ def cmd_set(args) -> int:
     via_stdin = bool(getattr(args, "stdin_json", False))
     if msg is None and via_stdin:
         data = _event_from_stdin()
+        if C.workbuddy_active() and data.get("is_internal_continuation") is True:
+            return C.ALLOW                # 内部续跑消息不改写模式槽、不输出上下文
         msg = _prompt_of(data)
         codex = C.codex_active()
         if codex:
             session, turn = C.codex_scope(data, "UserPromptSubmit")
+        elif C.workbuddy_active():
+            session, _ = C.workbuddy_scope(data, "UserPromptSubmit")
         else:
             session = str(data.get("session_id") or "")
     if msg is None:                       # 宿主没把原话传进来时，从环境变量取

@@ -327,7 +327,7 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
             return _with_stop((C.DENY, "R-PLAN-CMD",
                                "plan 模式下禁止该命令：%s" % cmd[:80],
                                "把请求改成以 do 结尾，或改为只读操作"))
-        if kind == "shell" or cmd:
+        if kind == "shell":
             if not cmd:
                 return _with_stop((C.DENY, "R-PLAN-NOCMD",
                                    "无法读取命令文本，按最严格处理",
@@ -367,6 +367,10 @@ def main() -> int:
         state = C.load_mode(sid)
         state = state if turn and state.get("turn_id") == turn else {}
         mode = resolve_mode(state, config, sid)[0]
+        event["_policy_session"] = sid
+    elif C.workbuddy_active():
+        sid, _ = C.workbuddy_scope(event, "PreToolUse")
+        mode = resolve_mode(C.effective_mode(sid), config, sid)[0]
         event["_policy_session"] = sid
     else:
         mode = args.mode or resolve_mode(C.effective_mode(sid), config, sid)[0]

@@ -87,8 +87,22 @@ def event_id(event, field):
     return value if isinstance(value, str) and value.strip() and len(value) <= 512 else ""
 
 
+def host_adapter():
+    """当前宿主适配器：manual（非宿主）/ codex / workbuddy / legacy（未声明或未知）。"""
+    if os.environ.get("AGENT_KIT_HOST") != "1":
+        return "manual"
+    adapter = os.environ.get("AGENT_KIT_ADAPTER")
+    if adapter in ("codex", "workbuddy"):
+        return adapter
+    return "legacy"
+
+
 def codex_active():
-    return os.environ.get("AGENT_KIT_HOST") == "1" and os.environ.get("AGENT_KIT_ADAPTER") == "codex"
+    return host_adapter() == "codex"
+
+
+def workbuddy_active():
+    return host_adapter() == "workbuddy"
 
 
 def codex_scope(event, expected):
@@ -99,15 +113,23 @@ def codex_scope(event, expected):
     return ("codex:" + sid, turn) if sid and turn else ("", "")
 
 
+def workbuddy_scope(event, expected):
+    """WorkBuddy 事件没有 turn_id：只绑定会话，空会话或事件名不符降级 plan。"""
+    if event_id(event, "hook_event_name") != expected:
+        return "", ""
+    sid = event_id(event, "session_id")
+    return ("workbuddy:" + sid, "") if sid else ("", "")
+
+
 def event_metadata(event, phase):
-    kind = "codex" if codex_active() else (
-        "legacy" if os.environ.get("AGENT_KIT_HOST") == "1" else "manual")
+    kind = host_adapter()
     sid = event_id(event, "session_id")
     turn = event_id(event, "turn_id")
-    tool = event_id(event, "tool_use_id")
+    tool = event_id(event, "tool_use_id") or event_id(event, "call_id")
     permission = event_id(event, "permission_mode")
     known_permissions = {"default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"}
-    linked = kind == "codex" and sid and turn and tool
+    linked = ((kind == "codex" and sid and turn and tool) or
+              (kind == "workbuddy" and sid and tool))
     return {"version": 1, "adapter": kind, "phase": phase,
             "turn": sha12(turn) if turn else None,
             "call": sha12(json.dumps([sid, turn, tool])) if linked else None,
@@ -472,6 +494,9 @@ READ_TOOLS = {
     "askuserquestion", "new_context", "todowrite", "toolsearch",
     # Codex 的非文件写工具（更新计划 / 看图）：与 TodoWrite 同类，不碰文件系统
     "update_plan", "view_image",
+    # WorkBuddy 的非文件系统只读/展示工具：不碰仓库内容，plan 模式也应放行
+    "taskcreate", "taskget", "taskupdate", "tasklist", "taskoutput", "taskstop",
+    "viewimage", "present_files", "show_widget", "widget_guidelines",
 }
 
 # 带动作语义的宿主工具：只放行明确列出的只读 action，其余按写工具处理
@@ -490,6 +515,8 @@ SHELL_HINTS = (
     "bash", "shell", "command", "cmd", "exec", "terminal",
     "powershell", "pwsh", "zsh", "sandbox",
 )
+# 名字含 exec 但属于委托/未知工具，不能按 shell 白名单放行
+NON_SHELL_TOOLS = {"deferexecutetool"}
 
 
 def is_read_tool(name: str) -> bool:
@@ -508,6 +535,8 @@ def is_write_tool(name: str) -> bool:
 
 def is_shell_tool(name: str) -> bool:
     n = (name or "").strip().lower()
+    if n in NON_SHELL_TOOLS:
+        return False
     return bool(n) and any(h in n for h in SHELL_HINTS)
 
 
@@ -818,6 +847,11 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
     payload = {"ok": code == ALLOW, "rule": rule, "reason": reason}
     if hint:
         payload["hint"] = hint
+    if host_adapter() == "workbuddy" and code != ALLOW:
+        # WorkBuddy 退出码 2 时优先取 stdout JSON 的 reason；把规则号与可操作提示并入，
+        # 审计记录仍保留原始 reason，hint 字段也照常输出。
+        head = "%s: %s" % (rule, reason) if rule and reason else (rule or reason)
+        payload["reason"] = "；".join(p for p in (head, hint) if p)
     print(json.dumps(payload, ensure_ascii=False))
     if code != ALLOW:
         print("[agent-hook] %s: %s%s" % (

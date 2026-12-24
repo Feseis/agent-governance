@@ -1,0 +1,66 @@
+{
+  "components": {
+    "docs": {
+      "files": {
+        "agent/docs/ai_doc.py": "fc97157d04927b9dd4ad26bfeeee81abfcbce363cb8b5515f218ab696248cf91",
+        "agent/docs/preview_template.html": "e5ff13d9b6247d48876f3fa4258a847a5822c3da4a4e0f2a76281a8f787d1ba5",
+        "agent/docs/retrieval.py": "fc7286c3ccf3e1a6398622f2bf3dea74d95584da54304fe62e95b5cca790fabf",
+        "agent/docs/schema.sql": "999fc75eb17e9ad6715eaeebc1aa0ad7bbaa50b29163e0b68f729ef77953af27",
+        "agent/docs/selftest_docs.py": "89435d18dd2f9f175ab84874ef1cfc5b4942ac041a4aa2cd1c878bea14a1504a",
+        "agent/docs/status_model.py": "af7709aca2223c8eeee16e2189f9a6ac700770963b74c719677bcf1d9a227a52",
+        "agent/docs/view_template.html": "ea756550b969253ba0c63a5959ade28e23ebf51044a2ee69b59be3dcfb70fe81"
+      },
+      "result": "匹配来源包",
+      "source": "assets/SNAPSHOT.txt sha256=00d87b97f24a"
+    },
+    "hook": {
+      "files": {
+        "agent/hook/README.md": "df2c7ba58f39b8a1fc4b1d14c380948353a6f1f7b8926085ff1166819ad770b4",
+        "agent/hook/_common.py": "9f2fdbbbc68e191b39faf69d5abea5d6086607b747f0e932628d98e016bfd403",
+        "agent/hook/cmd_policy.py": "697f129bb77a1fb78ff79487ff27dac065a3affbc9cb2fe666bed1b80e9f4ff0",
+        "agent/hook/doctor.py": "15f22181b9a48ffce94cb583bb2e778a70b6b3fdb8ccbd93fe9af7f57d2a519b",
+        "agent/hook/fs_guard.py": "d1ebcf152e8460d7d9b254103e32f27a0d9ccdaa6445b1358563411ac7ad393e",
+        "agent/hook/gate.py": "f0ccc665d6c2f580529e2dbf67450d3ebd10236659943e99a0a9b14723b05da1",
+        "agent/hook/host_runtime.py": "6f02bf7c94f3d503e286d7082e79ec8e3e65099f21404baf090af8d9699a81ec",
+        "agent/hook/mode.py": "7c3dd009f42d0ffab177a8a2c2c03b676788c03aeccb50e223fe55339a1c8582",
+        "agent/hook/net_guard.py": "e96c8b854aae70354aa53fb4c3e7344d893a91207b0e6003ab0eb5a27c5d6b19",
+        "agent/hook/pending.py": "8fc11062f5105e089fdc8feacab16c5a0403a58e36a063304cb513bebf640efe",
+        "agent/hook/proc_guard.py": "d098a1f34a1c87c1b8361248c0f3d2920d434808e5ca3801e02aa8af5f62d043",
+        "agent/hook/script_effects.py": "ef86d410fd5a222187c41a177f31a87890e601197c76b1ded579008b56985077",
+        "agent/hook/selftest.py": "ee90700710acb43794459201978f0614370f021136562549a36168d11257238f",
+        "agent/hook/shell_lex.py": "1123c9c616ba49b49b47b03e2df378a847ca651ddcf445c60c4ad9f8b8ae08c4",
+        "agent/hook/sqlite_ro.py": "40aa276dab5e3adb19c2c19aaf86663d9a8814112b16fcc0f7f08a08ec7aee42",
+        "agent/hook/trigger_digest.py": "20c31ee56d047d8197f6ca04d961b2ced5e6cc0fabace280401aa22656a979ad"
+      },
+      "result": "匹配来源包",
+      "source": "assets/SNAPSHOT.txt sha256=00d87b97f24a"
+    },
+    "knowledge": {
+      "files": {
+        "agent/knowledge/README.md": "dd24b2e7ba1f9c9b010611083c078e1ff66452ca4b6a1b8d208f082732c02fb8",
+        "agent/knowledge/_template/00-使用说明.md": "6e79bfabc808d39052822633f1b4d85b28f1d19864321d0c63d66de0bb83cd82",
+        "agent/knowledge/_template/00-索引.md": "fb1f7f7fa33a53a0422e62b24a19e6c55a3fda7fabae2590dc4c91bd3f4f6d46"
+      },
+      "result": "匹配来源包",
+      "source": "assets/SNAPSHOT.txt sha256=00d87b97f24a"
+    }
+  },
+  "hosts": {
+    "codex": {
+      "configuration": "e8449a55091be27f9219721219d569c4226f67b29d3bf4da738a9f102a28d58d",
+      "result": "本次未操作",
+      "trust": "未知"
+    },
+    "trae": {
+      "configuration": "ee7b999fd26bf71b8076adc23f90a01cc79f0903ae4d340350e3ad799fa773f7",
+      "result": "本次未操作",
+      "trust": "未知"
+    },
+    "workbuddy": {
+      "configuration": "662bd132251887d4e70e1da3978d98c68e7d94df58350e2fcc46eda7d34e6cc7",
+      "result": "已写入",
+      "trust": "需重新核对"
+    }
+  },
+  "version": 1
+}

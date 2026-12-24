@@ -18,7 +18,7 @@
 |---|---|---|
 | `_common.py` | 事件解析（`script` 仅 shell 类工具读取）、受保护路径判定、状态读写、审计（脱敏 + `cmd_len` + `rules` 规则层指纹） | 被其他脚本 import |
 | `shell_lex.py` | 引号/转义感知的词法层：分段、`Word` 模板与动态标记（活跃变量/命令替换/通配）、重定向目标；引号内字面量、bare 通配与活跃语法单一真源 | 被 cmd_policy/script_effects/fs_guard import |
-| `mode.py` | 末词判定（词内撇号不计引号配对；多行消息末行含 CJK 即收窄英文检查）、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；`classify`/`explain` 只读诊断，plan 被拒原因附在注入上下文；触发摘要委托 `trigger_digest.py`；`hint` 为可注入短约束，`note` 仅人读不注入；上下文按消息分层：plan 基础含问答确认≠授权、挂起登记/摘要与验证档，改动类消息加结构判定契约（触发条件/根因/边界矩阵），检索类消息加外搜提醒，build 恒全量；交付可见性提醒（声称界面/编辑器可见须核对入口可达与目标可见） | 用户消息到达时 |
+| `mode.py` | 末词判定（词内撇号不计引号配对；多行消息末行含 CJK 即收窄英文检查）、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；WorkBuddy 适配：`UserPromptSubmit` 用 `workbuddy:<sid>` 会话槽（无 `turn_id`，不绑轮次），`is_internal_continuation=true` 的内部续跑消息不改写槽、不输出上下文；`classify`/`explain` 只读诊断，plan 被拒原因附在注入上下文；触发摘要委托 `trigger_digest.py`；`hint` 为可注入短约束，`note` 仅人读不注入；上下文按消息分层：plan 基础含问答确认≠授权、挂起登记/摘要与验证档，改动类消息加结构判定契约（触发条件/根因/边界矩阵），检索类消息加外搜提醒，build 恒全量；交付可见性提醒（声称界面/编辑器可见须核对入口可达与目标可见） | 用户消息到达时 |
 | `trigger_digest.py` | 触发摘要单一预算渲染器（mode/doctor/check_knowledge 共用）：固定骨架（全部库 id + 精简尾注）后按优先级分配预算，hint 均衡水位分配（完整/截断 `…`/极少预算时显式省略并记录），再填 scope/actions/entry；返回 `text` 与 hint 覆盖元数据 | 被 mode/doctor/check_knowledge import |
 | `pending.py` | 会话挂起账本（状态目录 `pending.jsonl`）：遗留项/延后取舍/占位/限制/上游框架缺陷/被阻塞验证；plan 可用 `add`/`list`，`resolve`/`drop` 仅 build；摘要预算内优先全文，放不下改全部 `P-xxx[kind]` 短标签不丢编号 | 发现遗留/阻塞项或收尾时 |
 | `cmd_policy.py` | 命令分析：委托 `shell_lex` 分段/分词/重定向，动词 → 能力（read/write/delete/state/exec/eval/unknown）与写/删目标 | 被 gate / fs_guard import |
@@ -28,7 +28,7 @@
 | `script_effects.py` | 治理脚本效果单一真源（子命令/写面/选项解析/脚本身份） | 被 cmd_policy 调用 |
 | `proc_guard.py` | 长时进程登记与残留检查（running/exited/stale 状态机） | 被 gate 调用 / 收尾时手动 |
 | `selftest.py` | 107 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
-| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
+| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy `.codebuddy/settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
 | `sqlite_ro.py` | 受控只读 sqlite 查询（URI `mode=ro` + `query_only` + authorizer 仅允许读；单条 SQL、拒绝点命令与写函数、行数上限）；plan/build 只读放行 | 需要只读取数时（替代直接 `sqlite3`） |
 
 ## 消息、补丁和并发
@@ -127,6 +127,31 @@ payload / data / event_data             -> 包裹层，会自动展开
 **Codex**（项目级 `.codex/hooks.json`，本仓库已带一份 `assets/hooks/codex.json` 的同款）：`PreToolUse` 与 `UserPromptSubmit` 分别执行 `gate.py` 与 `mode.py set --stdin-json`。打包模板同时提供 POSIX `command` 与 PowerShell `commandWindows`：从 Git 根目录定位脚本、过滤 Microsoft Store 的 `python.exe` 别名、以 `-X utf8` 执行并回传退出码。两条额外要求：**必须用 `/hooks` 信任**，命令串改动（哈希变化）会让信任失效并静默跳过；只支持带 hooks 的 Codex 版本。
 
 **Trae**（项目级 `.trae/hooks.json`，本仓库已带一份；模板同打包产物 `assets/hooks/trae.json`）：两个事件使用 PowerShell 命令，从 Git 根目录定位 `agent/hook/`（非 Git 回落到当前目录），过滤 `Microsoft\WindowsApps` 下的 `python.exe`，设置 `$env:AGENT_KIT_HOST='1'` 后以 `-X utf8` 执行，并用 `exit $LASTEXITCODE` 回传退出码（0 放行、2 阻断）。`install.py --host trae` 会把旧版 `$env:AGENT_KIT_HOST='1'; py -3 ...` 命令原位升级并保留同组其他 hook；macOS/Linux 需把命令改写成 POSIX 形式（`AGENT_KIT_HOST=1 python3 -X utf8 ...`）。
+
+**WorkBuddy**（项目级 `<repo>/.codebuddy/settings.json`，把 hook 合并写入 `hooks` 键并保留其他设置；桌面端用户级为 `~/.workbuddy-ai/settings.json`，即 `$WORKBUDDY_CONFIG_DIR/settings.json`）：接入 `PreToolUse`（`gate.py`）与 `UserPromptSubmit`（`mode.py set --stdin-json`）两个事件，并设置 `AGENT_KIT_HOST=1`、`AGENT_KIT_ADAPTER=workbuddy`。Windows 上命令由 WorkBuddy 内置 Git Bash 执行，必须写 bash 语法：
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          { "type": "command", "command": "AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy python -X utf8 agent/hook/gate.py" }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy python -X utf8 agent/hook/mode.py set --stdin-json" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 槽，不绑轮次）；`is_internal_continuation=true` 的内部续跑消息不改写模式槽，避免任务中途被降回 plan。退出码 2 时 WorkBuddy 优先取 stdout JSON 的 `reason`，因此拒绝输出把规则号与 `hint` 合并进 `reason`（审计记录仍保留原始 `reason`，`hint` 字段也照常输出）。WorkBuddy 宿主对 hook 超时/启动失败会阻断工具，但脚本非 0/非 2 退出或宿主内部异常时可能 fail-open（本脚本自身仍 fail-closed 退出码 2）；未覆盖的工具靠宿主沙箱/审批兜底，并按「宿主工具覆盖检查」逐项探针确认。查看 WorkBuddy 会话槽用 `mode.py get --session workbuddy:<session_id>`。
 
 两条硬要求：
 

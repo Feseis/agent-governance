@@ -31,6 +31,8 @@ HOST_COVERAGE_NOTES = (
     (".codex/hooks.json",
      "Codex：apply_patch 覆盖依赖宿主版本；未覆盖时靠审批/沙箱；"
      "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针"),
+    (".codebuddy/settings.json",
+     "WorkBuddy：hooks 位于 settings.json 的 hooks 键（项目级合并写入）；PreToolUse 工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底"),
 )
 
 
@@ -371,7 +373,7 @@ def main() -> int:
             _line("最近判定", "%.1f 分钟前，但全部来自手工调用" % (
                 (datetime.now() - newest).total_seconds() / 60))
             _line("提示", "没有宿主调用记录：Hook 很可能没启用（或命令串改过导致信任失效），")
-            _line("", "Trae：设置 > Hooks 启用项目 Hook 并信任目录；Codex：/hooks 浏览并信任")
+            _line("", "Trae：设置 > Hooks 启用项目 Hook 并信任目录；Codex：/hooks 浏览并信任；WorkBuddy：确认 hooks 已加载（/hooks 审核、新会话确认）")
             ok = False
         else:
             age_min = (datetime.now() - newest_host).total_seconds() / 60
@@ -379,11 +381,13 @@ def main() -> int:
             _line("最近判定", "%.1f 分钟前（窗口 %d 分钟）" % (age_min, args.window))
             if not fresh:
                 _line("提示", "窗口内没有宿主调用：Hook 可能被停用，")
-                _line("", "Trae 看 设置 > Hooks 开关；Codex 看 /hooks 是否仍是 trusted")
+                _line("", "Trae 看 设置 > Hooks 开关；Codex 看 /hooks 是否仍是 trusted；"
+                          "WorkBuddy 新会话/重启后确认 hooks 被加载，doctor 看 host 调用记录")
                 ok = False
     else:
         _line("审计", "还没有记录")
-        _line("提示", "核对宿主是否已信任并触发 hook，或审计能否写入状态目录")
+        _line("提示", "核对宿主是否已信任并触发 hook，或审计能否写入状态目录；"
+                      "WorkBuddy 确认 hooks 已加载（/hooks 审核、新会话确认）")
         ok = False
 
     print("\n判定：%s" % ("通过" if ok else "未通过，先按上面的提示排查"))
