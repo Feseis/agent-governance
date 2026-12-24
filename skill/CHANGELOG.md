@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（授权判定结构收口：引用/围栏剥离与指令区扫描；hook 超时 10→30 秒）
+
+- 改动：① `mode.py` 授权判定从「多行且末行含 CJK 才收窄」改为结构分层：先剥离 `<long_text_quote>…</long_text_quote>` 长文本引用块得 clean，在 clean 上判围栏奇偶；再剥离成对代码围栏得指令区，取最后非空行检查中文否定/疑问与英文否定/助动词；引号与中文引号只在指令区检查，`negated-marker` 用剥离引用后的尾部；`do` 标记仍按完整消息末尾匹配。修复粘贴终端日志/长文本引用含 `no/not/don't` 或问句时否决末尾 do 的误拒（如 `log: no errors\nfix bug do`、`<long_text_quote>no errors</long_text_quote>修复问题 do`）；`selftest.py` 用例 105 扩断言、用例数保持 107；规则层受保护，补丁 `tools/mode-classify-scope.patch` 交人工终端。② hook 超时模板 10→30 秒：`skill/assets/hooks/workbuddy.json`、`.trae/hooks.json`、`.codex/hooks.json`，避免 Windows 冷启动偶发 10 秒超时；同步 `references/01/02/03/04/05`、`docs/使用说明书.md` 与补丁内 `agent/hook/README.md`；T-029 进展记录根因与处置。
+- 升级：源仓库人工终端 `git apply tools/mode-classify-scope.patch` → `py -3 agent/hook/selftest.py`（应 107/107）→ `py -3 agent/docs/selftest_docs.py`（应 36/36）→ `py -3 tools/ci.py`；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 与 `--host ...` 重装同步新判定和超时模板；本仓库及本机 WorkBuddy 用户级 `settings.json` 需人工重装接线后新超时生效。
+- 验证：`py -3 agent/hook/selftest.py`（107/107，补丁副本验证）、`py -3 agent/docs/selftest_docs.py`（36/36）、`py -3 agent/docs/ai_doc.py check`、`py -3 tools/check_consistency.py`、`py -3 tools/ci.py`；补丁应用后复跑。
+
 ## 2026-12-24（上游反馈处置：P-051 回执覆盖声明、P-052 单条收尾校验，P-046/P-050 规则层补丁交接）
 
 - 改动：① P-051 验证/交付回执须声明检查覆盖范围与未覆盖项：`skill/references/01-模型与边界.md` 结果记录改为 `验证档 X｜命令｜覆盖：…｜产品缺陷 a / 测试脚本 b / 环境 c｜未覆盖：…`；同步 `AGENTS.md`、`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、`docs/使用说明书.md`、`skill/SKILL.md`、`prompts/06-反馈.md`。② P-052 `ai_doc.py check --doc <编号>` 单条收尾校验（编号/状态/章节/引用/替代/正文提及/锚点/单条 verify/dump 与已启用导出一致性，无关条目失败不混入；`--read-only` 不写库不跑 verify）；`check` 对已启用且过期的 `export`/`agent/view` 汇总派生过期提示与重建命令，未启用预览不报过期；写命令 `--no-dump` 且派生已启用时提示可能过期；`agent/docs/selftest_docs.py` 34→36，文档用例数同步 36/36。③ 规则层补丁交接（受保护路径，人工终端应用）：`tools/p046-pending-race.patch` 修 Windows 并发首次创建锁文件 open 偶发 PermissionError（纳入 5s 重试+finally 关闭），修后临时副本用例 97 300 轮 0 失败；`tools/p050-plan-shell.patch` 修 plan 下 PS `select` 只读管道误拒（只读参数形态归一 select-object，POSIX select 仍按控制流拒）、拒绝原因附命中分段，selftest 用例数保持 107。T-028/T-029 进展已记录，P-053 登记本轮 blocked-check。
