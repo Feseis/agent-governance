@@ -53,6 +53,7 @@ CHANGE_RE = re.compile(
 WEB_RE = re.compile(
     r"搜|查询|最新|近期|版本|发布|官网|资料|教程|调研|对比|比较|外网"
     r"|web|search|google|latest|release|version|news", re.I)
+RELEASE_REMINDER_FMT = "发布提醒：tools/pending-patches.txt 有 %d 项待应用，人工终端执行：py -3 tools/release.py"
 
 RULE_TEXT = {
     "empty": "空消息",
@@ -258,8 +259,27 @@ def _pending_summary() -> str:
         return "挂起账本异常，请用 pending.py list 核对，勿视作空账本。"
 
 
+def _release_reminder(root=None) -> str:
+    """待应用规则层补丁提醒；仅仓库根同时有 tools/release.py 与清单条目时返回，异常按无提醒处理。"""
+    try:
+        base = Path(root) if root else C.repo_root()
+        if not (base / "tools" / "release.py").is_file():
+            return ""
+        manifest = base / "tools" / "pending-patches.txt"
+        if not manifest.is_file():
+            return ""
+        n = 0
+        for line in manifest.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = line.strip()
+            if s and not s.startswith("#"):
+                n += 1
+        return RELEASE_REMINDER_FMT % n if n > 0 else ""
+    except Exception:
+        return ""
+
+
 def render_context(mode: str, pending="", brief="", triggers="",
-                   change: bool = True, web: bool = True) -> str:
+                   change: bool = True, web: bool = True, release="") -> str:
     """注入和 doctor 共用，按需附上动态摘要。
 
     change/web 仅对 plan 轮生效：纯问答省略改动判定契约与外搜提醒，减少常驻噪声；
@@ -273,14 +293,16 @@ def render_context(mode: str, pending="", brief="", triggers="",
     parts.append(CONTRACT_BUILD if build else CONTRACT_PLAN)
     if web or build:
         parts.append(WEBSEARCH_HINT)
-    parts.extend((pending, brief, triggers))
+    parts.extend((release, pending, brief, triggers))
     return "\n".join(p for p in parts if p)
 
 
 def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "",
-                  reason: str = "", change: bool = True, web: bool = True) -> None:
+                  reason: str = "", change: bool = True, web: bool = True,
+                  release: str = "") -> None:
     if via_stdin:
-        ctx = render_context(mode, _pending_summary(), brief, triggers, change=change, web=web)
+        ctx = render_context(mode, _pending_summary(), brief, triggers,
+                             change=change, web=web, release=release)
         if reason:
             ctx = ctx + "\n" + reason
         print(json.dumps({"hookSpecificOutput": {
@@ -317,7 +339,8 @@ def cmd_set(args) -> int:
 
     if via_stdin and not session:
         # 宿主没给会话标识：无法绑定授权，不写任何槽、不扰动其它会话
-        _emit_context("plan", via_stdin, triggers=_trigger_summary())
+        release = _release_reminder()
+        _emit_context("plan", via_stdin, triggers=_trigger_summary(), release=release)
         return C.ALLOW
 
     stored_session = session if via_stdin else (session or C.MANUAL_SESSION)
@@ -347,7 +370,9 @@ def cmd_set(args) -> int:
     if via_stdin and mode == "plan" and rule not in ("ok", "no-marker", "empty"):
         reason = "判定原因：%s；补齐后可末词加 do 或 /do 重新授权。" % RULE_TEXT.get(rule, rule)
     triggers = _trigger_summary() if via_stdin else ""
-    _emit_context(mode, via_stdin, brief, triggers, reason=reason, change=change, web=web)
+    release = _release_reminder() if via_stdin else ""
+    _emit_context(mode, via_stdin, brief, triggers, reason=reason, change=change, web=web,
+                  release=release)
     return C.ALLOW
 
 

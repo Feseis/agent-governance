@@ -2660,6 +2660,41 @@ def _():
         raise AssertionError("纯问答 plan 轮应省略改动契约与外搜提醒：%s" % ctx)
     if "问答确认≠授权" not in ctx or "验证档" not in ctx:
         raise AssertionError("plan 基础契约不应省略：%s" % ctx)
+
+    orig_release = mode._release_reminder
+    try:
+        mode._release_reminder = lambda root=None: "发布提醒：测试条目"
+        ctx = ctx_for("看看这个文件")
+        if "发布提醒：测试条目" not in ctx:
+            raise AssertionError("待应用补丁发布提醒应注入上下文：%s" % ctx)
+    finally:
+        mode._release_reminder = orig_release
+    eq(mode._release_reminder, orig_release, "发布提醒实现应恢复")
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        tools = root / "tools"
+        tools.mkdir()
+        manifest = tools / "pending-patches.txt"
+        manifest.write_text("tools/demo.patch\n", encoding="utf-8")
+        eq(mode._release_reminder(root), "", "无 release.py 且有清单条目应为空")
+        (tools / "release.py").write_text("", encoding="utf-8")
+        manifest.unlink()
+        eq(mode._release_reminder(root), "", "有 release.py 无清单应为空")
+        manifest.write_text("# 注释\n\n   \n# 另一条\n", encoding="utf-8")
+        eq(mode._release_reminder(root), "", "清单仅注释/空行应为空")
+        manifest.write_text("# 注释\ntools/a.patch\ntools/b.patch\n", encoding="utf-8")
+        text = mode._release_reminder(root)
+        if "2 项" not in text or "py -3 tools/release.py" not in text:
+            raise AssertionError("两行条目应提醒 2 项：%r" % text)
+        manifest.write_text("  tools/a.patch  \n\n\ttools/b.patch\t\n", encoding="utf-8")
+        if "2 项" not in mode._release_reminder(root):
+            raise AssertionError("首尾空白条目仍应计数：%r" % mode._release_reminder(root))
+
+    text = mode.render_context("plan", release="发布提醒：测试")
+    if "发布提醒：测试" not in text or "问答确认≠授权" not in text:
+        raise AssertionError("release 文本应并入上下文且保留基础契约：%s" % text)
+
     ctx = ctx_for("帮我改 classify")
     if "结构判定" not in ctx or "外搜" in ctx:
         raise AssertionError("改动类消息应注入结构判定且不注入外搜：%s" % ctx)
@@ -2678,6 +2713,8 @@ def _():
     for m in ("plan", "build"):
         if len(mode.render_context(m)) > 400:
             raise AssertionError("默认全量注入仍应 ≤400：%d" % len(mode.render_context(m)))
+        if "发布提醒" in mode.render_context(m):
+            raise AssertionError("默认 render_context 不应含发布提醒：%s" % mode.render_context(m))
 
 
 @case("107 doctor 宿主覆盖提醒按宿主配置输出")

@@ -2,38 +2,38 @@
   "components": {
     "docs": {
       "files": {
-        "agent/docs/ai_doc.py": "fc97157d04927b9dd4ad26bfeeee81abfcbce363cb8b5515f218ab696248cf91",
+        "agent/docs/ai_doc.py": "a83a7e0ec327e3bd2ff6fc5d49071f9fa9cf8ee256839b74238e616ee4c75b9a",
         "agent/docs/preview_template.html": "e5ff13d9b6247d48876f3fa4258a847a5822c3da4a4e0f2a76281a8f787d1ba5",
         "agent/docs/retrieval.py": "fc7286c3ccf3e1a6398622f2bf3dea74d95584da54304fe62e95b5cca790fabf",
         "agent/docs/schema.sql": "999fc75eb17e9ad6715eaeebc1aa0ad7bbaa50b29163e0b68f729ef77953af27",
-        "agent/docs/selftest_docs.py": "89435d18dd2f9f175ab84874ef1cfc5b4942ac041a4aa2cd1c878bea14a1504a",
+        "agent/docs/selftest_docs.py": "af9956892641f9ca032bca002f415dd847e4cf497963b15502605af2311e5106",
         "agent/docs/status_model.py": "af7709aca2223c8eeee16e2189f9a6ac700770963b74c719677bcf1d9a227a52",
         "agent/docs/view_template.html": "ea756550b969253ba0c63a5959ade28e23ebf51044a2ee69b59be3dcfb70fe81"
       },
       "result": "匹配来源包",
-      "source": "assets/SNAPSHOT.txt sha256=cf69b69788f2"
+      "source": "assets/SNAPSHOT.txt sha256=33f823618d3b"
     },
     "hook": {
       "files": {
-        "agent/hook/README.md": "df2c7ba58f39b8a1fc4b1d14c380948353a6f1f7b8926085ff1166819ad770b4",
+        "agent/hook/README.md": "22e4222bf8f5875ac52dbc0bc115b5489f219ad27eddcc4345936586b326a978",
         "agent/hook/_common.py": "9f2fdbbbc68e191b39faf69d5abea5d6086607b747f0e932628d98e016bfd403",
-        "agent/hook/cmd_policy.py": "697f129bb77a1fb78ff79487ff27dac065a3affbc9cb2fe666bed1b80e9f4ff0",
+        "agent/hook/cmd_policy.py": "464a9e579e45797a2ba9de5fffe0c3547d703669297ee5d302e676c5b87561cc",
         "agent/hook/doctor.py": "15f22181b9a48ffce94cb583bb2e778a70b6b3fdb8ccbd93fe9af7f57d2a519b",
         "agent/hook/fs_guard.py": "d1ebcf152e8460d7d9b254103e32f27a0d9ccdaa6445b1358563411ac7ad393e",
-        "agent/hook/gate.py": "f0ccc665d6c2f580529e2dbf67450d3ebd10236659943e99a0a9b14723b05da1",
+        "agent/hook/gate.py": "c284783f82e8b4b72e18f8b917ad9e300af582cc470e99a3a4fd6a7aadd00123",
         "agent/hook/host_runtime.py": "6f02bf7c94f3d503e286d7082e79ec8e3e65099f21404baf090af8d9699a81ec",
-        "agent/hook/mode.py": "7c3dd009f42d0ffab177a8a2c2c03b676788c03aeccb50e223fe55339a1c8582",
+        "agent/hook/mode.py": "d6a815e54d9c8e7a046406aff586f5bd66b4ff2a778dea37168e880c7e964a73",
         "agent/hook/net_guard.py": "e96c8b854aae70354aa53fb4c3e7344d893a91207b0e6003ab0eb5a27c5d6b19",
-        "agent/hook/pending.py": "8fc11062f5105e089fdc8feacab16c5a0403a58e36a063304cb513bebf640efe",
+        "agent/hook/pending.py": "2b1b3e133213736178e901d033ea22a16fda5c0721010229e8b7bbf45bc2c2ed",
         "agent/hook/proc_guard.py": "d098a1f34a1c87c1b8361248c0f3d2920d434808e5ca3801e02aa8af5f62d043",
         "agent/hook/script_effects.py": "ef86d410fd5a222187c41a177f31a87890e601197c76b1ded579008b56985077",
-        "agent/hook/selftest.py": "ee90700710acb43794459201978f0614370f021136562549a36168d11257238f",
+        "agent/hook/selftest.py": "a68835fcbb2b04725fe8d5695d1f206f63a064c13d6db814e7421325d54ef868",
         "agent/hook/shell_lex.py": "1123c9c616ba49b49b47b03e2df378a847ca651ddcf445c60c4ad9f8b8ae08c4",
         "agent/hook/sqlite_ro.py": "40aa276dab5e3adb19c2c19aaf86663d9a8814112b16fcc0f7f08a08ec7aee42",
         "agent/hook/trigger_digest.py": "20c31ee56d047d8197f6ca04d961b2ced5e6cc0fabace280401aa22656a979ad"
       },
       "result": "匹配来源包",
-      "source": "assets/SNAPSHOT.txt sha256=cf69b69788f2"
+      "source": "assets/SNAPSHOT.txt sha256=33f823618d3b"
     },
     "knowledge": {
       "files": {
@@ -42,22 +42,22 @@
         "agent/knowledge/_template/00-索引.md": "fb1f7f7fa33a53a0422e62b24a19e6c55a3fda7fabae2590dc4c91bd3f4f6d46"
       },
       "result": "匹配来源包",
-      "source": "assets/SNAPSHOT.txt sha256=cf69b69788f2"
+      "source": "assets/SNAPSHOT.txt sha256=33f823618d3b"
     }
   },
   "hosts": {
     "codex": {
-      "configuration": "e8449a55091be27f9219721219d569c4226f67b29d3bf4da738a9f102a28d58d",
-      "result": "本次未操作",
+      "configuration": "acb3ac62f74d9b997a53d7045b3ea89727718308d1af761bf15d479fbd8e3a90",
+      "result": "已存在，未改动",
       "trust": "未知"
     },
     "trae": {
-      "configuration": "ee7b999fd26bf71b8076adc23f90a01cc79f0903ae4d340350e3ad799fa773f7",
-      "result": "本次未操作",
+      "configuration": "e9d92119b7b57ce0df9cfc334fb8982ec5cf736e30dd5bef2889e0e7f476ac66",
+      "result": "已存在，未改动",
       "trust": "未知"
     },
     "workbuddy": {
-      "configuration": "3274ca165b4bf8e9cd13472c42911be366f19fd79b684c3c6a4803439641f796",
+      "configuration": "c645f2a04af8268cd48be66b2d7a521781b75d0a130ac9b7e4da1a6ac9e6cc5e",
       "result": "已写入",
       "trust": "需重新核对"
     }
