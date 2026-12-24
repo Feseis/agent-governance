@@ -38,7 +38,11 @@ EN_NON_IMPERATIVE = {
 # 末尾 do 前允许空白或中英文句读，如「优化。do」；仍拒绝 do。/Do/DO
 MARKER_RE = re.compile(r"(?:^|[\s。，、；：！？.,;:!?])do$")
 SLASH_MARKER_RE = re.compile(r"(?:^|\s)/do$")
-CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+# 长文本引用块（宿主把粘贴的日志/附件包进 <long_text_quote>…</long_text_quote>）：
+# 只匹配成对标签且非贪婪；未闭合的开标签不参与剥离，避免吞掉后面的用户指令。
+LONG_QUOTE_RE = re.compile(r"(?is)<long_text_quote\b[^>]*>.*?</long_text_quote>")
+# 成对代码围栏块：围栏奇偶已先在剥离引用后的文本上判定，这里只剥离完整成对块。
+FENCED_BLOCK_RE = re.compile(r"(?s)```.*?```")
 # 词内撇号（两侧均为 ASCII 字母/数字）是词法字符，不计入引号配对；
 # 限定 ASCII 是因为 Python 的 \w 含 CJK，会把「说'abc」这类未闭合引号漏掉。
 APOSTROPHE_IN_WORD_RE = re.compile(r"(?<=[A-Za-z0-9])'(?=[A-Za-z0-9])")
@@ -54,7 +58,7 @@ RULE_TEXT = {
     "empty": "空消息",
     "no-marker": "消息末尾没有 do 或 /do（须为独立末词，区分大小写）",
     "negated-marker": "末词 do 前有中文否定词",
-    "standalone-negation": "独立执行行含否定或疑问",
+    "standalone-negation": "指令行含否定或疑问",
     "negation": "含英文否定词",
     "non-imperative": "含英文问句或助动词",
     "fence": "代码围栏未闭合（do 落在代码块内）",
@@ -64,8 +68,29 @@ RULE_TEXT = {
 }
 
 
+def _strip_long_quotes(text: str) -> str:
+    """剥离 <long_text_quote>…</long_text_quote> 长文本引用块（替换为空格）。"""
+    return LONG_QUOTE_RE.sub(" ", text)
+
+
+def _instruction_text(clean: str) -> str:
+    """剥离成对代码围栏块（替换为空格），返回用户指令区文本。"""
+    return FENCED_BLOCK_RE.sub(" ", clean)
+
+
+def _last_nonempty_line(text: str) -> str:
+    """取文本最后一个非空行的去空白内容；全空返回空串。"""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return lines[-1] if lines else ""
+
+
 def classify_detail(msg: str) -> tuple:
-    """返回 (mode, rule)。规则全部可判定，无模型判断；rule 供 explain 与注入原因使用。"""
+    """返回 (mode, rule)。规则全部可判定，无模型判断；rule 供 explain 与注入原因使用。
+
+    先剥离 <long_text_quote> 长文本引用块得 clean，再剥离成对代码围栏得指令区 inst；
+    中文否定/疑问、英文否定与助动词只看指令区最后一个非空行，引号配对只在指令区检查，
+    围栏奇偶在 clean 上检查；do 标记仍按完整消息末尾匹配。
+    """
     if not msg or not msg.strip():
         return "plan", "empty"
     t = msg.strip()
@@ -74,26 +99,25 @@ def classify_detail(msg: str) -> tuple:
     if not t or not (MARKER_RE.search(t) or SLASH_MARKER_RE.search(t)):
         return "plan", "no-marker"              # 区分大小写，且 do 不能被字母粘连
     prefix = t[:-3] if t.endswith("/do") else t[:-2]
-    stripped = prefix.rstrip()
+    clean = _strip_long_quotes(prefix)
+    stripped = clean.rstrip()
     if any(stripped.endswith(n) for n in NEGATIONS if not n.isascii()):
-        return "plan", "negated-marker"        # 不要 do / 不要do
-    # 日志正文可含英文问句。多行消息仅在含 CJK 的末行上收窄英文检查（不再依赖动词白名单），
-    # 否定、疑问、未闭合引号和代码围栏仍按保守规则处理。
-    last = stripped.splitlines()[-1].strip() if stripped else ""
-    standalone = "\n" in stripped and bool(CJK_RE.search(last))
-    if standalone and re.search(r"不|别|勿|禁止|是否|吗|[?？]", last):
-        return "plan", "standalone-negation"
-    words = re.findall(r"[a-zA-Z']+", (last if standalone else prefix).lower())
+        return "plan", "negated-marker"        # 不要 do / 不要do（只看指令区）
+    inst = _instruction_text(clean)
+    last = _last_nonempty_line(inst)
+    if re.search(r"不|别|勿|禁止|是否|吗|[?？]", last):
+        return "plan", "standalone-negation"   # 指令区末行含中文否定或疑问
+    words = re.findall(r"[a-zA-Z']+", last.lower())
     if any(w in NEGATIONS for w in words):
-        return "plan", "negation"              # do not do / please don't fix it
+        return "plan", "negation"              # please don't fix it. do
     if any(w in EN_NON_IMPERATIVE for w in words):
         return "plan", "non-imperative"        # What should I do
-    if prefix.count("```") % 2 == 1:           # 代码块内
+    if clean.count("```") % 2 == 1:            # 代码围栏奇偶看剥离引用后的文本
         return "plan", "fence"
-    singles = APOSTROPHE_IN_WORD_RE.sub("", prefix)
-    if prefix.count('"') % 2 == 1 or singles.count("'") % 2 == 1:
+    singles = APOSTROPHE_IN_WORD_RE.sub("", inst)
+    if inst.count('"') % 2 == 1 or singles.count("'") % 2 == 1:
         return "plan", "quote"                 # 双/单引号内（词内撇号不计）
-    if prefix.count("“") != prefix.count("”") or prefix.count("「") != prefix.count("」"):
+    if inst.count("“") != inst.count("”") or inst.count("「") != inst.count("」"):
         return "plan", "cjk-quote"             # 中文引号未闭合
     return "build", "ok"
 

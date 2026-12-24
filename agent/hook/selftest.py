@@ -2595,6 +2595,24 @@ def _():
     eq(mode.classify_detail("修复 don't do"), ("plan", "negation"), "原因码")
     eq(mode.classify_detail("can't\n请你收尾。 do"), ("build", "ok"), "原因码 ok")
     eq(mode.classify_detail("do。"), ("plan", "no-marker"), "原因码 no-marker")
+    # 结构剥离：长文本引用、日志正文与成对围栏不参与否定/引号误伤
+    eq(mode.classify("log: no errors\nfix bug do"), "build", "日志末行英文否定不误伤")
+    eq(mode.classify("<long_text_quote>don't care, no errors</long_text_quote>修复问题 do"),
+       "build", "行内长文本引用不误伤")
+    eq(mode.classify("<long_text_quote>no errors</long_text_quote>\n修复问题 do"),
+       "build", "换行长文本引用不误伤")
+    eq(mode.classify("```\ndon't\n```\n请修复问题 do"), "build", "成对围栏内否定不误伤")
+    eq(mode.classify("<long_text_quote>```\nlog</long_text_quote>修复问题 do"),
+       "build", "引用块内未闭合围栏不误伤")
+    eq(mode.classify("<long_text_quote>ok</long_text_quote>fix bug do"),
+       "build", "长文本引用后接英文指令")
+    eq(mode.classify_detail("<long_text_quote>ok</long_text_quote>请不要修改。 do"),
+       ("plan", "standalone-negation"), "指令区中文否定")
+    eq(mode.classify_detail("<long_text_quote>ok</long_text_quote>please don't fix it. do"),
+       ("plan", "negation"), "指令区英文否定")
+    eq(mode.classify_detail("```\nfix bug do"), ("plan", "fence"), "未配对围栏原因码")
+    eq(mode.classify_detail("请不要修改。 do"), ("plan", "standalone-negation"),
+       "单行中文否定原因码")
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         mode.cmd_explain(argparse.Namespace(message="请你收尾。 do"))
