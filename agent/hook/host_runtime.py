@@ -18,6 +18,13 @@ def observation(event, phase):
            "runtime": metadata}
     if phase == "PermissionRequest":
         metadata["approval"] = "requested"
+        result = event.get("approval") or event.get("decision") or event.get("approved")
+        if isinstance(result, bool):
+            metadata["approval_result"] = "approved" if result else "denied"
+        elif isinstance(result, str) and result.strip():
+            metadata["approval_result"] = result.strip()[:40]
+        else:
+            metadata["approval_result"] = None
     if phase == "PostToolUse":
         result = event.get("tool_response")
         code = result.get("exit_code") if isinstance(result, dict) else None
@@ -54,7 +61,8 @@ def diagnostics(records):
         if slot is not None and meta.get("phase") == "PostToolUse":
             slot["execution"] = {"observation": meta.get("execution"), "exit_code": meta.get("exit_code")}
         if slot is not None and meta.get("approval"):
-            slot["approval"] = {"request": meta["approval"], "result": None}
+            slot["approval"] = {"request": meta["approval"],
+                                "result": meta.get("approval_result")}
     return {"calls": list(calls.values()), "unlinked": unlinked}
 
 
@@ -67,10 +75,16 @@ def main() -> int:
         return 0
     if args.event == "SessionStart" and event.get("source") != "compact":
         return 0
+    row = observation(event, args.event)
     try:
-        failure = C.audit(observation(event, args.event))
+        failure = C.audit(row)
     except (OSError, ValueError) as exc:
         failure = "宿主观察状态不可用（%s）" % type(exc).__name__
+    meta = row.get("runtime") or {}
+    C.feedback_write("observe", adapter=meta.get("adapter"), phase=args.event,
+                     tool=row.get("tool"), call=meta.get("call"),
+                     approval=meta.get("approval"), approval_result=meta.get("approval_result"),
+                     execution=meta.get("execution"), exit_code=meta.get("exit_code"))
     output = {"systemMessage": failure} if failure else {}
     if args.event in ("SubagentStart", "SessionStart"):
         import mode

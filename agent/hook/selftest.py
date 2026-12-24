@@ -648,12 +648,25 @@ def _():
 
 @case("43 非文件写工具 plan 放行，Agent/DeferExecuteTool 仍拒")
 def _():
-    for tool in ("AskUserQuestion", "new_context", "TodoWrite", "ToolSearch", "Glob"):
+    for tool in ("AskUserQuestion", "new_context", "TodoWrite", "ToolSearch", "Glob",
+                 "search_plugins", "suggest_plugin_install"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
     for tool in ("Agent", "DeferExecuteTool", "SendMessage"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.DENY, "%s -> %s" % (tool, rule))
+    # 只读白名单扩展按配置生效；委托类仅在登记已验证适配器时放行
+    cfg = {**C.DEFAULT_CONFIG, "readonly_tools": ["my_expert_panel"]}
+    code, rule, _, _ = gate.decide({"tool": "my_expert_panel", "tool_input": {}},
+                                   mode="plan", config=cfg)
+    eq(code, C.ALLOW, "readonly_tools -> %s" % rule)
+    cfg = {**C.DEFAULT_CONFIG, "delegate_readonly_adapters": ["manual"]}
+    for tool in ("Agent", "DeferExecuteTool"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}},
+                                       mode="plan", config=cfg)
+        eq(code, C.ALLOW, "%s 已验证适配器 -> %s" % (tool, rule))
+    code, rule, _, _ = gate.decide({"tool": "mcp__x__y", "tool_input": {}}, mode="plan")
+    eq(code, C.DENY, "未知 mcp 仍拒")
 
 
 @case("44 跨会话授权互不覆盖")
@@ -2296,6 +2309,10 @@ def _():
         code, rule, _, _ = gate.decide(
             {"tool": "Bash", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    # 只读命令的参数文本不应被 PLAN_DENY_CMDS 误伤
+    code, rule, _, _ = gate.decide(
+        {"tool": "Bash", "tool_input": {"command": 'grep -n "curl" docs/x.md'}}, mode="plan")
+    eq(code, C.ALLOW, "只读 grep 含 curl 字样应放行：%s" % rule)
 
 
 @case("84 bash -lc 写删在 plan 拒，build 下受保护路径仍拒")
@@ -2350,6 +2367,8 @@ def _():
     eq(C.classify_tool("Bash", {}), "shell", "Bash")
     eq(C.classify_tool("shell", {}), "shell", "shell")
     eq(C.classify_tool("apply_patch", {}), "write", "apply_patch")
+    eq(C.classify_tool("search_plugins", {}), "consult", "consult")
+    eq(C.classify_tool("Agent", {}), "delegate", "delegate")
     for tool in ("Read", "update_plan", "view_image", "WebSearch"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
@@ -2715,6 +2734,9 @@ def _():
             raise AssertionError("默认全量注入仍应 ≤400：%d" % len(mode.render_context(m)))
         if "发布提醒" in mode.render_context(m):
             raise AssertionError("默认 render_context 不应含发布提醒：%s" % mode.render_context(m))
+    ctx = ctx_for("看看这个文件")
+    if "授权来源" not in ctx or "问答回复不授予写权限" not in ctx:
+        raise AssertionError("注入应显示授权来源与问答不授权提示：%s" % ctx)
 
 
 @case("107 doctor 宿主覆盖提醒按宿主配置输出")
@@ -2802,6 +2824,9 @@ def _():
                                   "tool_input": {"file_path": "x.txt"}}),
                 capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
             eq(proc.returncode, C.ALLOW, "manual 槽对 WorkBuddy 生效：%s" % proc.stderr)
+            last_wb = json.loads((TMP / C.AUDIT_NAME).read_text(
+                encoding="utf-8").strip().splitlines()[-1])
+            eq(last_wb.get("auth", {}).get("source"), "manual", "audit auth 来源")
         finally:
             sys.stdin = old
             C.clear_modes()
@@ -2827,6 +2852,77 @@ def _():
         audit_path = TMP / C.AUDIT_NAME
         last = json.loads(audit_path.read_text(encoding="utf-8").strip().splitlines()[-1])
         eq(last.get("reason"), "plan 模式下禁止写操作（tool=Write）", "审计原始 reason 不变")
+
+        # 自反馈事件流：emit 写 policy；prompt/mode 由 cmd_set 写；开关可关；doctor 可聚合
+        import feedback as FB
+        fb_files = sorted((TMP / C.FEEDBACK_DIR).glob("events-*.jsonl"))
+        if not fb_files:
+            raise AssertionError("emit 应写自反馈事件")
+        fb_lines = [json.loads(x) for x in fb_files[-1].read_text(
+            encoding="utf-8").splitlines() if x.strip()]
+        if not any(r.get("kind") == "policy" and r.get("tool") == "Write" for r in fb_lines):
+            raise AssertionError("feedback 缺 policy 事件：%r" % fb_lines[-3:])
+        if not any(r.get("kind") == "prompt" for r in FB.load_events()):
+            raise AssertionError("feedback 缺 prompt 事件")
+        agg = FB.aggregate(FB.load_events())
+        if agg.get("events", 0) <= 0 or "diagnosis" not in agg:
+            raise AssertionError("feedback 聚合异常：%r" % agg)
+        before = len(FB.load_events())
+        cfg_path = TMP / C.CONFIG_NAME
+        cfg_path.write_text(json.dumps({"feedback_enabled": False}), encoding="utf-8")
+        C.feedback_write("prompt", mode="plan")
+        after = len(FB.load_events())
+        cfg_path.unlink()
+        eq(after, before, "feedback_enabled=false 不应写入")
+
+        # Codex 同轮问答/续跑回复不改写授权槽，并提示不授予写权限
+        with patch.dict(os.environ, {"AGENT_KIT_HOST": "1", "AGENT_KIT_ADAPTER": "codex"}):
+            C.clear_modes()
+            old_in = sys.stdin
+
+            def codex_send(payload):
+                try:
+                    sys.stdin = io.StringIO(json.dumps(payload))
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out):
+                        rc = mode.cmd_set(argparse.Namespace(
+                            msg=None, stdin_json=True, allow_download=False,
+                            revoke_download=False))
+                    return rc, out.getvalue()
+                finally:
+                    sys.stdin = old_in
+
+            try:
+                base = {"hook_event_name": "UserPromptSubmit", "session_id": "cx-1",
+                        "turn_id": "t-1", "prompt": "帮我改这个 do"}
+                codex_send(base)
+                eq(C.load_mode("codex:cx-1").get("mode"), "build", "Codex do 槽")
+                _rc, out = codex_send({**base, "prompt": "请把编码任务写成待办任务"})
+                eq(C.load_mode("codex:cx-1").get("mode"), "build", "同轮回复不改写槽")
+                if "不授予写权限" not in out:
+                    raise AssertionError("同轮问答回复应提示不授予写权限：%s" % out)
+                codex_send({**base, "turn_id": "t-2", "prompt": "请把编码任务写成待办任务"})
+                eq(C.load_mode("codex:cx-1").get("mode"), "plan", "新轮无 do 判 plan")
+                plan_ev = {"hook_event_name": "UserPromptSubmit", "session_id": "cx-2",
+                           "turn_id": "t-1", "prompt": "看看这个文件"}
+                codex_send(plan_ev)
+                eq(C.load_mode("codex:cx-2").get("mode"), "plan", "Codex 无 do 判 plan")
+                codex_send({**plan_ev, "prompt": "请写成待办任务"})
+                eq(C.load_mode("codex:cx-2").get("mode"), "plan", "plan 同轮回复保持 plan")
+                # 同轮消息即使带 do 也不授予写权限，需新轮重新授权
+                codex_send({**plan_ev, "prompt": "改成这样 do"})
+                eq(C.load_mode("codex:cx-2").get("mode"), "plan", "同轮 do 不授予写权限")
+            finally:
+                sys.stdin = old_in
+                C.clear_modes()
+
+        env_doc = dict(os.environ, AGENT_KIT_STATE=str(TMP), PYTHONUTF8="1")
+        proc_doc = subprocess.run(
+            [sys.executable, str(HERE / "doctor.py"), "--feedback"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_doc)
+        eq(proc_doc.returncode, 0, "doctor --feedback 退出码：%s" % proc_doc.stderr)
+        if "自反馈摘要" not in proc_doc.stdout:
+            raise AssertionError("doctor --feedback 缺摘要：%s" % proc_doc.stdout)
 
 
 def main() -> int:

@@ -29,8 +29,8 @@ HOST_COVERAGE_NOTES = (
      "Trae：DeleteFile 不触发 PreToolUse（删除红线与 plan 写保护需宿主权限审批兜底）；"
      "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针"),
     (".codex/hooks.json",
-     "Codex：apply_patch 覆盖依赖宿主版本；未覆盖时靠审批/沙箱；"
-     "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针"),
+     "Codex：apply_patch 覆盖依赖宿主版本；/hooks 命令串变化会静默失效；hook 脚本/解释器缺失时命令可能以非 2 退出导致 fail-open；未覆盖时靠审批/沙箱；"
+     "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针，并用 feedback.py summary 看未触发/未覆盖/记录丢失/宿主异常"),
     (".codebuddy/settings.json",
      "WorkBuddy：hooks 位于 settings.json 的 hooks 键（项目级合并写入）；PreToolUse 工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底"),
 )
@@ -184,6 +184,8 @@ def main() -> int:
     p.add_argument("--rules", default="", help="只匹配该规则指纹（audit.rules）")
     p.add_argument("--diagnostic", action="store_true",
                    help="只读输出版本化宿主证据；空值表示未知")
+    p.add_argument("--feedback", action="store_true",
+                   help="只读输出自反馈事件摘要与四类诊断（未触发/未覆盖/记录丢失/宿主异常）")
     args = p.parse_args()
 
     since = ""
@@ -210,14 +212,22 @@ def main() -> int:
         limit = 5 if args.last is None else args.last
         if limit > 0:
             evidence = {key: value[-limit:] for key, value in evidence.items()}
+        import feedback as feedback_mod
         print(json.dumps({
             "version": 1, "doctor_python": sys.executable,
             "state": {"path": str(state), "source": origin, "audit": status, "writable": None},
+            "feedback": {"enabled": C.load_config().get("feedback_enabled") is not False,
+                         "files": len(feedback_mod.event_files()),
+                         "events": len(feedback_mod.load_events(since))},
             "coverage_notes": host_coverage(C.repo_root()), "evidence": evidence,
             "commands": ["python -X utf8 agent/hook/doctor.py --stats --denies",
+                         "python -X utf8 agent/hook/doctor.py --feedback",
                          "python -X utf8 agent/hook/pending.py list"],
         }, ensure_ascii=False, indent=2))
         return 0
+    if args.feedback:
+        import feedback as feedback_mod
+        return feedback_mod.cmd_summary(argparse.Namespace(since=since))
     if args.stats or args.denies:
         sd_stats = C.state_dir(create=False)
         if args.stats:

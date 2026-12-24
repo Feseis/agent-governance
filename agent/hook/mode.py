@@ -279,15 +279,19 @@ def _release_reminder(root=None) -> str:
 
 
 def render_context(mode: str, pending="", brief="", triggers="",
-                   change: bool = True, web: bool = True, release="") -> str:
+                   change: bool = True, web: bool = True, release="",
+                   auth_line: str = "") -> str:
     """注入和 doctor 共用，按需附上动态摘要。
 
     change/web 仅对 plan 轮生效：纯问答省略改动判定契约与外搜提醒，减少常驻噪声；
     默认全量（兜底），build 恒全量，不改授权判定语义。
+    auth_line 仅由 cmd_set 传入：显示授权来源与"问答回复不授予写权限"提示。
     """
     build = mode == "build"
     state = "可写，开工/交付前清理挂起账本" if build else "只读，写需末词 do 或 /do"
     parts = ["agent-kit 判定：%s（%s）。先复述需求和边界，确认后动手。" % (mode, state)]
+    if auth_line:
+        parts.append(auth_line)
     if change or build:
         parts.append(CONTRACT_PRINCIPLE)
     parts.append(CONTRACT_BUILD if build else CONTRACT_PLAN)
@@ -299,10 +303,10 @@ def render_context(mode: str, pending="", brief="", triggers="",
 
 def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "",
                   reason: str = "", change: bool = True, web: bool = True,
-                  release: str = "") -> None:
+                  release: str = "", auth_line: str = "") -> None:
     if via_stdin:
         ctx = render_context(mode, _pending_summary(), brief, triggers,
-                             change=change, web=web, release=release)
+                             change=change, web=web, release=release, auth_line=auth_line)
         if reason:
             ctx = ctx + "\n" + reason
         print(json.dumps({"hookSpecificOutput": {
@@ -321,6 +325,9 @@ def cmd_set(args) -> int:
     if msg is None and via_stdin:
         data = _event_from_stdin()
         if C.workbuddy_active() and data.get("is_internal_continuation") is True:
+            C.feedback_write("prompt", adapter="workbuddy",
+                             session=C.sha12(str(data.get("session_id") or "")),
+                             source="continuation", mode="unchanged", rule="internal")
             return C.ALLOW                # 内部续跑消息不改写模式槽、不输出上下文
         msg = _prompt_of(data)
         codex = C.codex_active()
@@ -340,22 +347,37 @@ def cmd_set(args) -> int:
     if via_stdin and not session:
         # 宿主没给会话标识：无法绑定授权，不写任何槽、不扰动其它会话
         release = _release_reminder()
-        _emit_context("plan", via_stdin, triggers=_trigger_summary(), release=release)
+        C.feedback_write("prompt", adapter=C.host_adapter(), source="no_session",
+                         msg_sha=C.sha12(msg), msg_len=len(msg), mode="plan",
+                         rule=rule, change=change, web=web)
+        _emit_context("plan", via_stdin, triggers=_trigger_summary(), release=release,
+                      auth_line="授权来源：无会话/轮次身份，未绑定授权（按 plan 处理）。")
         return C.ALLOW
 
     stored_session = session if via_stdin else (session or C.MANUAL_SESSION)
     prev = C.load_mode(stored_session)
+    if (via_stdin and codex and turn and prev.get("turn_id") == turn
+            and prev.get("msg_sha") and prev.get("msg_sha") != C.sha12(msg)):
+        # 同一轮的追加消息（问答工具回复/内部续跑）：不改写授权槽，只提示不授予写权
+        kept = prev.get("mode") or "plan"
+        C.feedback_write("prompt", adapter="codex", session=C.sha12(session),
+                         turn=C.sha12(turn), msg_sha=C.sha12(msg), msg_len=len(msg),
+                         mode=kept, rule="same-turn-reply", source="same_turn_reply")
+        _emit_context(kept, via_stdin, triggers=_trigger_summary(),
+                      reason="判定原因：同轮问答/续跑回复不授予写权限（保持上一轮授权，只改变任务范围）。",
+                      auth_line="授权来源：沿用同轮上一轮（%s）；本条回复不授予写权限。" % kept)
+        return C.ALLOW
     brief = ""
     briefed = bool(prev.get("context_briefed"))
     if via_stdin and session and not briefed:
         brief = _brief_summary()          # 每个会话首轮注入一次文档摘要
         briefed = True
     if getattr(args, "allow_download", False):
-        auth = True                       # 显式授权
+        download_auth = True              # 显式授权
     elif getattr(args, "revoke_download", False):
-        auth = False                      # 显式撤销
+        download_auth = False             # 显式撤销
     else:
-        auth = bool(prev.get("authorized_download"))   # 同槽内不被新消息撤销
+        download_auth = bool(prev.get("authorized_download"))   # 同槽内不被新消息撤销
     mode = C.save_mode({
         "mode": mode,
         "msg_sha": C.sha12(msg),
@@ -363,16 +385,27 @@ def cmd_set(args) -> int:
         "host_prompt": via_stdin and os.environ.get("AGENT_KIT_HOST") == "1",
         "session_id": stored_session,
         "turn_id": turn,
-        "authorized_download": auth,
+        "authorized_download": download_auth,
         "context_briefed": briefed,
     }) or "plan"
     reason = ""
     if via_stdin and mode == "plan" and rule not in ("ok", "no-marker", "empty"):
         reason = "判定原因：%s；补齐后可末词加 do 或 /do 重新授权。" % RULE_TEXT.get(rule, rule)
+    auth_line = ("授权来源：本条用户消息判定（%s）；问答确认≠授权，问答回复不授予写权限。"
+                 % ("宿主事件" if via_stdin else "手工设置"))
+    C.feedback_write("prompt", adapter=C.host_adapter(), host_prompt=bool(via_stdin),
+                     session=C.sha12(session) if session else None,
+                     turn=C.sha12(turn) if turn else None, msg_sha=C.sha12(msg),
+                     msg_len=len(msg), mode=mode, rule=rule, change=change, web=web,
+                     source="user", briefed=briefed)
+    C.feedback_write("mode", adapter=C.host_adapter(),
+                     session=C.sha12(stored_session) if stored_session else None,
+                     turn=C.sha12(turn) if turn else None, mode=mode, rule=rule,
+                     turn_bound=bool(turn))
     triggers = _trigger_summary() if via_stdin else ""
     release = _release_reminder() if via_stdin else ""
     _emit_context(mode, via_stdin, brief, triggers, reason=reason, change=change, web=web,
-                  release=release)
+                  release=release, auth_line=auth_line)
     return C.ALLOW
 
 
@@ -460,6 +493,11 @@ def safe_main() -> int:
     except SystemExit:
         raise
     except BaseException as exc:
+        try:
+            C.feedback_write("error", kind="mode_crash", adapter=C.host_adapter(),
+                             detail=C.redact_text(str(exc))[:200])
+        except BaseException:
+            pass
         print("[agent-hook] R-MODE-CRASH: %s" % exc, file=sys.stderr)
         return C.ERROR
 

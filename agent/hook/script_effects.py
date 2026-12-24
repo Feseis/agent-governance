@@ -49,6 +49,7 @@ CANONICAL = {
     "agent/hook/pending.py": "_pending_spec",
     "agent/hook/proc_guard.py": "_proc_guard_spec",
     "agent/hook/doctor.py": "_plain_read",
+    "agent/hook/feedback.py": "_feedback_spec",
     "agent/hook/sqlite_ro.py": "_plain_read",
     "agent/hook/selftest.py": "_plain_read",
     "agent/docs/ai_doc.py": "_ai_doc_spec",
@@ -68,6 +69,7 @@ MODULES = {
     "agent.hook.pending": "agent/hook/pending.py",
     "agent.hook.proc_guard": "agent/hook/proc_guard.py",
     "agent.hook.doctor": "agent/hook/doctor.py",
+    "agent.hook.feedback": "agent/hook/feedback.py",
     "agent.hook.sqlite_ro": "agent/hook/sqlite_ro.py",
     "agent.hook.selftest": "agent/hook/selftest.py",
     "agent.docs.ai_doc": "agent/docs/ai_doc.py",
@@ -358,6 +360,25 @@ def _pending_spec(args: list, env: dict) -> dict:
     return {"cap": "exec", "subcmd": sub}
 
 
+def _feedback_spec(args: list, env: dict) -> dict:
+    """自反馈事件流：summary/status 只读；export 写文件（plan 需 build 或人工终端）。"""
+    if _help_first(args):
+        return {"cap": "read"}
+    sub = first_positional(args, value_flags=("--since", "--out"))
+    if not sub:
+        return {"cap": "exec"}
+    if sub in ("summary", "status"):
+        return {"cap": "read", "subcmd": sub}
+    if sub == "export":
+        vals, _flags = parse_cli(args[1:], value_flags=("--out",), bool_flags=("--include-cmd",))
+        raw = vals.get("--out")
+        if not raw:
+            return {"cap": "write", "targets": [""], "unresolved": True, "subcmd": sub}
+        val, unres = expand_target(raw, env or {})
+        return {"cap": "write", "targets": [val], "unresolved": unres, "subcmd": sub}
+    return {"cap": "exec", "subcmd": sub}
+
+
 def _install_spec(args: list, env: dict) -> dict:
     vals, flags = parse_cli(
         args,
@@ -407,6 +428,7 @@ HANDLERS = {
     "_mode_spec": _mode_spec,
     "_pending_spec": _pending_spec,
     "_proc_guard_spec": _proc_guard_spec,
+    "_feedback_spec": _feedback_spec,
     "_install_spec": _install_spec,
 }
 

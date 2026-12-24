@@ -269,7 +269,7 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
 
     tool = C.tool_name(event)
     cmd = C.extract_command(event)
-    kind = C.classify_tool(tool, event)
+    kind = C.classify_tool(tool, event, config)
 
     if not tool:                             # 事件坏了：不能默认放行
         return _with_stop((C.DENY, "R-GATE-NOEVENT",
@@ -278,6 +278,17 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
 
     if kind == "read":                       # 只读永远放行
         return (C.ALLOW, "", "", "")
+    if kind == "consult":                    # 只读咨询/插件发现：不碰文件系统，plan 也放行
+        return (C.ALLOW, "", "", "")
+    if kind == "delegate" and mode == "plan":
+        adapters = {str(a).strip().lower() for a in
+                    (config.get("delegate_readonly_adapters") or [])}
+        if C.host_adapter() in adapters:
+            return (C.ALLOW, "", "", "")
+        return _with_stop((C.DENY, "R-PLAN-UNKNOWN",
+                           "plan 模式下委托类工具需宿主覆盖验证或 do 授权（tool=%s）" % tool,
+                           "只读咨询/插件发现改用只读工具；宿主委托内部工具覆盖未验证时保持拒绝，"
+                           "或在 config.json 的 delegate_readonly_adapters 登记已验证适配器"))
 
     guards = C.protected_guards(config)
     analysis = None
@@ -331,7 +342,8 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
             return _with_stop((C.DENY, "R-PLAN-WRITE",
                                "plan 模式下禁止写操作（tool=%s）" % tool,
                                "用户消息末词为 do 才会进入 build"))
-        if cmd and C.matches_any(cmd, PLAN_DENY_CMDS):
+        if (cmd and not (analysis and analysis.get("all_read"))
+                and C.matches_any(cmd, PLAN_DENY_CMDS)):
             return _with_stop((C.DENY, "R-PLAN-CMD",
                                "plan 模式下禁止该命令：%s" % cmd[:80],
                                "把请求改成以 do 结尾，或改为只读操作"))
@@ -376,12 +388,29 @@ def main() -> int:
         state = state if turn and state.get("turn_id") == turn else {}
         mode = resolve_mode(state, config, sid)[0]
         event["_policy_session"] = sid
+        event["_auth"] = {"source": "slot" if state else "none", "adapter": "codex",
+                          "turn_bound": bool(turn), "msg_sha": state.get("msg_sha"),
+                          "turn": C.sha12(turn) if turn else None,
+                          "slot_ts": state.get("ts")}
     elif C.workbuddy_active():
         sid, _ = C.workbuddy_scope(event, "PreToolUse")
+        manual = C.load_mode(C.MANUAL_SESSION)
+        sess = C.load_mode(sid) if sid else {}
+        if sess and (not manual or float(sess.get("ts") or 0) >= float(manual.get("ts") or 0)):
+            state, source = sess, "slot"
+        elif manual:
+            state, source = manual, "manual"
+        else:
+            state, source = {}, "none"
         mode = resolve_mode(C.effective_mode(sid), config, sid)[0]
         event["_policy_session"] = sid
+        event["_auth"] = {"source": source, "adapter": "workbuddy",
+                          "turn_bound": False, "msg_sha": state.get("msg_sha"),
+                          "slot_ts": state.get("ts")}
     else:
         mode = args.mode or resolve_mode(C.effective_mode(sid), config, sid)[0]
+        event["_auth"] = {"source": "manual", "adapter": C.host_adapter(),
+                          "turn_bound": False}
     code, hit, reason, hint = decide(event, mode=mode, config=config)
     C.emit(code, hit, reason, hint, event=event, explain=args.explain,
            mode=mode, fmt=args.emit)
@@ -401,6 +430,11 @@ def safe_main() -> int:
                 "rule": "R-GATE-CRASH", "reason": str(exc)[:200],
                 "host": os.environ.get("AGENT_KIT_HOST") == "1",
             })
+        except BaseException:
+            pass
+        try:
+            C.feedback_write("error", kind="gate_crash", adapter=C.host_adapter(),
+                             detail=C.redact_text(str(exc))[:200])
         except BaseException:
             pass
         print("[agent-hook] R-GATE-CRASH: %s" % exc, file=sys.stderr)

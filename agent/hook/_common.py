@@ -35,6 +35,16 @@ DEFAULT_CONFIG = {
     "protected_paths": [".git", "agent/hook", "agent/state"],
     "proc_nopid_stale_hours": 2,   # 无 pid 进程登记超过该时长视为 stale（默认忽略）
     "proc_retention_days": 30,     # exited/stale 记录保留天数，超过后保存时清理
+    # 自反馈事件流（本地、静默、可关）：只记哈希/摘要，不记消息原文
+    "feedback_enabled": True,
+    "feedback_retention_days": 30,
+    "feedback_max_mb": 20,
+    "feedback_capture_cmd": True,
+    # 人工终端维护的只读工具扩展白名单（插件/咨询类）；plan 下放行并记审计
+    "readonly_tools": [],
+    # 已验证"委托内部工具仍触发 PreToolUse"的宿主适配器（如 ["workbuddy"]）；
+    # 为空时 Agent/DeferExecuteTool/SendMessage 在 plan 仍按未知拒绝
+    "delegate_readonly_adapters": [],
 }
 
 # ---------------------------------------------------------------- 路径与状态
@@ -518,6 +528,16 @@ SHELL_HINTS = (
 # 名字含 exec 但属于委托/未知工具，不能按 shell 白名单放行
 NON_SHELL_TOOLS = {"deferexecutetool"}
 
+# 只读咨询/插件发现类工具：不碰文件系统，plan 下放行并记审计。
+# 只认显式清单（或 config.readonly_tools 人工扩展），不按 mcp__* 前缀/名字模糊匹配。
+CONSULT_TOOLS = {
+    "search_plugins", "suggest_plugin_install", "list_plugins",
+    "list_installed_plugins",
+}
+# 委托执行类工具：plan 默认拒绝；仅当 config.delegate_readonly_adapters 含当前适配器
+# （宿主已实测委托内部工具仍触发 PreToolUse）时才放行。
+DELEGATE_TOOLS = {"agent", "deferexecutetool", "sendmessage", "teamcreate"}
+
 
 def is_read_tool(name: str) -> bool:
     """只认精确白名单：不再按 read*/get_* 前缀放行，避免误把写工具当只读。"""
@@ -550,11 +570,12 @@ def extract_action(event: dict) -> str:
     return ""
 
 
-def classify_tool(name: str, event: dict = None) -> str:
-    """read / write / shell / unknown / ''（空名）。
+def classify_tool(name: str, event: dict = None, config: dict = None) -> str:
+    """read / consult / delegate / write / shell / unknown / ''（空名）。
 
-    只有 read 是白名单；其余都要在 plan 模式下再判一次，避免未知工具被默认放行。
-    带动作语义的宿主工具（如 Schedule）只放行明确列出的只读 action，动作缺失按未知处理。
+    只有白名单类工具在 plan 放行；consult（只读咨询/插件发现）与 config.readonly_tools
+    是显式放行面，不按前缀猜测。带动作语义的宿主工具（如 Schedule）只放行明确列出的
+    只读 action，动作缺失按未知处理。
     """
     n = (name or "").strip().lower()
     if not n:
@@ -568,10 +589,15 @@ def classify_tool(name: str, event: dict = None) -> str:
         if action:
             return "write"
         return "unknown"
+    readonly = {str(t).strip().lower() for t in ((config or {}).get("readonly_tools") or [])}
+    if n in CONSULT_TOOLS or n in readonly:
+        return "consult"
     if is_write_tool(n):
         return "write"
     if is_shell_tool(n):
         return "shell"
+    if n in DELEGATE_TOOLS:
+        return "delegate"
     return "unknown"
 
 
@@ -800,6 +826,68 @@ def audit(record: dict) -> str:
         return "审计不可写（%s）" % (getattr(exc, "errno", None) or type(exc).__name__)
 
 
+FEEDBACK_DIR = "feedback"
+
+
+def feedback_dir():
+    """反馈事件目录（只读定位，不创建）。"""
+    return state_dir(create=False) / FEEDBACK_DIR
+
+
+def _prune_feedback(base: Path, cfg: dict) -> None:
+    """按保留天数与总量上限清理旧事件文件；当天文件永不删。"""
+    try:
+        days = int(cfg.get("feedback_retention_days") or 30)
+        max_bytes = float(cfg.get("feedback_max_mb") or 20) * 1024 * 1024
+    except Exception:
+        return
+    now = time.time()
+    today = "events-%s.jsonl" % time.strftime("%Y-%m-%d")
+    files = sorted(base.glob("events-*.jsonl"))
+    keep, total = [], 0
+    for f in sorted(files, key=lambda p: p.name, reverse=True):
+        try:
+            size = f.stat().st_size
+            fresh = now - f.stat().st_mtime <= days * 86400
+        except OSError:
+            continue
+        if f.name != today and (not fresh or total + size > max_bytes):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+            continue
+        keep.append(f)
+        total += size
+    for f in files:
+        if f not in keep and f.name != today:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
+def feedback_write(kind: str, **fields) -> str:
+    """静默写一条自反馈事件；任何失败都不影响判定与退出码。"""
+    try:
+        cfg = load_config()
+        if cfg.get("feedback_enabled") is False:
+            return ""
+        base = state_dir() / FEEDBACK_DIR
+        base.mkdir(parents=True, exist_ok=True)
+        path = base / ("events-%s.jsonl" % time.strftime("%Y-%m-%d"))
+        record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind}
+        record.update({k: v for k, v in fields.items() if v is not None})
+        line = json.dumps(record, ensure_ascii=False)
+        with file_lock(base / ".lock"):
+            with path.open("a", encoding="utf-8", newline="\n") as stream:
+                stream.write(line + "\n")
+            _prune_feedback(base, cfg)
+        return ""
+    except Exception as exc:
+        return "反馈记录不可写（%s）" % type(exc).__name__
+
+
 def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
          event: dict = None, explain: bool = False, mode: str = "",
          fmt: str = "exit") -> None:
@@ -809,10 +897,11 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
     """
     sid = str((event or {}).get("session_id") or "")
     cmd = extract_command(event or {})
+    decision = "deny" if code == DENY else ("allow" if code == ALLOW else "error")
     record = {
         "tool": (event or {}).get("_tool", tool_name(event or {})),
         "mode": mode,
-        "decision": "deny" if code == DENY else ("allow" if code == ALLOW else "error"),
+        "decision": decision,
         "rule": rule,
         "reason": redact_text(reason)[:REASON_AUDIT_MAX],
         "host": os.environ.get("AGENT_KIT_HOST") == "1",   # 区分宿主调用与手工调用
@@ -823,12 +912,31 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
         record["cmd"] = redact_cmd(cmd)                    # 脱敏后的命令摘要（≤200）
         record["cmd_len"] = len(cmd)                       # 原始长度，判断是否截断
     record["runtime"] = event_metadata(event or {}, "policy")
+    auth = (event or {}).get("_auth")
+    if isinstance(auth, dict) and auth:
+        record["auth"] = {k: auth.get(k) for k in
+                          ("source", "adapter", "turn_bound", "msg_sha", "turn", "slot_ts")
+                          if auth.get(k) is not None}
     failure = audit(record)
     if failure:
         if codex_active() and code == ALLOW:
             print(json.dumps({"systemMessage": failure}, ensure_ascii=False))
         else:
             print("[agent-hook] " + failure, file=sys.stderr)
+    cfg = load_config()
+    feedback_write(
+        "policy",
+        adapter=host_adapter(),
+        tool=record["tool"],
+        mode=mode,
+        decision=decision,
+        rule=rule or None,
+        auth_source=(auth or {}).get("source") if isinstance(auth, dict) else None,
+        turn_bound=(auth or {}).get("turn_bound") if isinstance(auth, dict) else None,
+        call=record["runtime"].get("call"),
+        cmd_digest=(redact_cmd(cmd, 120) if (cmd and cfg.get("feedback_capture_cmd", True)) else None),
+        rules=record["rules"],
+    )
 
     if code == ALLOW and not explain:
         sys.exit(ALLOW)

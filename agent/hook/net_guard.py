@@ -62,6 +62,12 @@ def check(event: dict) -> tuple:
     cmd = C.extract_command(event)
     if not cmd or not C.matches_any(cmd, NET_PATTERNS):
         return None
+    try:
+        import cmd_policy as P
+        if P.analyze(cmd).get("all_read"):
+            return None                    # 只读命令（如 grep "curl" 文档）不发起下载
+    except Exception:
+        pass
     if authorized(event):
         return None
     if (C.matches_any(cmd, HTTP_PATTERNS)
