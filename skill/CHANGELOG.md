@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（WorkBuddy 宿主适配：settings.json 合并接线、会话级授权与内部续跑豁免）
+
+- 改动：安装器 `--host` 新增 `workbuddy`，默认 `trae,codex,workbuddy`；WorkBuddy 项目级 `<repo>/.codebuddy/settings.json` 合并写入 `hooks` 键并保留其它设置键与已有 hooks，模板产物 `assets/hooks/workbuddy.json`（POSIX bash，Windows 下由 WorkBuddy 内置 PortableGit 的 `bash.exe` 执行；桌面端用户级兜底 `~/.workbuddy-ai/settings.json`，即 `$WORKBUDDY_CONFIG_DIR/settings.json`，CLI 回落 `~/.workbuddy/settings.json` 或 `~/.codebuddy/settings.json`）。接入 `PreToolUse`（matcher `*`）与 `UserPromptSubmit`（无 matcher），环境变量 `AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy`；无 `turn_id` 时用会话级授权槽 `workbuddy:<session_id>`（语义同 Trae 会话槽，不绑轮次）；忽略 `is_internal_continuation: true` 的内部续跑消息（不改写槽、不输出上下文）；退出码 2 时把规则号与 `hint` 并入 stdout `reason`（审计保留原始 `reason`）；`TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`/`TaskOutput`/`TaskStop`、`ViewImage`、`present_files`、`show_widget`、`widget_guidelines` 加入只读白名单放行（不写仓库文件），`Agent`、`DeferExecuteTool`、`mcp__*` 在 plan 仍按未知拒绝；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，工具覆盖按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针。同步 `README.md`、`SKILL.md`、`references/02`/`04`/`05`、`docs/使用说明书.md`、`AGENTS.md`、`UPSTREAM.md.template`、`prompts/06-反馈.md`；决策 D-039、待办 T-028。
+- 升级：源仓库由人工终端依次执行 `git apply tools/workbuddy-adapter.patch` → `py -3 agent/hook/selftest.py`（仍 107/107）→ `py -3 tools/ci.py` → `py -3 tools/package.py --to ..\agent-kit-skill`，再用产物 `scripts/install.py --target . --host workbuddy` 写本仓库 `.codebuddy/settings.json`，然后在 WorkBuddy 新会话做拒绝/放行/工具覆盖探针（见 T-028）。下游升级用新版产物 `install.py`（默认三宿主或 `--host workbuddy`）；配置改动后开新会话确认 hooks 已加载（CLI 可用 `/hooks` 审核，`doctor.py` 看 host 调用记录）。
+- 验证：`py -3 agent/hook/selftest.py`（107/107）、`py -3 agent/docs/selftest_docs.py`（34/34）、`py -3 agent/docs/ai_doc.py check`、`py -3 tools/check_consistency.py`、`py -3 tools/ci.py`；WorkBuddy 宿主侧探针见 T-028。
+
 ## 2026-12-24（D-038 治理重构：宿主证据、组件实装与项目交付契约）
 
 - 改动：统一路径路由和严格样例校验；文档修订可保存交付、产物版本、技术检查及用户验收（`deliver`/`accept`、R16）；发布记录区分正式镜像、本地预览和中断（`.snapshot.json`、R13）；安装器记录组件实装和本次操作，支持中断重试及人工回滚（`agent/INSTALLATION.json`、`verify.py --inventory`）。Codex 轮次授权、宿主观察与诊断由 `tools/runtime-hook.patch` 交接。Trae 专项见 T-026，Windows Codex 实机复核见 T-027。

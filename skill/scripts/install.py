@@ -35,6 +35,7 @@ HOST_FILES = installation.HOST_FILES
 HOST_COMMAND_FIELDS = {
     "trae": ("command",),
     "codex": ("command", "commandWindows"),
+    "workbuddy": ("command",),
 }
 LEGACY_HOOK_SCRIPTS = {
     "UserPromptSubmit": "agent/hook/mode.py set --stdin-json",
@@ -50,8 +51,13 @@ LEGACY_HOOK_COMMANDS = {
                 "$env:AGENT_KIT_HOST='1'; py -3 " + script}
         for event, script in LEGACY_HOOK_SCRIPTS.items()
     },
+    "workbuddy": {
+        event: {"AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy py -3 " + script,
+                "AGENT_KIT_HOST=1 py -3 " + script}
+        for event, script in LEGACY_HOOK_SCRIPTS.items()
+    },
 }
-DEFAULT_HOSTS = "trae,codex"
+DEFAULT_HOSTS = "trae,codex,workbuddy"
 
 
 def say(msg: str) -> None:
@@ -177,15 +183,16 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -
         try:
             cur = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            return "目标 hooks.json 不是合法 JSON，已跳过（请手动合并 assets/hooks/%s.json）" % host
+            return "目标 %s 不是合法 JSON，已跳过（请手动合并 assets/hooks/%s.json）" % (
+                path.name, host)
         if not isinstance(cur, dict):
-            return "目标 hooks.json 结构异常，已跳过"
+            return "目标 %s 结构异常，已跳过" % path.name
         if host == "trae":
             cur.setdefault("version", 1)
         cur.setdefault("hooks", {})
         if not isinstance(cur["hooks"], dict) or any(
                 not isinstance(cur["hooks"].get(event, []), list) for event in ours["hooks"]):
-            return "目标 hooks.json 事件结构异常，已跳过"
+            return "目标 %s 事件结构异常，已跳过" % path.name
         changed = False
         for event, groups in ours["hooks"].items():
             bucket = cur["hooks"].setdefault(event, [])
@@ -206,8 +213,8 @@ def merge_host_hook(host: str, event: str, bucket: list, group: dict) -> bool:
     """原位升级已分发的命令，保留同组的其他 hook 和用户配置。"""
     desired = group["hooks"][0]
     known_commands = LEGACY_HOOK_COMMANDS[host].get(event, set()) | {desired["command"]}
-    if host == "codex":
-        known_commands.add(desired["command"].replace(" AGENT_KIT_ADAPTER=codex", ""))
+    if host in ("codex", "workbuddy"):
+        known_commands.add(desired["command"].replace(" AGENT_KIT_ADAPTER=%s" % host, ""))
     fields = HOST_COMMAND_FIELDS[host]
     for existing_group in bucket:
         entries = existing_group.get("hooks") if isinstance(existing_group, dict) else None
@@ -310,8 +317,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--target", required=True, help="目标仓库根目录")
     p.add_argument("--host", default=DEFAULT_HOSTS,
                    help="宿主配置（逗号分隔）：trae 写 .trae/hooks.json、"
-                        "codex 写 .codex/hooks.json、none 只拷代码；默认 %s"
-                        % DEFAULT_HOSTS)
+                        "codex 写 .codex/hooks.json、workbuddy 写 .codebuddy/settings.json、"
+                        "none 只拷代码；默认 %s" % DEFAULT_HOSTS)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--rollback", action="store_true", help="在人工终端恢复未完成安装的文件")
     p.add_argument("--force", action="store_true", help="覆盖已存在的 agent/ 文件")
@@ -353,7 +360,7 @@ def main() -> int:
 
     hosts = parse_hosts(args.host)
     if hosts is None:
-        say("--host 不支持：%s（可选：trae,codex,none）" % args.host)
+        say("--host 不支持：%s（可选：trae,codex,workbuddy,none）" % args.host)
         return 2
 
     src_agent = ASSETS / "agent"
@@ -395,7 +402,7 @@ def main() -> int:
     else:
         say("\n[3/5] hook 配置")
         if not hosts:
-            say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json 与 codex.json")
+            say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json、codex.json 与 workbuddy.json")
         else:
             for host in hosts:
                 result = merge_hooks(target, args.dry_run, host, plan)
@@ -471,7 +478,7 @@ def main() -> int:
         return 0
 
     say("\n下一步：")
-    say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）")
+    say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）；WorkBuddy 确认 hooks 已加载（CLI 用 /hooks 审核；配置改动后开新会话确认）")
     say("  2. 填 AGENTS.md 的 {{占位符}}，只写命令与非常规约定")
     say("  3. 跑 python agent/hook/selftest.py 与 doctor.py")
     say("  4. 按上方人工终端交接命令提交改动（agent 不提交受保护路径）")

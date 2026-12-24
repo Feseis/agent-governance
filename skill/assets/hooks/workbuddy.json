@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); py=; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null); case \"$c\" in \"\"|*[Ww]indows[Aa]pps*) ;; *) py=\"$c\"; break;; esac; done; if [ -n \"$py\" ]; then AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy \"$py\" -X utf8 \"$root/agent/hook/mode.py\" set --stdin-json; else AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy py -3 -X utf8 \"$root/agent/hook/mode.py\" set --stdin-json; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); py=; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null); case \"$c\" in \"\"|*[Ww]indows[Aa]pps*) ;; *) py=\"$c\"; break;; esac; done; if [ -n \"$py\" ]; then AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy \"$py\" -X utf8 \"$root/agent/hook/gate.py\"; else AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy py -3 -X utf8 \"$root/agent/hook/gate.py\"; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

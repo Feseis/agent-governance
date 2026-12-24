@@ -24,10 +24,10 @@ Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和
 ## 三步接入
 
 1. 把 `agent/` 整个目录复制到目标仓库根。
-2. 按 `agent/hook/README.md` 把 `gate.py` / `mode.py` 配进宿主的 hook 事件（Trae 用项目级 `.trae/hooks.json`，Codex 用 `.codex/hooks.json`，本仓库已各带一份；安装器 `--host` 默认 `trae,codex` 双写，可选 `trae` / `codex` / `none` 或组合）。**只接 `PreToolUse` 不够**：没有用户消息事件时，上一轮的 build 会一直沿用，直到状态被覆盖。
+2. 按 `agent/hook/README.md` 把 `gate.py` / `mode.py` 配进宿主的 hook 事件（Trae 用项目级 `.trae/hooks.json`，Codex 用 `.codex/hooks.json`，WorkBuddy 用项目级 `.codebuddy/settings.json` 合并写入 `hooks` 键并保留其它设置，本仓库已带前两份、WorkBuddy 模板见产物 `assets/hooks/workbuddy.json`；安装器 `--host` 默认 `trae,codex,workbuddy` 三写，可选 `trae` / `codex` / `workbuddy` / `none` 或组合）。**只接 `PreToolUse` 不够**：没有用户消息事件时，上一轮的 build 会一直沿用，直到状态被覆盖。
 3. 复制 `AGENTS.md.template` 为目标仓库的 `AGENTS.md`，替换其中的 `{{占位符}}`。
 
-两个宿主都要同时接 `PreToolUse`（matcher `*`）与 `UserPromptSubmit`：Trae 在 设置 → Hooks 里启用并信任目录；Codex 在 `/hooks` 里浏览并信任这些命令，命令串（哈希）一改信任即失效、hook 会被跳过，升级后要重新信任（`codex --dangerously-bypass-hook-trust` 仅 CI 临时环境考虑，谨慎使用）。版本前提：只支持带 hooks 的 Codex 版本，更老的版本装了也不会执行，此时只有 `AGENTS.md` 约定、不构成强制。
+三个宿主都要同时接 `PreToolUse`（matcher `*`）与 `UserPromptSubmit`：Trae 在 设置 → Hooks 里启用并信任目录；Codex 在 `/hooks` 里浏览并信任这些命令，命令串（哈希）一改信任即失效、hook 会被跳过，升级后要重新信任（`codex --dangerously-bypass-hook-trust` 仅 CI 临时环境考虑，谨慎使用）；WorkBuddy 确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后开新会话确认，`doctor.py` 看 host 调用记录）。版本前提：只支持带 hooks 的 Codex 版本，更老的版本装了也不会执行，此时只有 `AGENTS.md` 约定、不构成强制。WorkBuddy 事件无 `turn_id`，授权槽为会话级 `workbuddy:<session_id>`（语义同 Trae 会话槽，不绑轮次），`is_internal_continuation: true` 的内部续跑消息不改写槽、不输出上下文；Windows 下命令由 WorkBuddy 内置 PortableGit 的 `bash.exe` 执行，模板为 POSIX bash；桌面端用户级兜底 `~/.workbuddy-ai/settings.json`（`$WORKBUDDY_CONFIG_DIR/settings.json`），CLI 回落 `~/.workbuddy/settings.json` 或 `~/.codebuddy/settings.json`。
 
 环境要求：Python 3.9+（只用标准库）。Windows 上若 `python` 不可用，把命令里的 `python` 换成 `py -3`。
 
@@ -84,6 +84,7 @@ __pycache__/
 | 闸门放行 | 同一条消息末尾加 do | 正常写入 |
 | 提权封堵 | plan / build 下调 `mode.py set` 或写 `agent/hook` | 均被拒 |
 | 宿主覆盖 | 逐个对写/删工具在 plan 下做无害探针并查 `audit.jsonl` | 被拒且有审计；未覆盖工具已禁用或标注 |
+| WorkBuddy 接线 | 配置改动后开新会话，发一条消息与一次只读工具调用；`py -3 agent/hook/doctor.py` | 判定通过且近期有 host 调用记录；plan 写被拒、末词 `do` 放行；按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针 |
 | 文档规则 | `python agent/docs/ai_doc.py check`（`--verify` 人工终端/CI） | 0 项不通过 |
 | 查看页 | 直接打开 `agent/docs/export/index.html` | 概览、待办、筛选、搜索与详情可用 |
 | 锚点有效 | 给一条 doc 设 `--anchor` 后跑 check | 路径不存在即不通过 |
@@ -110,6 +111,7 @@ __pycache__/
 - 删除红线只判定"是否显式点名具体文件"（不含目录/通配/递归），不判断该文件是否重要——重要性请写进 `config.json` 的 `protected_paths`。
 - 宿主 Hook 覆盖不全：Trae 实测 `DeleteFile` 不触发 PreToolUse，可在 plan 下删除文件，绕过删除红线与写保护；`TodoWrite`、`Agent` 外层也不触发，但前者不碰文件系统、后者子代理内部的写工具仍受控。未覆盖的写/删工具必须在宿主侧禁用、开启审批或用 OS 只读权限/沙箱隔离；Trae 的 `deleteToolApproval` 兜底步骤见 `skill/references/05-宿主权限兜底.md`。
 - Codex 边界：本机审计已观察到 `apply_patch` 事件，其他版本和环境需分别核实，未覆盖时靠 Codex 审批/沙箱；Codex 的沙箱与审批是启动期设定，`do` 只决定 hook 判定、不会放宽沙箱；shell 工具常被包成 `bash -lc "…"`，闸门已解包（只读命令在 plan 下放行）。
+- WorkBuddy 边界：宿主对 hook 超时/启动失败会阻断工具，但脚本非 0/非 2 退出或宿主内部异常时可能 fail-open（脚本自身仍 fail-closed 退出码 2）；`PreToolUse` 工具覆盖需按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针，未覆盖工具靠宿主沙箱/审批兜底；`Agent`、`DeferExecuteTool`、`mcp__*` 在 plan 仍按未知拒绝，`TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`/`TaskOutput`/`TaskStop`、`ViewImage`、`present_files`、`show_widget`、`widget_guidelines` 已加入只读白名单放行（不写仓库文件）；退出码 2 时优先读 stdout JSON 的 `reason`（适配层已并入规则号与 `hint`，审计保留原始 `reason`）。
 - 效果未经基准测试：本套只保证机制可执行，不保证提升任务成功率。
 
 ## 发布形态

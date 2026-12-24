@@ -325,12 +325,12 @@ summary{font-size:15px;padding:17px}.box{border-radius:15px}
 <div id="refs"></div><p id="empty" hidden>未找到匹配内容。<button id="clear" class="link">清空搜索</button></p>
 </section>
 </main>
-<footer><div class="wrap between"><span>agent-kit · 离线工作流指南　依据 2026-12-23 仓库快照</span><a class="row" href="#top">回到顶部 <svg class="i" aria-hidden="true"><use href="#i-up"/></svg></a></div></footer>
+<footer><div class="wrap between"><span>agent-kit · 离线工作流指南　依据 2026-12-24 仓库快照</span><a class="row" href="#top">回到顶部 <svg class="i" aria-hidden="true"><use href="#i-up"/></svg></a></div></footer>
 <dialog id="setup" aria-labelledby="setupTitle"><div class="between"><h2 id="setupTitle">安装指南</h2><button aria-label="关闭" class="square" id="close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
 <div class="inside">
 <p>在准备接入的 Git 仓库根目录打开 PowerShell。需要 Python 3.9+ 和已打包的 agent-kit-skill。示例假设技能包位于目标仓库的上一级目录，实际位置不同时请替换路径。</p>
 <h3>01　选择宿主，预览变更</h3>
-<div id="hosts" class="switch"><button aria-pressed="true">Codex</button><button aria-pressed="false">Trae</button><button aria-pressed="false">两者</button></div>
+<div id="hosts" class="switch"><button aria-pressed="true">Codex</button><button aria-pressed="false">Trae</button><button aria-pressed="false">WorkBuddy</button><button aria-pressed="false">全部</button></div>
 <div id="dry"></div>
 <h3>02　安装并补齐项目索引</h3>
 <p>确认预览中的文件范围后再运行。安装器复制 agent/，生成 agent/UPSTREAM.md 接入说明，合并所选宿主配置，追加忽略项。已有 AGENTS.md 默认保留，请补齐项目命令、模块和操作边界。</p>
@@ -338,6 +338,7 @@ summary{font-size:15px;padding:17px}.box{border-radius:15px}
 <h3>03　让宿主调用两个事件</h3>
 <p id="codex">Codex 需支持 Hooks。在 Settings → Hooks 或 <code>/hooks</code> 审核并信任两个事件。命令内容改变后需要重新信任。</p>
 <p id="trae" hidden>在 Trae 检查 .trae/hooks.json，启用 Hook 并重新加载配置。项目记录的 DeleteFile 不触发工具闸门，请开启 deleteToolApproval 审批。</p>
+<p id="workbuddy" hidden>WorkBuddy 使用项目级 .codebuddy/settings.json，安装器合并写入 hooks 键并保留其它设置。确认 hooks 已加载（CLI 可用 /hooks 审核；配置改动后开新会话确认，doctor 看 host 调用记录）。宿主对 hook 异常/超时 fail-open，工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针。</p>
 <h3>04　分开确认安装与实际调用</h3>
 <p>先在人工终端运行安装验收。完整安装时，单宿主通常有 26 项，双宿主 28 项，未配置宿主时 25 项。以实际检测到的配置和逐项结果为准。</p>
 <div id="verify"></div>
@@ -549,10 +550,10 @@ document.addEventListener('click',e=>{
 });
 const pkg='py -3 "..\\agent-kit-skill\\scripts\\';
 function setupHost(i){
- const install=pkg+'install.py" --target . --host '+['codex','trae','trae,codex'][i];
+ const install=pkg+'install.py" --target . --host '+['codex','trae','workbuddy','trae,codex,workbuddy'][i];
  $('dry').replaceChildren(command(install+' --dry-run'));
  $('install').replaceChildren(command(install));
- $('codex').hidden=i===1;$('trae').hidden=i===0;
+ $('codex').hidden=i!==0;$('trae').hidden=i!==1;$('workbuddy').hidden=i!==2;
 }
 setupHost(0);switches('hosts',setupHost);
 $('verify').append(command(pkg+'verify.py" --target .'));

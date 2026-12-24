@@ -13,7 +13,11 @@ from pathlib import Path
 INVENTORY = Path("agent/INSTALLATION.json")
 JOURNAL = Path("agent/.install-journal.json")
 COMPONENTS = ("hook", "docs", "knowledge")
-HOST_FILES = {host: Path("." + host) / "hooks.json" for host in ("trae", "codex")}
+HOST_FILES = {
+    "trae": Path(".trae") / "hooks.json",
+    "codex": Path(".codex") / "hooks.json",
+    "workbuddy": Path(".codebuddy") / "settings.json",
+}
 
 
 def digest(data):

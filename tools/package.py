@@ -18,6 +18,7 @@
   assets/agent/CHANGELOG.md  （来自 skill/CHANGELOG.md，随 install 进目标仓库）
   assets/hooks/trae.json
   assets/hooks/codex.json
+  assets/hooks/workbuddy.json
   assets/AGENTS.md.template
   assets/UPSTREAM.md.template
   assets/gitignore.append
@@ -58,6 +59,7 @@ FILES = [
     ("AGENTS.md.template", "assets/AGENTS.md.template"),
     (".trae/hooks.json", "assets/hooks/trae.json"),
     (".codex/hooks.json", "assets/hooks/codex.json"),
+    ("skill/assets/hooks/workbuddy.json", "assets/hooks/workbuddy.json"),
 ]
 
 GITIGNORE = ("agent/state/\nagent/.install-journal.json\nagent/.install-lock.db*\n"

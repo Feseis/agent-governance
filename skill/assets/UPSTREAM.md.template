@@ -21,7 +21,7 @@
 | 归属 | 内容 | 规则 |
 |---|---|---|
 | 上游框架（只读同步） | `agent/hook/*`、`agent/docs/` 框架文件（`ai_doc.py`、`retrieval.py`、`status_model.py`、`schema.sql`、`selftest_docs.py`、`view_template.html`、`preview_template.html`）、`agent/knowledge/README.md`、`agent/knowledge/_template/`、`agent/CHANGELOG.md`、`agent/UPSTREAM.md`（本文件） | 下游不手改；升级由安装包 `scripts/install.py` 覆盖同步；`agent/hook` 属受保护路径，须在人工终端执行 |
-| 安装器维护 | `.trae/hooks.json`、`.codex/hooks.json`、`.gitignore` 追加项、`agent/INSTALLATION.json` | 原位合并，保留自定义 hook 与项目自己的行；安装清单由安装器写入 |
+| 安装器维护 | `.trae/hooks.json`、`.codex/hooks.json`、`.codebuddy/settings.json`、`.gitignore` 追加项、`agent/INSTALLATION.json` | 原位合并，保留自定义 hook、其它设置键与项目自己的行；安装清单由安装器写入 |
 | 项目自有 | `AGENTS.md`、`agent/docs` 数据（`docs.db`、`docs.dump.sql`、`export/`、`agent/view/` 本地预览默认不入库可重建）、`agent/knowledge/<库名>/`、`agent/knowledge/triggers.json`、业务代码 | 下游维护；文档数据经 `agent/docs/ai_doc.py` 读写 |
 | 仅上游持有（不入仓库） | `references/`、`使用说明书.md`、`scripts/*.py`、`prompts/`、`tools/`、`evaluation/` | 在本机安装包目录查看 |
 

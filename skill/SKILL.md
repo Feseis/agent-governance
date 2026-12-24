@@ -1,6 +1,6 @@
 ---
 name: agent-kit-governance
-description: 给一个仓库装上"授权闸门 + 文档资产 + 短索引"的三层 agent 治理模型，包含 plan/build 切换、删除与下载红线、AGENTS.md 防腐化。当用户要求接入 agent 治理、防止 agent 未授权改文件、治理 AGENTS.md 过长或失效、安装 PreToolUse 拦截时使用。不适用于代码审查、安全扫描、lint/格式化配置。
+description: 给一个仓库装上"授权闸门 + 文档资产 + 短索引"的三层 agent 治理模型，包含 plan/build 切换、删除与下载红线、AGENTS.md 防腐化。支持 Trae、Codex 与 WorkBuddy 宿主接线。当用户要求接入 agent 治理、防止 agent 未授权改文件、治理 AGENTS.md 过长或失效、安装 PreToolUse 拦截时使用。不适用于代码审查、安全扫描、lint/格式化配置。
 ---
 
 # agent-kit 治理模型接入
@@ -27,17 +27,17 @@ python scripts/install.py --target <目标仓库> --dry-run
 # 真的装
 python scripts/install.py --target <目标仓库>
 
-# 升级只更新指定组件（不会动 hooks.json/.gitignore/AGENTS.md，也不会覆盖 knowledge 本地内容）
+# 升级只更新指定组件（不会动 hooks 配置/.gitignore/AGENTS.md，也不会覆盖 knowledge 本地内容）
 python scripts/install.py --target <目标仓库> --only hook --force
 ```
 
 `install.py` 写 `agent/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`scripts/*.py` 均在打包产物目录执行，`--target` 指向目标仓库；目标仓库只安装 `agent/`，不含 `scripts/`；`--only hook --force` 也会同步 `agent/CHANGELOG.md` 并刷新 `agent/UPSTREAM.md`。脚本支持 `--skill-dir` 或环境变量 `AGENT_KIT_SKILL_DIR` 指定技能包目录（默认取脚本所在包）；安装器生成/追加 `AGENTS.md` 与刷新 `agent/UPSTREAM.md` 时把 `<agent-kit-skill>` 回填为相对本仓库的技能包路径（同盘可算时；跨盘保留占位，不写绝对路径）。源仓库自举同理走人工终端：改 `agent/hook` 由人工终端应用补丁或人工编辑，不放行 build 直接升级。
 
-它会做五件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、生成/刷新 `agent/UPSTREAM.md` 接入说明（上下游定义、文件归属、来源版本与升级命令，勿手改）、按 `--host` 写 `.trae/hooks.json` 与/或 `.codex/hooks.json`、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
+它会做五件事：把 `assets/agent/` 拷到目标仓库（含 `agent/knowledge/` 知识库骨架）、生成/刷新 `agent/UPSTREAM.md` 接入说明（上下游定义、文件归属、来源版本与升级命令，勿手改）、按 `--host` 写 `.trae/hooks.json` 与/或 `.codex/hooks.json`、合并写入 `.codebuddy/settings.json` 的 `hooks` 键（保留其它设置键与已有 hooks）、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
 
 `AGENTS.md` 已存在时默认不改原文，只提示缺失章节；显式加 `--append-agents` 才追加（追加前备份为 `AGENTS.md.bak-<时间戳>`）。
 
-`install.py --host` 默认 `trae,codex`（两个宿主都写，互不依赖）；只要一个宿主就写 `--host trae` 或 `--host codex`，`--host none` 只拷代码。其他宿主按 `references/02-宿主接入.md` 改写，形状一样，差别在文件位置、信任机制与环境变量语法。
+`install.py --host` 默认 `trae,codex,workbuddy`（三个宿主都写，互不依赖；WorkBuddy 项目级配置为 `<repo>/.codebuddy/settings.json`，模板产物 `assets/hooks/workbuddy.json`，POSIX bash 命令由 WorkBuddy 内置 PortableGit `bash.exe` 执行）；只要一个宿主就写 `--host trae`、`--host codex` 或 `--host workbuddy`，`--host none` 只拷代码。其他宿主按 `references/02-宿主接入.md` 改写，形状一样，差别在文件位置、信任机制与环境变量语法。
 
 ## 2 改 AGENTS.md（只写四样 + 一条动作规则）
 
@@ -77,18 +77,18 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 
 再做一次行为验收：发一条**不授权**的改文件请求，应被拒（`R-PLAN-WRITE`）；在消息末尾加 `do`（或 `/do`）再发，应放行。
 
-宿主覆盖验收（必做）：Trae 的 `DeleteFile` 不在 PreToolUse 支持列表中，接入后必须按 `references/05-宿主权限兜底.md` 开启 `deleteToolApproval` 并做删除探针，确认出现审批框且拒绝后文件保留。Codex 的 `apply_patch` 是否触发 PreToolUse 需在目标版本实测，未覆盖时按同一文档用宿主审批/沙箱兜底。
+宿主覆盖验收（必做）：Trae 的 `DeleteFile` 不在 PreToolUse 支持列表中，接入后必须按 `references/05-宿主权限兜底.md` 开启 `deleteToolApproval` 并做删除探针，确认出现审批框且拒绝后文件保留。Codex 的 `apply_patch` 是否触发 PreToolUse 需在目标版本实测，未覆盖时按同一文档用宿主审批/沙箱兜底。WorkBuddy 确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后开新会话确认，`doctor.py` 看 host 调用记录），并按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底（`Agent`、`DeferExecuteTool`、`mcp__*` 在 plan 仍按未知拒绝，`TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`/`TaskOutput`/`TaskStop`、`ViewImage`、`present_files`、`show_widget`、`widget_guidelines` 已加入只读白名单放行（不写仓库文件））。
 被拒却没有提示，说明 hook 没启用——去宿主的 Hooks 设置里确认开关与目录信任。
 
 ## 4 回滚
 
-删 `agent/`、删 `.trae/hooks.json` 与 `.codex/hooks.json` 里的两个事件（或整个文件）、用备份恢复 `AGENTS.md`。
+删 `agent/`、删 `.trae/hooks.json` 与 `.codex/hooks.json` 里的两个事件（或整个文件）、删 `.codebuddy/settings.json` 的 `hooks` 键/两个事件（或整个文件）、用备份恢复 `AGENTS.md`。
 三步都做完，仓库回到接入前状态；`agent/` 不参与业务代码，删除是安全的。
 
 ## 5 边界（先告诉用户，再安装）
 
 - 它只保证"没授权不动手"，不保证"授权后动得对"；
-- 授权只对当前会话、当前轮有效：同会话下一条消息重判，换会话或宿主未提供 `session_id` 时回落 plan；状态按会话分槽存储，其它会话的消息不会覆盖本会话授权；默认不按时间过期，长任务不会掉线（休眠或超上限的槽会被清理，届时回落 plan）；
+- 授权只对当前会话、当前轮有效：同会话下一条消息重判，换会话或宿主未提供 `session_id` 时回落 plan；状态按会话分槽存储，其它会话的消息不会覆盖本会话授权；默认不按时间过期，长任务不会掉线（休眠或超上限的槽会被清理，届时回落 plan）；WorkBuddy 事件没有 `turn_id`，授权槽为会话级 `workbuddy:<session_id>`（语义同 Trae 会话槽，不绑轮次），带 `is_internal_continuation: true` 的内部续跑消息不改写槽、不输出上下文；
 - 它不提升任务成功率。社区实测：上下文文件类手段不提升解决率、还会增加约 20% 成本；本模型只做反向的事——把约束从提示词搬进代码。
 - AI 检索用 `ai_doc.py --read-only search`（零命中时按 `triggers.json` 顶层 `aliases` 扩展、CJK 二元部分匹配并给建议词，`--json` stdout 纯净；`get --summary` 输出摘要；search 提示 `--kind`/`--status`），查知识库加 `--scope knowledge`，预览命令见 references/03。
 - 知识库是可选的通用原则层：`agent/knowledge` 不在受保护路径，plan 下只读、build 授权轮内可迭代更新；它不替代 `agent/docs` 的项目事实与决策。
@@ -116,9 +116,9 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 - `CHANGELOG.md`：更新日志——按日期记录改了什么、升级既有项目要做什么、验证命令；升级前先看
 - `使用说明书.md`：完整使用说明、快速开始、日常操作、维护与边界
 - `references/01-模型与边界.md`：三层结构、四条不变量、什么不该进 hook
-- `references/02-宿主接入.md`：Trae 与 Codex 的配置详解，其他宿主照此改写
+- `references/02-宿主接入.md`：Trae、Codex 与 WorkBuddy 的配置详解，其他宿主照此改写
 - `references/03-文档资产.md`：编号、锚点、校验、dump 与 export；离线证据预览 `agent/view/index.html`、兼容页 `export/index.html` 与开放数据契约 `export/docs.json`；知识库 `agent/knowledge` 约定；任务收尾与知识沉淀边界
 - `scripts/check_knowledge.py`：契约优先（索引头可声明 `条目映射`/`条目编号`/`检查豁免：条目级反向`）+ 推断兜底；校验索引引用的文件、章节号、条目编号与范围（逐号）、项目符号数字引用、条目头 `验证依据` 路径；反向检查未被索引引用的文件/条目与 `验证日期` 超期（告警，`--strict` 转失败）；章节/文件映射库的条目级反向跳过在汇总列名，`--strict` 下未声明检查豁免视为未覆盖失败；`triggers.json` 额外校验 `hint` 单行 ≤60 字
 - `references/04-排障与验收.md`：审计字段、常见误判与处置
-- `references/05-宿主权限兜底.md`：Trae `DeleteFile` 审批兜底、Codex `apply_patch`/沙箱边界与探针记录
+- `references/05-宿主权限兜底.md`：Trae `DeleteFile` 审批兜底、Codex `apply_patch`/沙箱边界、WorkBuddy 工具覆盖探针与超时阻断/异常 fail-open 边界
 - `references/06-版本控制与提交.md`：默认自动本地 commit、最小验证、默认不推送与 do 授权后推送、force/remote/整仓还原拦截、git worktree 与资产入库边界

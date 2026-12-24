@@ -242,6 +242,29 @@ def smoke_install(pkg: Path, parent: Path) -> None:
         "PreToolUse": "$env:AGENT_KIT_HOST='1'; py -3 agent/hook/gate.py",
     }
     custom = {"type": "command", "command": "echo custom-hook"}
+    wb_path = target / ".codebuddy" / "settings.json"
+    wb = json.loads(wb_path.read_text(encoding="utf-8"))
+    wb_hooks = wb.get("hooks", {})
+    for event in ("UserPromptSubmit", "PreToolUse"):
+        entries = wb_hooks.get(event, [{}])[0].get("hooks", [])
+        if not entries or "AGENT_KIT_ADAPTER=workbuddy" not in entries[0].get("command", ""):
+            raise CiError("WorkBuddy 接线缺失或未设置适配器：%s" % event)
+    wb["theme"] = "keep-me"
+    wb["hooks"]["Stop"] = [{"hooks": [custom]}]
+    wb_hooks["PreToolUse"][0]["hooks"].append(custom)
+    wb_expected = json.loads(json.dumps(wb, ensure_ascii=False))
+    wb_hooks["PreToolUse"][0]["hooks"][0]["command"] = "AGENT_KIT_HOST=1 py -3 agent/hook/gate.py"
+    wb_path.write_text(json.dumps(wb, ensure_ascii=False), encoding="utf-8")
+    wb_upgrade = [pkg / "scripts" / "install.py", "--target", target,
+                  "--host", "workbuddy", "--no-verify"]
+    run("原位升级旧 WorkBuddy 接线", wb_upgrade)
+    wb_upgraded = wb_path.read_bytes()
+    if json.loads(wb_upgraded) != wb_expected:
+        raise CiError("WorkBuddy 接线升级结果异常或未保留其他设置/自定义 hook")
+    run("重复执行 WorkBuddy 接线升级", wb_upgrade)
+    if wb_path.read_bytes() != wb_upgraded:
+        raise CiError("重复升级修改了 WorkBuddy 接线")
+
     for event in legacy:
         installed["hooks"][event][0]["hooks"].append(custom)
     expected = json.dumps(installed, ensure_ascii=False)

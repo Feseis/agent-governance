@@ -93,32 +93,32 @@
     }
   },
   "stats": {
-    "total": 67,
-    "active": 66,
-    "effective": 40,
-    "pending": 6,
-    "todos": 6,
+    "total": 69,
+    "active": 68,
+    "effective": 41,
+    "pending": 7,
+    "todos": 7,
     "completed": 15,
     "held": 5,
     "held_all": 5,
     "historical": 1,
     "archived": 1,
     "by_kind": {
-      "decision": 38,
+      "decision": 39,
       "manual": 1,
       "spec": 1,
-      "todo": 27
+      "todo": 28
     },
     "by_status": {
-      "生效": 40,
-      "待办": 6,
+      "生效": 41,
+      "待办": 7,
       "已完成": 15,
       "搁置": 5,
       "已废弃": 1
     },
     "by_kind_status": {
       "decision": {
-        "生效": 38
+        "生效": 39
       },
       "manual": {
         "生效": 1
@@ -129,7 +129,7 @@
       "todo": {
         "已完成": 15,
         "已废弃": 1,
-        "待办": 6,
+        "待办": 7,
         "搁置": 5
       }
     }
@@ -3431,6 +3431,118 @@
       ]
     },
     {
+      "id": "D-039",
+      "kind": "decision",
+      "title": "WorkBuddy 宿主适配：settings.json 合并接线、会话级授权与内部续跑豁免",
+      "status": "生效",
+      "seq": 39,
+      "created": "2026-12-24",
+      "updated": "2026-12-24",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "skill/scripts/install.py;skill/scripts/_installation.py;skill/assets/hooks/workbuddy.json;skill/references/02-宿主接入.md;tools/workbuddy-adapter.patch;agent/hook/_common.py;agent/hook/mode.py;agent/hook/gate.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "根因：WorkBuddy 宿主的 hooks 位于项目级 `.codebuddy/settings.json` 的 `hooks` 键（需与其它设置合并），事件无 `turn_id` 且会发送 `is_internal_continuation: true` 的内部续跑消息；退出码 2 时宿主优先读 stdout JSON 的 `reason`；宿主对 hook 超时/启动失败会阻断工具，但脚本非 0/非 2 退出或宿主内部异常时可能 fail-open。按 Trae/Codex 原有接线直接套用会覆盖设置键、把续跑消息误判为 plan 或丢失拒绝提示。\n影响面：安装器宿主参数与模板产物、宿主事件解析与授权槽、`PreToolUse` 只读工具白名单、拒绝输出、doctor 宿主覆盖提醒与相关文档。\n落点：安装器新增 `workbuddy` 宿主（默认 `trae,codex,workbuddy`）并合并写入 `settings.json`；规则层以适配器区分 `AGENT_KIT_ADAPTER=workbuddy`（补丁 `tools/workbuddy-adapter.patch` 交接），不改变既有 Trae/Codex 语义。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1. 安装器 `--host` 支持 `trae,codex,workbuddy`，默认三宿主；WorkBuddy 项目级配置 `<repo>/.codebuddy/settings.json` 合并写入 `hooks` 键并保留其它设置键与已有 hooks，模板产物 `assets/hooks/workbuddy.json`；桌面端用户级兜底 `~/.workbuddy-ai/settings.json`（`$WORKBUDDY_CONFIG_DIR/settings.json`），CLI 回落 `~/.workbuddy/settings.json` 或 `~/.codebuddy/settings.json`。\n2. 模板为 POSIX bash，Windows 下命令由 WorkBuddy 内置 PortableGit 的 `bash.exe` 执行；接入 `PreToolUse`（matcher `*`）与 `UserPromptSubmit`（无 matcher），环境变量 `AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy`。\n3. 事件无 `turn_id` → 会话级授权槽 `workbuddy:<session_id>`（语义同 Trae 会话槽，不绑轮次；人工终端通配槽 `*` 仍生效）；`UserPromptSubmit` 带 `is_internal_continuation: true` 的内部续跑消息被忽略（不改写槽、不输出上下文）。\n4. 退出码 2 时 WorkBuddy 优先读 stdout JSON 的 `reason`，适配层把规则号与 `hint` 并入 stdout `reason`；审计记录保留原始 `reason`，`hint` 字段照常输出。\n5. `PreToolUse` 只读白名单加入 `TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`/`TaskOutput`/`TaskStop`、`ViewImage`、`present_files`、`show_widget`、`widget_guidelines`；`Agent`、`DeferExecuteTool`、`mcp__*` 在 plan 仍按未知拒绝（带只读 `command` 字段也不放行）。\n6. `doctor.py` 增加 WorkBuddy 宿主覆盖提醒与未生效提示；启用/信任表述不写桌面 UI 路径，统一为确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后开新会话确认，doctor 看 host 调用记录）。"
+        },
+        {
+          "seq": 3,
+          "kind": "边界",
+          "heading": "边界",
+          "body": "WorkBuddy 宿主对 hook 超时/启动失败会阻断工具，但脚本非 0/非 2 退出或宿主内部异常时可能 fail-open（脚本自身仍 fail-closed 退出码 2），不能把 hook 当沙箱；`PreToolUse` 工具覆盖需按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针，未覆盖工具靠宿主沙箱/审批兜底。`verify.py` 当前按 `.trae`/`.codex` 自动识别，WorkBuddy 以新会话探针与 `doctor.py` 记录为准。规则层改动位于受保护路径，尚未应用：`agent/hook` 仍以 `tools/workbuddy-adapter.patch` 交接，本仓库 `.codebuddy/settings.json` 待人工终端安装写入。计数不变：selftest 107/107、文档回归 34/34。"
+        },
+        {
+          "seq": 4,
+          "kind": "人工终端交接",
+          "heading": "人工终端交接",
+          "body": "1. `git apply tools/workbuddy-adapter.patch`；\n2. `py -3 agent/hook/selftest.py`（仍 107/107）；\n3. `py -3 tools/ci.py`；\n4. `py -3 tools/package.py --to ..\\agent-kit-skill`；\n5. 用产物 `scripts/install.py --target . --host workbuddy` 写本仓库 `.codebuddy/settings.json`；\n6. 在 WorkBuddy 新会话做拒绝/放行/工具覆盖探针（见 T-028）。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "T-028",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "人工终端交接",
+              "seq": 4,
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "T-028",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-24T14:24:15",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-24T14:24:24",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-24T14:24:24",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-24T14:24:25",
+          "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-24T14:24:26",
+          "op": "update"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-24T14:45:47",
+          "op": "update"
+        },
+        {
+          "rev": 7,
+          "ts": "2026-12-24T14:45:48",
+          "op": "update"
+        },
+        {
+          "rev": 8,
+          "ts": "2026-12-24T14:45:49",
+          "op": "update"
+        }
+      ]
+    },
+    {
       "id": "M-001",
       "kind": "manual",
       "title": "第三方使用反馈闭环",
@@ -6355,6 +6467,86 @@
         {
           "rev": 3,
           "ts": "2026-12-24T13:48:11",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-028",
+      "kind": "todo",
+      "title": "人工终端应用 WorkBuddy 适配补丁并完成宿主探针",
+      "status": "待办",
+      "seq": 28,
+      "created": "2026-12-24",
+      "updated": "2026-12-24",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "tools/workbuddy-adapter.patch;skill/assets/hooks/workbuddy.json;skill/references/02-宿主接入.md;agent/hook/_common.py;agent/hook/mode.py;agent/hook/gate.py;skill/scripts/install.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "在人工终端把 WorkBuddy 宿主适配落地到本仓库：应用 `tools/workbuddy-adapter.patch`（规则层：`workbuddy:<session_id>` 会话级授权、内部续跑豁免、stdout `reason` 合并、只读工具放行与 doctor 覆盖提醒），跑 selftest/ci，重建产物，再用产物 `scripts/install.py --target . --host workbuddy` 合并写入本仓库 `.codebuddy/settings.json`（保留其它设置键与已有 hooks），最后在 WorkBuddy 新会话完成拒绝/放行/工具覆盖探针。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "人工终端依次执行：`git apply tools/workbuddy-adapter.patch` → `py -3 agent/hook/selftest.py`（仍 107/107）→ `py -3 tools/ci.py` → `py -3 tools/package.py --to ..\\agent-kit-skill` → 用产物 `scripts/install.py --target . --host workbuddy` 写本仓库 `.codebuddy/settings.json`。随后在 WorkBuddy 新会话验证：plan 下写文件被拒且退出码 2 的 stdout `reason` 含规则号与 `hint`、审计保留原始 `reason`；末词 `do` 后放行；`Agent`/`DeferExecuteTool`/`mcp__*` 在 plan 被拒（带只读 `command` 字段也不放行）；`TaskCreate`/`ViewImage`/`present_files`/`show_widget` 等不写仓库的会话/展示工具放行；内部续跑（`is_internal_continuation: true`）不改写 `workbuddy:<session_id>` 槽且不输出上下文；人工终端通配槽 `*` 仍对 WorkBuddy 生效；按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针未覆盖工具并记录超时阻断/异常 fail-open 兜底；`doctor.py` 出现 `host=true` 调用记录。缺口或异常回写 D-039。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-039",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验收",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-039",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "人工终端交接",
+              "seq": 4,
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-24T14:24:30",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-24T14:24:31",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-24T14:24:32",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-24T14:49:11",
           "op": "update"
         }
       ]
