@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-24（release.py 自动提交本轮改动）
+
+- 改动：`tools/release.py` 在补丁应用、三项校验、重建产物、全宿主更新并回读校验全部成功后，默认自动 `git add -A` + `git commit` 提交本轮全部改动（默认说明 `chore(release): 应用补丁并重建产物`）；提交前扫描 git status，命中 `agent/docs/docs.db`、`agent/docs/backup`、`agent/state/`、`agent/view/`、`.env`、`.pem`、`.key`、备份 `.bak-*` 等禁止入库项即停止并报错；工作区干净则跳过提交。新增 `--no-commit`（改回结尾指令块打印手动 git 命令）与 `--commit-message`；结尾「【需要你输入的指令】」块成功时报告短 commit 号并移除手动提交步骤。同步 AGENTS 命令表、`docs/使用说明书.md` §7.4、D-040。
+- 升级：无下游动作；人工终端运行 `py -3 tools/release.py` 成功后即自动提交，只需重启宿主/按需通知下游；需要保留人工提交时加 `--no-commit`。
+- 验证：`py -3 -m compileall -q tools`、`py -3 tools/release.py --help`、`--dry-run --skip-checks --skip-package`、`selftest.py` 107/107、`selftest_docs.py` 36/36、`check_consistency.py` PASS、`tools/ci.py` 全部通过；真实自动提交路径待下一次人工终端 release 实跑验证。
+
 ## 2026-12-24（release 全宿主更新与固定指令提醒：timeout 同步、发布提醒 hook）
 
 - 改动：① `skill/scripts/install.py` 的 `merge_host_hook` 原位合并已分发条目时同步模板的 `timeout`（保留自定义字段、其他 hook 与设置键）；`tools/ci.py` 的 WorkBuddy/Codex/Trae 原位升级用例模拟旧 `timeout: 10` 并断言升到 30。② `tools/release.py`：`--host` 默认 `all`（trae,codex,workbuddy；支持 `none`/逗号子集），打包后运行产物 `install.py --host ...` 并清除 `WORKBUDDY_CONFIG_DIR` 单目录隔离以覆盖 WorkBuddy 全部已存在配置目录（AI 版与 CN 版），回读各宿主配置校验模板命令与 `timeout`，失败即停；成功/失败/dry-run 均输出固定「【需要你输入的指令】」块（重启宿主、`git add -A`/`git commit`、下游升级命令）。③ 规则层补丁 `tools/release-reminder.patch`（已登记 `tools/pending-patches.txt`）：仓库根同时存在 `tools/release.py` 且 `tools/pending-patches.txt` 有非注释条目时 `UserPromptSubmit` 注入发布提醒；下游无 `tools/` 不触发；`selftest.py` 用例 106 扩断言（保持 107），`agent/hook/README.md` 同步。④ 收尾协议：`AGENTS.md`/模板/示例、`docs/使用说明书.md`、`skill/SKILL.md`、`references/03`、`prompts/06-反馈.md` 增加每次更新交付固定「【需要你输入的指令】」块，`tools/check_consistency.py` 守卫；修订 D-040。

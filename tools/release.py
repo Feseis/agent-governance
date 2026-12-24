@@ -10,14 +10,17 @@
   --skip-checks    跳过 selftest / selftest_docs / ci
   --skip-package   跳过重建产物
   --host HOST      宿主接线范围：all（默认，= trae,codex,workbuddy）、none（跳过）、或逗号子集
+  --no-commit      跳过默认的自动提交本轮改动（改为在结尾指令块打印手动 git 命令）
+  --commit-message MSG  自定义自动提交说明（默认 chore(release): 应用补丁并重建产物）
   --dry-run        只检查与打印计划，不写文件、不应用补丁、不跑校验/打包/安装
 
 补丁清单约定：agent 准备规则层补丁时把相对仓库根的路径登记到清单；
 本脚本逐个用 `git apply --reverse --check` 判已应用（跳过）、`git apply --check` 判可应用后应用，
 应用成功的行从清单移除；无法干净应用的补丁直接失败退出（不静默跳过）。
 校验顺序：selftest.py → selftest_docs.py → tools/ci.py，全部通过后才打包与更新宿主接线。
-宿主更新后用产物模板逐个回读校验命令与 timeout；结束（成功/失败/dry-run）固定输出
-「【需要你输入的指令】」块，列出可直接复制的下一步命令。
+宿主更新后用产物模板逐个回读校验命令与 timeout；随后自动 `git add -A` 并提交本轮改动
+（命中禁止入库文件时停止提交并报错；`--no-commit` 可改回手动提交）；结束（成功/失败/dry-run）
+固定输出「【需要你输入的指令】」块，列出可直接复制的下一步命令。
 """
 from __future__ import annotations
 
@@ -38,6 +41,11 @@ ALL_HOSTS = ("trae", "codex", "workbuddy")
 WORKBUDDY_DIRS = (".workbuddy-ai", ".workbuddy")
 HOST_FILES = {"trae": Path(".trae") / "hooks.json", "codex": Path(".codex") / "hooks.json"}
 INSTRUCTION_HEADING = "【需要你输入的指令】"
+DEFAULT_COMMIT_MESSAGE = "chore(release): 应用补丁并重建产物"
+FORBIDDEN_COMMIT_PARTS = (
+    "agent/docs/docs.db", "agent/docs/backup", "agent/state/", "agent/view/",
+    ".env", ".pem", ".key", "settings.json.bak-", ".bak-",
+)
 
 
 class ReleaseError(Exception):
@@ -285,13 +293,47 @@ def package(product: Path) -> str:
     return fingerprint
 
 
+def _dirty_lines() -> list:
+    """返回 git status --short 的原始行（未跟踪/修改/暂存均含）。"""
+    status = _git(["status", "--short"])
+    if status.returncode != 0:
+        raise ReleaseError("读取 git 状态失败：%s" % _tail(status.stderr, 3))
+    return [ln for ln in (status.stdout or "").splitlines() if ln.strip()]
+
+
+def auto_commit_changes(message: str) -> str:
+    """暂存并提交当前工作区全部改动（遵守 .gitignore）；禁止入库文件命中时停止。
+
+    返回短 commit 号；工作区干净返回空串。
+    """
+    dirty = _dirty_lines()
+    if not dirty:
+        print("[release] 自动提交：工作区干净，无需提交")
+        return ""
+    blocked = []
+    for line in dirty:
+        low = line.lower()
+        if any(part in low for part in FORBIDDEN_COMMIT_PARTS):
+            blocked.append(line.strip())
+    if blocked:
+        raise ReleaseError("检测到不应提交的文件，已停止自动提交（请先处理或加 --no-commit）：\n  "
+                           + "\n  ".join(blocked))
+    print("[release] 自动提交本轮改动（%d 项）" % len(dirty))
+    _step("暂存改动", ["git", "add", "-A"])
+    _step("提交改动", ["git", "commit", "-m", message])
+    head = _git(["rev-parse", "--short", "HEAD"])
+    short = (head.stdout or "").strip()
+    print("  已提交：%s %s" % (short, message))
+    return short
+
+
 def print_final_block(hosts: list, product: Path, failed: bool = False,
-                      dry_run: bool = False) -> None:
+                      dry_run: bool = False, commit_hash: str = "",
+                      auto_commit: bool = True) -> None:
     """固定「需要你输入的指令」块：成功/失败/dry-run 都输出可直接复制的下一步命令。"""
     dirty = []
-    if not failed and not dry_run:
-        status = _git(["status", "--short"])
-        dirty = [ln for ln in (status.stdout or "").splitlines() if ln.strip()]
+    if not failed and not dry_run and not auto_commit:
+        dirty = _dirty_lines()
         if dirty:
             print("\n[release] 未提交改动：")
             for line in dirty[:25]:
@@ -302,17 +344,22 @@ def print_final_block(hosts: list, product: Path, failed: bool = False,
         print("    py -3 tools/release.py")
         return
     if dry_run:
-        print("  确认计划后正式执行：")
+        print("  确认计划后正式执行（结束时自动提交本轮改动）：")
         print("    py -3 tools/release.py")
         return
     if hosts:
         print("  1) 重启 %s（或重开新会话）使新接线/超时生效" % " / ".join(hosts))
     else:
         print("  1) 未更新宿主接线（--host none）")
-    if dirty:
+    if auto_commit:
+        if commit_hash:
+            print("  2) 本轮改动已自动提交（%s），无需手动提交" % commit_hash)
+        else:
+            print("  2) 工作区无改动，无需提交")
+    elif dirty:
         print("  2) 提交本轮改动：")
         print("    git add -A")
-        print('    git commit -m "chore(release): 应用补丁并重建产物"')
+        print("    git commit -m %s" % json.dumps(DEFAULT_COMMIT_MESSAGE, ensure_ascii=False))
     else:
         print("  2) 工作区干净，无需提交")
     product_s = str(product)
@@ -332,6 +379,10 @@ def main() -> int:
     parser.add_argument("--skip-package", action="store_true", help="跳过重建产物")
     parser.add_argument("--host", default="all",
                         help="宿主接线范围：all（默认，= trae,codex,workbuddy）、none 或逗号子集")
+    parser.add_argument("--no-commit", action="store_true",
+                        help="跳过默认的自动提交本轮改动（改在结尾指令块打印手动 git 命令）")
+    parser.add_argument("--commit-message", default=DEFAULT_COMMIT_MESSAGE,
+                        help="自动提交说明（默认：%s）" % DEFAULT_COMMIT_MESSAGE)
     parser.add_argument("--dry-run", action="store_true", help="只检查与打印计划，不写文件")
     args = parser.parse_args()
     product = Path(args.product).expanduser().resolve()
@@ -343,10 +394,11 @@ def main() -> int:
         apply_manifest(manifest, args.dry_run)
         hosts = parse_hosts(args.host)
         if args.dry_run:
-            print("[release] 计划：校验 %s → 打包 %s → 宿主 %s" % (
+            print("[release] 计划：校验 %s → 打包 %s → 宿主 %s → 自动提交%s" % (
                 "跳过" if args.skip_checks else "selftest + selftest_docs + ci",
                 "跳过" if args.skip_package else product,
-                ",".join(hosts) if hosts else "跳过"))
+                ",".join(hosts) if hosts else "跳过",
+                " 跳过" if args.no_commit else ""))
             install_hosts(hosts, product, True)
             print_final_block(hosts, product, dry_run=True)
             return 0
@@ -356,8 +408,12 @@ def main() -> int:
         if not args.skip_package:
             fingerprint = package(product)
         install_hosts(hosts, product, False)
+        commit_hash = ""
+        if not args.no_commit:
+            commit_hash = auto_commit_changes(args.commit_message)
         print("\n[release] 完成%s" % ("（产物指纹 %s）" % fingerprint if fingerprint else ""))
-        print_final_block(hosts, product)
+        print_final_block(hosts, product, commit_hash=commit_hash,
+                          auto_commit=not args.no_commit)
         return 0
     except ReleaseError as exc:
         print("\n[release] 失败：%s" % exc, file=sys.stderr)
