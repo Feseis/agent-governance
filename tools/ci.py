@@ -453,43 +453,11 @@ def smoke_install_recovery(pkg: Path, parent: Path):
     print("[ci] 组件安装中断、重试、回滚")
 
 
-def candidate_ci() -> int:
-    """在独立镜像验证人工补丁和整套候选，不写源仓库的保护路径。"""
-    patch = ROOT / "tools" / "runtime-hook.patch"
-    if not patch.is_file():
-        raise CiError("候选缺少人工规则补丁")
-    raw = subprocess.check_output(["git", "ls-files", "-c", "-o", "--exclude-standard", "-z"],
-                                  cwd=ROOT)
-    paths = sorted(set(filter(None, raw.decode("utf-8").split("\0"))))
-    with tempfile.TemporaryDirectory(prefix="agkit-review-") as directory:
-        target = Path(directory) / "source"
-        target.mkdir()
-        for name in paths:
-            source = ROOT / name
-            if not source.is_file():
-                continue
-            path = target / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, path)
-        subprocess.run(["git", "apply", "--check", str(patch)], cwd=target, check=True)
-        subprocess.run(["git", "apply", str(patch)], cwd=target, check=True)
-        env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
-        doc = target / "agent" / "docs" / "ai_doc.py"
-        dump = target / "agent" / "docs" / "docs.dump.sql"
-        if dump.is_file():
-            subprocess.run([PY, str(doc), "load", "--in", str(dump)], cwd=target,
-                           env=env, check=True)
-        return subprocess.run([PY, str(target / "tools" / "ci.py")], cwd=target, env=env).returncode
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--candidate", action="store_true", help="在隔离镜像验证人工补丁候选")
     args = parser.parse_args()
     tmp_root = None
     try:
-        if args.candidate:
-            return candidate_ci()
         run("hook 自检", [ROOT / "agent" / "hook" / "selftest.py"])
         run("文档自检", [ROOT / "agent" / "docs" / "selftest_docs.py"])
         check_agents()

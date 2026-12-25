@@ -39,7 +39,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 
 ## 非常规约定
 
-- 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`agent/hook`、`agent/state`）对 agent 只读，修改走人工维护流程——**源仓库自举与升级同样走人工终端**：改 `agent/hook` 由人工终端应用补丁（agent 准备的补丁登记 `tools/pending-patches.txt`，`tools/release.py` 一次完成应用/校验/重建产物/可选重装；历史脚本 `tools/apply_hook_patch.py`）或人工编辑，`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 只做 `--only docs` 与文档数据。
+- 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`agent/hook`、`agent/state`）对 agent 只读，修改走人工维护流程——**源仓库自举与升级同样走人工终端**：改 `agent/hook` 由人工终端应用补丁（agent 准备补丁后由人工终端 `git apply <补丁>`，再运行 `tools/release.py` 完成校验/重建产物/更新宿主/提交）或人工编辑，`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 只做 `--only docs` 与文档数据。
 - 发布产物单向生成：先改源仓库，每次更新完成且 `tools/ci.py` 全过后自动运行 `tools/package.py --to ..\agent-kit-skill` 重建产物并核对 `SNAPSHOT`（无需另轮确认），不反向同步；fall 按 `agent/CHANGELOG.md` 的更新提示自行同步验证，规则见 `docs/使用说明书.md` §7.4。
 - 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 107；文档回归 39）。
 - 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么/升级动作/验证命令），随打包同步到产物与目标仓库 `agent/CHANGELOG.md`；改能力/命令/模式注入/收尾协议时同步修订下游反馈提示词 `prompts/06-反馈.md`。
@@ -78,7 +78,7 @@ def leak_words(text: str, words: tuple) -> list:
 
 ## 边界
 
-- ✅ 可做：改 `agent/docs`、`agent/knowledge`、`skill/`、`tools/`、`docs/`、`evaluation/` 的源码与文档；`agent/hook` 可读、可准备补丁（`tools/apply_hook_patch.py`），源码写入与提交、自举/升级走人工终端（受保护路径对 agent 只读，不受 build/do 放开）。
+- ✅ 可做：改 `agent/docs`、`agent/knowledge`、`skill/`、`tools/`、`docs/`、`evaluation/` 的源码与文档；`agent/hook` 可读、可准备补丁交人工终端应用，源码写入与提交、自举/升级走人工终端（受保护路径对 agent 只读，不受 build/do 放开）。
 - ⚠️ 先问：改受保护路径的判定逻辑、改打包产物结构或闸门默认语义、跨模块重构；删除、发布等不可逆动作先确认。
 - 🚫 不做：手改发布产物 `..\agent-kit-skill`；提交 `docs.db`、`agent/state` 与本地数据。
 

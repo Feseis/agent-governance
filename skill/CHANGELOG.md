@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（过度设计检测 P0 清理：删已应用补丁、旧补丁应用器、release 清单机制与陈旧 workflow）
+
+- 改动：删除 `tools/` 下 13 个已全部应用的 `.patch`（codex-feedback、feedback-auth-diagnostics、mode-classify-scope、mode-negation-words、p046-pending-race、p050-plan-shell、p055-feedback-calls、p055-feedback-selftest-fix、release-reminder、runtime-hook、workbuddy-adapter、workbuddy-multi-settings、workbuddy-user-settings）与 `tools/apply_hook_patch.py`；删除 `docs/workflow.html`（陈旧副本）；`tools/release.py` 去掉清单应用机制（删 `--manifest`、`_read_manifest`/`_rewrite_manifest`/`apply_manifest`，默认提交说明改「校验并重建产物」），保留校验→重建产物→更新宿主→自动提交；`tools/ci.py` 去掉 `candidate_ci` 与 `--candidate`（其引用的 `tools/runtime-hook.patch` 已删）；`AGENTS.md`、`docs/使用说明书.md`、`skill/references/01-模型与边界.md` 改为人工终端 `git apply <补丁>` 后运行 `tools/release.py`。新增决策 D-046（四层过度设计检测报告与后续批次）与挂起 P-057。未改 `agent/hook`（受保护）：`agent/hook/README.md` 仍引用 `apply_hook_patch.py`，待后续补丁清理（P-057 跟踪）。
+- 升级：源仓库规则层补丁改由人工终端自行 `git apply <补丁>` 后再运行 `py -3 tools/release.py`；下游无需迁移，规则层未变（selftest 107/107、selftest_docs 39/39）。
+- 验证：`py -3 -m compileall -q agent tools skill/scripts`、`py -3 agent/hook/selftest.py`（107/107）、`py -3 agent/docs/selftest_docs.py`（39/39）、`py -3 tools/check_consistency.py`、`py -3 tools/ci.py`、`py -3 tools/release.py --help` 与 `--dry-run`。
+
 ## 2026-12-25（下游 fall 反馈：预览阅读层重构，待办/检索/导航/知识库索引）
 
 - 改动：`agent/docs/ai_doc.py` 的 `view_bundle` 新增顶层 `meta`（项目名 `ROOT.name`、数据截至日、文档数/非历史/历史、检索权重规格 `SEARCH_SPEC`）与 `pending`（`read_pending(ROOT)` 的 open 项与错误；账本缺失/损坏降级不抛异常），两者计入 snapshot；`search_view_data` 复用 `SEARCH_WEIGHTS`/`SEARCH_ID_EXACT` 常量，`docs.json` 仍为 `schema_version: 1` 且字段不变。`agent/docs/preview_template.html` 整体重构视图层：概览以项目名/数据截至为标题，挂起账本置顶紧凑展示，全部待办紧凑双列（首条待处理摘要、停滞天数、关联挂起，可按最近更新/停滞最久/编号排序），开发信息折叠；文档列表检索复用 CLI 权重（编号精确 +1000 > 标题 14 > 章节 4 > 正文 1，CJK 二元部分匹配）、相关度排序、多处命中 section、防抖 160ms、编号+Enter 直达、Esc 清空、↑↓ 选择、空关键词按类型/状态/编号前缀分组、含历史开关；筛选/排序/分组同步 URL，文档页「← 文档列表」保留来路筛选与滚动；上下篇限同类型并附同系列/同锚点分组；侧栏目录收编 `###` 子标题、标题锚点复制、跳入高亮关键词并定位；知识库库页渲染 `00-索引.md` 结构化条目并同步 URL；全局搜索 `#/search` 分组覆盖文档/知识库/挂起项；窄屏侧栏折叠为 details 不顶正文；结果行为真实链接。同步 `agent/docs/selftest_docs.py` 新增 2 个用例（38 数据契约/pending/快照确定性/损坏降级，39 模板能力标记/离线约束；用例数 37→39）、`AGENTS.md`、`docs/使用说明书.md`、`skill/references/03-文档资产.md`、`skill/references/04-排障与验收.md`；新增决策 D-045。

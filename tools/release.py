@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
-"""人工终端一站式发布收尾：应用待用规则层补丁 → 校验 → 重建产物 → 更新全部宿主接线。
+"""人工终端一站式发布收尾：校验 → 重建产物 → 更新全部宿主接线 → 自动提交。
 
-用法（须由用户在人工终端执行；脚本会写受保护路径、仓库外产物与本机用户级配置，agent 不直接执行）：
+用法（须由用户在人工终端执行；脚本会写仓库外产物与本机用户级配置，agent 不直接执行）：
   py -3 tools/release.py                 # 默认 --host all：更新 Trae / Codex / WorkBuddy（全部已存在配置目录）
   py -3 tools/release.py --dry-run       # 只检查与打印计划
 选项：
   --product DIR    产物目录（默认仓库同级 ../agent-kit-skill）
-  --manifest FILE  待应用补丁清单（默认 tools/pending-patches.txt，每行一个相对路径）
   --skip-checks    跳过 selftest / selftest_docs / ci
   --skip-package   跳过重建产物
   --host HOST      宿主接线范围：all（默认，= trae,codex,workbuddy）、none（跳过）、或逗号子集
   --no-commit      跳过默认的自动提交本轮改动（改为在结尾指令块打印手动 git 命令）
-  --commit-message MSG  自定义自动提交说明（默认 chore(release): 应用补丁并重建产物）
-  --dry-run        只检查与打印计划，不写文件、不应用补丁、不跑校验/打包/安装
+  --commit-message MSG  自定义自动提交说明（默认 chore(release): 校验并重建产物）
+  --dry-run        只检查与打印计划，不写文件、不跑校验/打包/安装
 
-补丁清单约定：agent 准备规则层补丁时把相对仓库根的路径登记到清单；
-本脚本逐个用 `git apply --reverse --check` 判已应用（跳过）、`git apply --check` 判可应用后应用，
-应用成功的行从清单移除；无法干净应用的补丁直接失败退出（不静默跳过）。
+规则层（agent/hook）补丁不再由本脚本应用：人工终端自行 `git apply <补丁>` 后运行本脚本。
 校验顺序：selftest.py → selftest_docs.py → tools/ci.py，全部通过后才打包与更新宿主接线。
 宿主更新后用产物模板逐个回读校验命令与 timeout；随后自动 `git add -A` 并提交本轮改动
 （命中禁止入库文件时停止提交并报错；`--no-commit` 可改回手动提交）；结束（成功/失败/dry-run）
@@ -36,13 +33,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
 DEFAULT_PRODUCT = ROOT.parent / "agent-kit-skill"
-DEFAULT_MANIFEST = ROOT / "tools" / "pending-patches.txt"
-MANIFEST_HEADER = "# 待人工终端应用的规则层补丁（每行一个相对仓库根的路径；release.py 应用后自动移除）\n"
 ALL_HOSTS = ("trae", "codex", "workbuddy")
 WORKBUDDY_DIRS = (".workbuddy-ai", ".workbuddy")
 HOST_FILES = {"trae": Path(".trae") / "hooks.json", "codex": Path(".codex") / "hooks.json"}
 INSTRUCTION_HEADING = "【需要你输入的指令】"
-DEFAULT_COMMIT_MESSAGE = "chore(release): 应用补丁并重建产物"
+DEFAULT_COMMIT_MESSAGE = "chore(release): 校验并重建产物"
 FORBIDDEN_COMMIT_PARTS = (
     "agent/docs/docs.db", "agent/docs/backup", "agent/state/", "agent/view/",
     ".env", ".pem", ".key", "settings.json.bak-", ".bak-",
@@ -85,80 +80,6 @@ def _step(label: str, args: list, timeout: int = 600) -> str:
 
 def _git(args: list):
     return _run(["git"] + args)
-
-
-def _read_manifest(path: Path) -> list:
-    """返回清单条目 [(原行, 解析后的 Path)]；缺失文件视为空。"""
-    if not path.is_file():
-        return []
-    entries = []
-    for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-        raw = line.strip()
-        if not raw or raw.startswith("#"):
-            continue
-        rel = Path(raw)
-        if rel.is_absolute() or ".." in rel.parts:
-            raise ReleaseError("清单第 %d 行须为仓库内相对路径：%s" % (n, raw))
-        target = (ROOT / rel).resolve()
-        try:
-            target.relative_to(ROOT.resolve())
-        except ValueError as exc:
-            raise ReleaseError("清单第 %d 行越出仓库：%s" % (n, raw)) from exc
-        if target.suffix.lower() != ".patch":
-            raise ReleaseError("清单第 %d 行不是 .patch 文件：%s" % (n, raw))
-        if not target.is_file():
-            raise ReleaseError("清单第 %d 行补丁不存在：%s" % (n, raw))
-        entries.append((raw, target))
-    return entries
-
-
-def _rewrite_manifest(path: Path, applied_lines: list) -> None:
-    """从清单移除已应用的行，保留注释与未处理行；无有效条目时保留头注释。"""
-    if not applied_lines:
-        return
-    remaining = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.strip() in applied_lines:
-            continue
-        remaining.append(line)
-    body = [ln for ln in remaining if ln.strip() and not ln.strip().startswith("#")]
-    if not body:
-        text = MANIFEST_HEADER
-    else:
-        text = "\n".join(remaining).rstrip() + "\n"
-    path.write_text(text, encoding="utf-8", newline="\n")
-
-
-def apply_manifest(manifest: Path, dry_run: bool) -> int:
-    entries = _read_manifest(manifest)
-    if not entries:
-        try:
-            shown = manifest.relative_to(ROOT).as_posix()
-        except ValueError:
-            shown = str(manifest)
-        print("[release] 待应用补丁：清单为空（%s）" % shown)
-        return 0
-    print("[release] 待应用补丁：%d 项" % len(entries))
-    applied = []
-    for raw, patch in entries:
-        rev = _git(["apply", "--reverse", "--check", str(patch)])
-        if rev.returncode == 0:
-            print("  已应用，跳过：%s" % raw)
-            applied.append(raw)
-            continue
-        fwd = _git(["apply", "--check", str(patch)])
-        if fwd.returncode != 0:
-            detail = _tail(fwd.stderr, 4)
-            raise ReleaseError("补丁无法干净应用：%s%s" % (raw, ("\n" + detail) if detail else ""))
-        if dry_run:
-            print("  将应用：%s" % raw)
-            continue
-        _step("应用 %s" % raw, ["git", "apply", str(patch)])
-        applied.append(raw)
-    if applied and not dry_run:
-        _rewrite_manifest(manifest, applied)
-        print("  已从清单移除 %d 项" % len(applied))
-    return 0
 
 
 def parse_hosts(text: str) -> list:
@@ -392,8 +313,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="agent-kit 人工终端一站式发布收尾")
     parser.add_argument("--product", default=str(DEFAULT_PRODUCT),
                         help="产物目录（默认仓库同级 ../agent-kit-skill）")
-    parser.add_argument("--manifest", default=str(DEFAULT_MANIFEST),
-                        help="待应用补丁清单（默认 tools/pending-patches.txt）")
     parser.add_argument("--skip-checks", action="store_true", help="跳过三项校验")
     parser.add_argument("--skip-package", action="store_true", help="跳过重建产物")
     parser.add_argument("--host", default="all",
@@ -405,12 +324,10 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="只检查与打印计划，不写文件")
     args = parser.parse_args()
     product = Path(args.product).expanduser().resolve()
-    manifest = Path(args.manifest).expanduser().resolve()
 
     try:
         print("[release] 仓库：%s" % ROOT)
         print("[release] 产物：%s%s" % (product, "（dry-run）" if args.dry_run else ""))
-        apply_manifest(manifest, args.dry_run)
         hosts = parse_hosts(args.host)
         if args.dry_run:
             print("[release] 计划：校验 %s → 打包 %s → 宿主 %s → 自动提交%s" % (

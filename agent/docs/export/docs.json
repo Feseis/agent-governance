@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 77,
-    "active": 76,
-    "effective": 47,
+    "total": 78,
+    "active": 77,
+    "effective": 48,
     "pending": 9,
     "todos": 9,
     "completed": 15,
@@ -104,13 +104,13 @@
     "historical": 1,
     "archived": 1,
     "by_kind": {
-      "decision": 45,
+      "decision": 46,
       "manual": 1,
       "spec": 1,
       "todo": 30
     },
     "by_status": {
-      "生效": 47,
+      "生效": 48,
       "待办": 9,
       "已完成": 15,
       "搁置": 5,
@@ -118,7 +118,7 @@
     },
     "by_kind_status": {
       "decision": {
-        "生效": 45
+        "生效": 46
       },
       "manual": {
         "生效": 1
@@ -3449,10 +3449,10 @@
       "status": "生效",
       "seq": 39,
       "created": "2026-12-24",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "skill/scripts/install.py;skill/scripts/_installation.py;skill/assets/hooks/workbuddy.json;skill/references/02-宿主接入.md;tools/workbuddy-adapter.patch;tools/workbuddy-user-settings.patch;agent/hook/_common.py;agent/hook/mode.py;agent/hook/gate.py;agent/hook/doctor.py;agent/hook/selftest.py;agent/hook/README.md",
+      "anchor": "skill/scripts/install.py;skill/scripts/_installation.py;skill/assets/hooks/workbuddy.json;skill/references/02-宿主接入.md;agent/hook/_common.py;agent/hook/mode.py;agent/hook/gate.py;agent/hook/doctor.py;agent/hook/selftest.py;agent/hook/README.md",
       "verify": "",
       "sections": [
         {
@@ -3496,6 +3496,22 @@
         }
       ],
       "mentioned_by": [
+        {
+          "id": "D-046",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        },
         {
           "id": "T-028",
           "origin": "mention",
@@ -3576,6 +3592,11 @@
           "rev": 13,
           "ts": "2026-12-24T15:11:34",
           "op": "status"
+        },
+        {
+          "rev": 14,
+          "ts": "2026-12-25T12:45:45",
+          "op": "status"
         }
       ]
     },
@@ -3647,10 +3668,10 @@
       "status": "生效",
       "seq": 41,
       "created": "2026-12-24",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "agent/hook/gate.py;agent/hook/mode.py;agent/hook/_common.py;agent/hook/doctor.py;tools/codex-feedback.patch",
+      "anchor": "agent/hook/gate.py;agent/hook/mode.py;agent/hook/_common.py;agent/hook/doctor.py",
       "verify": "",
       "sections": [
         {
@@ -3688,6 +3709,22 @@
         }
       ],
       "mentioned_by": [
+        {
+          "id": "D-046",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        },
         {
           "id": "T-030",
           "origin": "mention",
@@ -3727,6 +3764,11 @@
         {
           "rev": 5,
           "ts": "2026-12-24T23:56:39",
+          "op": "status"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-25T12:45:46",
           "op": "status"
         }
       ]
@@ -3843,7 +3885,7 @@
       "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "agent/hook/mode.py;agent/hook/selftest.py;tools/mode-negation-words.patch",
+      "anchor": "agent/hook/mode.py;agent/hook/selftest.py",
       "verify": "py -3 agent/hook/selftest.py",
       "sections": [
         {
@@ -3891,7 +3933,24 @@
           ]
         }
       ],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-046",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -3915,6 +3974,11 @@
           "rev": 4,
           "ts": "2026-12-25T10:28:21",
           "op": "update"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-25T12:45:46",
+          "op": "status"
         }
       ]
     },
@@ -3965,6 +4029,174 @@
         {
           "rev": 3,
           "ts": "2026-12-25T11:48:48",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "D-046",
+      "kind": "decision",
+      "title": "过度设计检测报告与 P0 清理批次（已应用补丁/补丁应用器/清单机制/陈旧 workflow）",
+      "status": "生效",
+      "seq": 46,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "tools/release.py;tools/ci.py;tools/pending-patches.txt",
+      "verify": "py -3 tools/check_consistency.py",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "2026-12-25 用户要求检测整个 agent-kit 的过度设计并派发子 agent 集群分析。4 个只读子 agent 分层审计：规则层（agent/hook，5946 行）、文档资产层（agent/docs，4502 行）、工具链与分发层（tools + skill/scripts，约 4700 行 + 13 个 patch）、协议与文档体系（AGENTS/模板/说明书/references/prompts/决策与挂起账本）。结论：脚本总量 17456 行，可删减或收拢约 1/3；核心问题是同一能力多层实现、同一协议多处重复声明、补丁链堆积，而非功能多。\n\nA 级确认过度：13 个已应用 patch（197KB/3495 行）+ apply_hook_patch.py 270 行 + release.py 清单机制；mode.py 否定/问句/引号/围栏/长文本五层守卫与 7 原因码；gate.py 与 cmd_policy.py 双份 git/只读判定；feedback.py 四类诊断叠在统计工具；ai_doc.py 的 deliver/import-md 与 export/view 双渲染双写；preview_template.html 旧 hash 兼容与双兜底；selftest_docs.py 重复与测内部实现用例约 450 行；docs/workflow.html 陈旧副本 583 行；三份 AGENTS 抄协议全文 + 说明书复述 references + prompts 01-05/07 独立；若干死码。B 级可简化：cmd_policy 多张写出口表与变量传播、shell_lex 静态模板、pending 四级压缩、proc_guard 三态机、ci 内 selftest 重复跑 4 遍、三宿主测试复制、每轮 6 段注入叠加等。C 级必要保留：会话槽、受保护路径/状态写/未解析目标判定、pending 账本、export+snapshot、检索权重契约、install 原子写回滚、check_consistency 核心计数；trigger_digest 保留（fall 有 triggers.json，下游在用，非死码）。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "按用户确认先执行 P0 零风险清理，其余批次登记 P-057 跟踪。\n\nP0 已执行：1) 删除 tools/ 下 13 个已全部应用的 .patch（codex-feedback、feedback-auth-diagnostics、mode-classify-scope、mode-negation-words、p046-pending-race、p050-plan-shell、p055-feedback-calls、p055-feedback-selftest-fix、release-reminder、runtime-hook、workbuddy-adapter、workbuddy-multi-settings、workbuddy-user-settings）；2) 删除 tools/apply_hook_patch.py（一次性脚本，替换项均已落地）；3) 删除 docs/workflow.html（陈旧副本，无引用）；4) tools/release.py 去掉清单应用机制（删 --manifest、_read_manifest/_rewrite_manifest/apply_manifest 与 DEFAULT_MANIFEST/MANIFEST_HEADER，默认提交说明改「校验并重建产物」），保留校验→重建产物→更新宿主→自动提交线性流程，规则层补丁改由人工终端自行 git apply 后再运行；5) tools/ci.py 去掉 candidate_ci 与 --candidate（其引用的 tools/runtime-hook.patch 已删）；6) AGENTS.md、docs/使用说明书.md、skill/references/01-模型与边界.md 同步为人工终端 git apply + tools/release.py；7) skill/CHANGELOG.md 顶部补条目。\n\n未纳入本轮：agent/hook 属受保护路径，agent/hook/README.md 仍引用 apply_hook_patch.py，mode.py 发布提醒仍读 tools/pending-patches.txt（保留空清单文件，缺条目时不触发）；随 P-057 后续补丁清理。后续批次：P1 判定简化（mode.py 极简、gate/cmd_policy 去重）、P2 去重与死码（校验去重、preview/selftest_docs 收拢）、P3 文档合并（说明书/AGENTS/references/prompts）、P4 记录体系（pending todo kind 与 T-xxx 双轨、T 正文不复述 P、回执真源唯一化）。\n验证（T0+T1 轻量）：py -3 -m compileall -q agent tools skill/scripts、selftest.py 107/107、selftest_docs.py 39/39、check_consistency.py、ci.py 全部通过；release.py --help 与 --dry-run 正常。删除后按 R11 修正 D-039/D-041/D-044/D-046/T-015/T-028/T-030 锚点并重建 export 与 agent/view；D-046 校验命令改为 check_consistency.py，避免 check --verify 递归执行 ci.py。\n验证（T0+T1 轻量）：py -3 -m compileall -q agent tools skill/scripts、selftest.py 107/107、selftest_docs.py 39/39、check_consistency.py、ci.py 全部通过；release.py --help 与 --dry-run 正常。删除后按 R11 修正 D-039/D-041/D-044/D-046/T-015/T-028/T-030 锚点并重建 export 与 agent/view；D-046 校验命令改为 check_consistency.py，避免 check --verify 递归执行 ci.py。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-039",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        },
+        {
+          "id": "D-041",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        },
+        {
+          "id": "D-044",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        },
+        {
+          "id": "T-015",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        },
+        {
+          "id": "T-028",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        },
+        {
+          "id": "T-030",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T12:36:57",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T12:37:59",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-25T12:38:00",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-25T12:44:48",
+          "op": "status"
+        },
+        {
+          "rev": 5,
+          "ts": "2026-12-25T12:45:47",
+          "op": "status"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-25T12:48:26",
+          "op": "update"
+        },
+        {
+          "rev": 7,
+          "ts": "2026-12-25T12:48:55",
           "op": "update"
         }
       ]
@@ -5812,10 +6044,10 @@
       "status": "已完成",
       "seq": 15,
       "created": "2026-12-23",
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "docs/workflow.html;docs/使用说明书.md",
+      "anchor": "docs/使用说明书.md",
       "verify": "",
       "sections": [
         {
@@ -5834,7 +6066,24 @@
       "outgoing": [],
       "incoming": [],
       "mentions": [],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-046",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -5867,6 +6116,11 @@
         {
           "rev": 6,
           "ts": "2026-12-23T20:12:53",
+          "op": "status"
+        },
+        {
+          "rev": 7,
+          "ts": "2026-12-25T12:45:47",
           "op": "status"
         }
       ]
@@ -6938,10 +7192,10 @@
       "status": "待办",
       "seq": 28,
       "created": "2026-12-24",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "tools/workbuddy-adapter.patch;tools/workbuddy-user-settings.patch;skill/assets/hooks/workbuddy.json;skill/references/02-宿主接入.md;agent/hook/_common.py;agent/hook/mode.py;agent/hook/gate.py;agent/hook/doctor.py;agent/hook/selftest.py;skill/scripts/install.py",
+      "anchor": "skill/assets/hooks/workbuddy.json;skill/references/02-宿主接入.md;agent/hook/_common.py;agent/hook/mode.py;agent/hook/gate.py;agent/hook/doctor.py;agent/hook/selftest.py;skill/scripts/install.py",
       "verify": "",
       "sections": [
         {
@@ -6986,6 +7240,22 @@
             {
               "section": "人工终端交接",
               "seq": 4,
+              "line": 7
+            }
+          ]
+        },
+        {
+          "id": "D-046",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
               "line": 7
             }
           ]
@@ -7045,6 +7315,11 @@
           "rev": 8,
           "ts": "2026-12-24T19:13:53",
           "op": "update"
+        },
+        {
+          "rev": 9,
+          "ts": "2026-12-25T12:45:48",
+          "op": "status"
         }
       ]
     },
@@ -7149,10 +7424,10 @@
       "status": "待办",
       "seq": 30,
       "created": "2026-12-24",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "tools/codex-feedback.patch;tools/pending-patches.txt",
+      "anchor": "tools/pending-patches.txt",
       "verify": "",
       "sections": [
         {
@@ -7205,6 +7480,22 @@
               "line": 1
             }
           ]
+        },
+        {
+          "id": "D-046",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 6
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 7
+            }
+          ]
         }
       ],
       "superseded_by": [],
@@ -7225,6 +7516,11 @@
           "rev": 3,
           "ts": "2026-12-24T23:56:28",
           "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-25T12:45:48",
+          "op": "status"
         }
       ]
     }
