@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（T-036：release.py 提交后自动 push）
+
+- 改动：`tools/release.py` 在提交源仓库与产物仓库后按「commit 后直接 push」口径自动推送：有上游直接 `git push`，无上游但有 `origin` 时 `git push -u origin HEAD` 建跟踪，无远端跳过，detached HEAD 或推送失败记为失败（不 force、不改远端）；任一仓库推送失败不阻断另一仓库推送，结束汇总与指令块展示推送状态并以退出码 1 返回；新增 `--no-push` 跳过推送，`--dry-run` 计划与指令块同步显示推送；文档同步 `AGENTS.md` 命令表与 `docs/使用说明书.md` §7；D-050 增补修订，T-036 已完成。
+- 升级：无需下游动作（仅源仓库发布脚本）；再次发布仍直接运行 `py -3 tools/release.py`。
+- 验证：临时 git 仓库 7 组用例（有上游 push、无上游 `-u origin HEAD`、无远端跳过、detached HEAD 失败、`--no-push`、非 git 仓库跳过、远端不可达失败）；`release.py --dry-run` 计划与指令块更新；`selftest.py` 107/107、`selftest_docs.py` 41/41、`check_consistency.py`、`tools/ci.py` 全过。
+
 ## 2026-12-25（对外标识页 what-is-agent-kit、AI 视角 hook 提示模拟器、commit 后直接 push）
 
 - 改动：新增对外标识页 `docs/what-is-agent-kit.html`（模板 `tools/whatis_template.html`、生成器 `tools/build_whatis.py`）：三层结构、一次请求时序、机制速查、接入步骤，以及 AI 视角 hook 提示模拟器（用户消息 / 场景 / 首轮与挂起开关 → 真实 `additionalContext` 分段与原始 JSON；另一页签为 `PreToolUse` 拦截样例的规则码/reason/hint/输出；页内 JS 镜像判定与内嵌样例逐条自检）；生成器从 `agent/hook/mode.py`、`gate.py` 真源导入正则、契约文案与判定输出，`--check` 比对入库页面。发布与守卫：`tools/package.py` 增 `what-is-agent-kit.html`（产物根）与打包前 `--check` 预检；`tools/ci.py` 增「标识页与规则同源」；`tools/check_consistency.py` 校验三文件存在、提交口径关键字与模板/示例推送行一致；`skill/references/03` 协议同步清单新增标识页一行，`skill/SKILL.md` 产物约定与参考清单、`README.md`、`docs/使用说明书.md` §9 登记入口；新增决策 D-051。推送策略改为「自动 commit 后直接 push」（同一 build 授权轮内；无上游先 `git push -u origin HEAD`；推送失败不 force、不 rebase、不改 remote，只报告；force/remote/整仓还原/发布仍归用户）：同步 `AGENTS.md`、`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、`README.md`、`skill/SKILL.md`、`skill/references/01`/`03`/`04`/`06`、`docs/使用说明书.md`、`CONTRIBUTING.md` 与 `tools/check_consistency.py`；D-034 修订。规则层仅文案：补丁 `tools/push-after-commit.patch` 改 `gate.py` 的 plan-push 提示与 docstring、`agent/hook/README.md` 3b 行、`selftest.py` case 69 标题（断言不变，用例数保持 107）。

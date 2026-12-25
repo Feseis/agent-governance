@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""人工终端一站式发布收尾：补丁应用/清理 → 校验 → 重建产物 → 更新全部宿主接线 → 提交源仓库与产物仓库 → 输出 fall 安装指令。
+"""人工终端一站式发布收尾：补丁应用/清理 → 校验 → 重建产物 → 更新全部宿主接线 → 提交并推送源仓库与产物仓库 → 输出 fall 安装指令。
 
 用法（须由用户在人工终端执行；脚本会写仓库外产物与本机用户级配置，agent 不直接执行）：
   py -3 tools/release.py                 # 默认 --host all 更新 Trae / Codex / WorkBuddy（全部已存在配置目录）
@@ -13,6 +13,7 @@
   --skip-product-commit  跳过产物仓库自动提交
   --host HOST      宿主接线范围：all（默认，= trae,codex,workbuddy）、none（跳过）、或逗号子集
   --no-commit      跳过默认的自动提交本轮改动（改为在结尾指令块打印手动 git 命令）
+  --no-push        跳过提交后的自动推送（源仓库与有远端的产物仓库）
   --commit-message MSG  自定义自动提交说明（默认 chore(release): 校验并重建产物）
   --dry-run        只检查与打印计划，不写文件、不跑校验/打包/安装
 
@@ -20,6 +21,8 @@
 校验顺序：selftest.py → selftest_docs.py → tools/ci.py，全部通过后才打包与更新宿主接线。
 宿主更新后用产物模板逐个回读校验命令与 timeout；随后自动 `git add -A` 并提交本轮改动
 （命中禁止入库文件时停止提交并报错；`--no-commit` 可改回手动提交），再提交有改动的产物仓库；
+提交后按「commit 后直接 push」口径推送：源仓库与有远端的产物仓库有上游直接 push，无上游但有 origin 时
+`git push -u origin HEAD`，无远端则跳过；推送失败不 force、不改远端，照常报告并在结束码返回 1（`--no-push` 跳过）。
 结束（成功/失败/dry-run）固定输出「【需要你输入的指令】」块，成功时含 fall 目录安装全流程（全宿主）。
 """
 from __future__ import annotations
@@ -343,6 +346,67 @@ def commit_product(product: Path, message: str, skip: bool = False) -> str:
     return short
 
 
+def _git_in(repo: Path, args: list, timeout: int = 120):
+    return _run(["git", "-C", str(repo)] + args, timeout=timeout)
+
+
+def push_repo(repo: Path, label: str, skip: bool = False) -> dict:
+    """提交后推送仓库（commit 后直接 push 口径）；失败不抛错，返回结果交调用方报告。
+
+    有上游 → git push；无上游但有 origin → git push -u origin HEAD；无远端跳过；detached HEAD 记失败。
+    返回 {"label", "status": ok|skip|fail, "ref", "detail"}。
+    """
+    res = {"label": label, "status": "skip", "ref": "", "detail": ""}
+    if skip:
+        res["detail"] = "--no-push"
+        print("[release] %s推送：跳过（--no-push）" % label)
+        return res
+    if not (repo / ".git").exists():
+        res["detail"] = "非 git 仓库"
+        print("[release] %s推送：跳过（非 git 仓库）" % label)
+        return res
+    remotes = _git_in(repo, ["remote"], timeout=15)
+    names = [ln.strip() for ln in (remotes.stdout or "").splitlines() if ln.strip()]
+    if remotes.returncode != 0 or not names:
+        res["detail"] = "无远端"
+        print("[release] %s推送：跳过（无远端）" % label)
+        return res
+    branch = _git_in(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"], timeout=15)
+    branch_name = (branch.stdout or "").strip()
+    if branch.returncode != 0 or not branch_name:
+        res["status"] = "fail"
+        res["detail"] = "当前不在分支上（detached HEAD），无法自动推送"
+        print("[release] %s推送失败：%s" % (label, res["detail"]), file=sys.stderr)
+        return res
+    upstream = _git_in(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], timeout=15)
+    if upstream.returncode == 0 and (upstream.stdout or "").strip():
+        cmd = ["push"]
+        ref = (upstream.stdout or "").strip()
+    elif "origin" in names:
+        cmd = ["push", "-u", "origin", "HEAD"]
+        ref = "origin/%s（新建跟踪）" % branch_name
+    else:
+        res["status"] = "fail"
+        res["detail"] = "当前分支无上游，且无 origin 远端可建立跟踪"
+        print("[release] %s推送失败：%s" % (label, res["detail"]), file=sys.stderr)
+        return res
+    proc = _git_in(repo, cmd, timeout=120)
+    if proc.returncode == 0:
+        res["status"] = "ok"
+        res["ref"] = ref
+        lines = [ln for ln in (proc.stdout or "").splitlines() if ln.strip()]
+        res["detail"] = lines[-1] if lines else "完成"
+        print("[release] %s推送：%s" % (label, ref))
+        print("  %s" % res["detail"])
+    else:
+        res["status"] = "fail"
+        res["detail"] = _tail((proc.stderr or "") + "\n" + (proc.stdout or ""), 4)
+        print("[release] %s推送失败（未 force、未改远端；修复后手动 git push）" % label,
+              file=sys.stderr)
+        print("  %s" % res["detail"], file=sys.stderr)
+    return res
+
+
 def apply_target(target: Path, product: Path, hosts: list) -> None:
     """由本脚本顺带执行下游安装与校验（--apply-target）；任一步失败即停并报目标。"""
     installer = product / "scripts" / "install.py"
@@ -408,7 +472,8 @@ def _product_dirty(product: Path) -> list:
 def print_final_block(hosts: list, product: Path, failed: bool = False,
                       dry_run: bool = False, commit_hash: str = "",
                       auto_commit: bool = True, target: Path = None,
-                      product_commit: str = "") -> None:
+                      product_commit: str = "", pushes: dict = None,
+                      no_push: bool = False) -> None:
     """固定「需要你输入的指令」块：成功/失败/dry-run 都输出可直接复制的下一步命令。"""
     dirty = []
     if not failed and not dry_run and not auto_commit:
@@ -423,7 +488,8 @@ def print_final_block(hosts: list, product: Path, failed: bool = False,
         print("    py -3 tools/release.py")
         return
     if dry_run:
-        print("  确认计划后正式执行（结束时自动提交源仓库与产物仓库）：")
+        print("  确认计划后正式执行（结束时自动提交%s源仓库与产物仓库）：" % (
+            "" if no_push else "并推送"))
         print("    py -3 tools/release.py")
         if target is not None:
             _print_downstream_block(target, product, hosts)
@@ -445,6 +511,18 @@ def print_final_block(hosts: list, product: Path, failed: bool = False,
         print("  2) 源仓库工作区干净，无需提交")
     if product_commit:
         print("     产物仓库已提交（%s）" % product_commit)
+    if pushes:
+        for key, label in (("source", "源仓库"), ("product", "产物仓库")):
+            res = pushes.get(key)
+            if not res:
+                continue
+            status = res.get("status")
+            if status == "ok":
+                print("     %s已推送（%s）" % (label, res.get("ref") or "upstream"))
+            elif status == "skip":
+                print("     %s未推送（%s）" % (label, res.get("detail") or "跳过"))
+            else:
+                print("     %s推送失败（%s）；修复后手动 git push" % (label, res.get("detail") or "未知错误"))
     if target is not None:
         _print_downstream_block(target, product, hosts)
     else:
@@ -467,6 +545,8 @@ def main() -> int:
                         help="宿主接线范围：all（默认，= trae,codex,workbuddy）、none 或逗号子集")
     parser.add_argument("--no-commit", action="store_true",
                         help="跳过默认的自动提交本轮改动（改在结尾指令块打印手动 git 命令）")
+    parser.add_argument("--no-push", action="store_true",
+                        help="跳过提交后的自动推送（源仓库与有远端的产物仓库）")
     parser.add_argument("--commit-message", default=DEFAULT_COMMIT_MESSAGE,
                         help="自动提交说明（默认：%s）" % DEFAULT_COMMIT_MESSAGE)
     parser.add_argument("--dry-run", action="store_true", help="只检查与打印计划，不写文件")
@@ -483,16 +563,17 @@ def main() -> int:
             "（--apply-target）" if args.apply_target and target is not None else ""))
         hosts = parse_hosts(args.host)
         if args.dry_run:
-            print("[release] 计划：补丁 tools/*.patch → 校验 %s → 打包 %s → 宿主 %s → 提交源仓库%s → 提交产物仓库%s → 下游%s" % (
+            print("[release] 计划：补丁 tools/*.patch → 校验 %s → 打包 %s → 宿主 %s → 提交源仓库%s → 提交产物仓库%s → 推送 %s → 下游%s" % (
                 "跳过" if args.skip_checks else "selftest + selftest_docs + ci",
                 "跳过" if args.skip_package else product,
                 ",".join(hosts) if hosts else "跳过",
                 " 跳过" if args.no_commit else "",
                 " 跳过" if args.skip_product_commit else "",
+                "跳过" if args.no_push else "源仓库 + 产物仓库（有远端时）",
                 "执行" if args.apply_target and target is not None else "仅输出指令"))
             apply_patches(dry_run=True)
             install_hosts(hosts, product, True)
-            print_final_block(hosts, product, dry_run=True, target=target)
+            print_final_block(hosts, product, dry_run=True, target=target, no_push=args.no_push)
             return 0
         apply_patches(False)
         if not args.skip_checks:
@@ -507,16 +588,28 @@ def main() -> int:
         product_commit = ""
         if not args.skip_product_commit:
             product_commit = commit_product(product, "chore: 同步 %s 产物" % time.strftime("%Y-%m-%d"))
+        push_src = push_repo(ROOT, "源仓库", skip=args.no_push)
+        push_prod = push_repo(product, "产物仓库", skip=args.no_push)
+        push_failed = any(r.get("status") == "fail" for r in (push_src, push_prod))
         if args.apply_target and target is not None:
             apply_target(target, product, hosts)
-        print("\n[release] 完成%s%s%s" % (
+        summary_status = {"ok": "已推送", "skip": "跳过", "fail": "失败"}
+        push_note = ""
+        if push_src or push_prod:
+            push_note = "｜源推送 %s｜产物推送 %s" % (
+                summary_status.get(push_src.get("status"), push_src.get("status")),
+                summary_status.get(push_prod.get("status"), push_prod.get("status")))
+        print("\n[release] 完成%s%s%s%s" % (
             ("：产物指纹 %s" % fingerprint) if fingerprint else "",
             ("｜源提交 %s" % commit_hash) if commit_hash else "",
-            ("｜产物提交 %s" % product_commit) if product_commit else ""))
+            ("｜产物提交 %s" % product_commit) if product_commit else "",
+            push_note))
         print_final_block(hosts, product, commit_hash=commit_hash,
                           auto_commit=not args.no_commit, target=target,
-                          product_commit=product_commit)
-        return 0
+                          product_commit=product_commit,
+                          pushes={"source": push_src, "product": push_prod},
+                          no_push=args.no_push)
+        return 1 if push_failed else 0
     except ReleaseError as exc:
         print("\n[release] 失败：%s" % exc, file=sys.stderr)
         print_final_block([], product, failed=True)

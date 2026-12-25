@@ -96,9 +96,9 @@
     "total": 89,
     "active": 87,
     "effective": 52,
-    "pending": 11,
-    "todos": 11,
-    "completed": 15,
+    "pending": 10,
+    "todos": 10,
+    "completed": 16,
     "held": 9,
     "held_all": 9,
     "historical": 2,
@@ -111,8 +111,8 @@
     },
     "by_status": {
       "生效": 52,
-      "待办": 11,
-      "已完成": 15,
+      "待办": 10,
+      "已完成": 16,
       "搁置": 9,
       "已废弃": 2
     },
@@ -128,9 +128,9 @@
         "生效": 1
       },
       "todo": {
-        "已完成": 15,
+        "已完成": 16,
         "已废弃": 1,
-        "待办": 11,
+        "待办": 10,
         "搁置": 9
       }
     }
@@ -4739,6 +4739,12 @@
           "kind": "验证",
           "heading": "验证",
           "body": "T1：副本测补丁已应用清理\\未应用应用\\坏补丁失败三路径、产物提交 dirty\\clean\\非 git\\skip 四路径、dry-run fall 全宿主指令块；源仓库 release.py --dry-run 输出下游 D;D:\\Program\\WorkBuddy_AI\\WorkBuddyAI\\versions\\5.13.4\\resources\\vendor\\PortableGit\\Program\\program\\fall 与全宿主块；ci、check_consistency、selftest_docs 通过；真实 release 由人工终端执行。"
+        },
+        {
+          "seq": 4,
+          "kind": "修订",
+          "heading": "修订",
+          "body": "2026-12-25（T-036）：提交后自动推送成为发布脚本的固定步骤——源仓库与有远端的产物仓库有上游直接 git push，无上游但有 origin 时 git push -u origin HEAD，无远端跳过；detached HEAD 或推送失败记为失败（不 force、不改远端），不阻断另一仓库推送，结束汇总与指令块展示状态并以退出码 1 返回；新增 --no-push 跳过推送，--dry-run 计划显示推送；对应 AGENTS 命令表与使用说明书 §7 同步。"
         }
       ],
       "outgoing": [],
@@ -4814,6 +4820,17 @@
               "line": 1
             }
           ]
+        },
+        {
+          "id": "T-036",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "修订",
+              "seq": 4,
+              "line": 1
+            }
+          ]
         }
       ],
       "mentioned_by": [
@@ -4827,6 +4844,17 @@
               "line": 1
             }
           ]
+        },
+        {
+          "id": "T-036",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 2,
+              "line": 1
+            }
+          ]
         }
       ],
       "superseded_by": [],
@@ -4837,6 +4865,11 @@
           "rev": 1,
           "ts": "2026-12-25T18:17:27",
           "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T21:50:23",
+          "op": "update"
         }
       ]
     },
@@ -8974,7 +9007,7 @@
       "id": "T-036",
       "kind": "todo",
       "title": "release.py 自动提交源仓库与产物仓库后不 push；与「commit 后直接 push」口径不一致（本轮源仓库 6f1c5c3 ahead 1）。考虑给 release.py 增加源仓库 push（及有 remote 的产物仓库 push）或明确人工推送步骤",
-      "status": "待办",
+      "status": "已完成",
       "seq": 36,
       "created": "2026-12-25",
       "updated": "2026-12-25",
@@ -8991,15 +9024,45 @@
         },
         {
           "seq": 2,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "已完成：tools/release.py 新增 push_repo 并在源仓库/产物仓库提交后调用；有上游 push、无上游 origin 建跟踪、无远端跳过、失败报告且退出码 1、--no-push 与 --dry-run 已实现；D-050 增补修订、AGENTS.md 与 docs/使用说明书.md 同步。"
+        },
+        {
+          "seq": 3,
           "kind": "验收",
           "heading": "验收",
-          "body": "待明确（由挂起项 P-066 转正，需补充可验收标准）"
+          "body": "已实现并验证。验收：提交后自动推送源仓库与有远端的产物仓库（有上游直接 push；无上游但有 origin 走 git push -u origin HEAD；无远端跳过）；推送失败不 force、不改远端、不阻断另一仓库推送，汇总与指令块显示状态且退出码 1；--no-push 跳过、--dry-run 显示推送计划。证据：临时 git 仓库 7 组用例通过（有上游/无上游/无远端/detached/--no-push/非 git/远端不可达），selftest 107/107、selftest_docs 41/41、check_consistency、tools/ci.py 全过。"
         }
       ],
       "outgoing": [],
       "incoming": [],
-      "mentions": [],
-      "mentioned_by": [],
+      "mentions": [
+        {
+          "id": "D-050",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-050",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "修订",
+              "seq": 4,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -9008,6 +9071,21 @@
           "rev": 1,
           "ts": "2026-12-25T21:46:15",
           "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T21:50:24",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-25T21:50:25",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-25T21:50:26",
+          "op": "status"
         }
       ]
     }

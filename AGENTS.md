@@ -19,7 +19,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 | 文档回归 | `py -3 agent/docs/selftest_docs.py` | 期望 41/41 通过 |
 | 全量校验 | `py -3 tools/ci.py` | 自检 + AGENTS 形态 + 打包哈希 + 临时安装验证 |
 | 打包 | `py -3 tools/package.py --to ..\agent-kit-skill` | ci.py 全过后自动重建产物 |
-| 人工发布收尾 | `py -3 tools/release.py` | 人工终端：应用/清理 `tools/*.patch`→三项校验→重建产物核对 SNAPSHOT→全宿主更新校验 timeout→提交源仓库与产物仓库→输出 fall 全宿主安装指令块（`--dry-run`/`--no-commit`/`--skip-product-commit`/`--target`/`--apply-target`） |
+| 人工发布收尾 | `py -3 tools/release.py` | 人工终端：应用/清理 `tools/*.patch`→三项校验→重建产物核对 SNAPSHOT→全宿主更新校验 timeout→提交并推送源仓库与有远端的产物仓库→输出 fall 全宿主安装指令块（`--dry-run`/`--no-commit`/`--no-push`/`--skip-product-commit`/`--target`/`--apply-target`） |
 | 接线/审计 | `py -3 agent/hook/doctor.py` | 确认 hook 被宿主调用；`--stats`/`--denies`/`--feedback` 审计 |
 | 文档校验 | `py -3 agent/docs/ai_doc.py check` | 改文档资产后必跑；单条收尾 `check --doc <编号>`；`--verify` 人工终端/CI |
 | 文档回溯 | `py -3 agent/docs/ai_doc.py --read-only brief` | 新会话查看待办，按需加 `--path 路径` 或 `--task "关键词"` |
