@@ -11,6 +11,7 @@
   SKILL.md
   CHANGELOG.md               （来自 skill/CHANGELOG.md）
   使用说明书.md
+  what-is-agent-kit.html     （来自 docs/what-is-agent-kit.html，对外标识页）
   references/*.md
   scripts/*.py
   assets/agent/{hook,docs}
@@ -54,6 +55,7 @@ FILES = [
     ("skill/CHANGELOG.md", "CHANGELOG.md"),
     ("skill/CHANGELOG.md", "assets/agent/CHANGELOG.md"),
     ("docs/使用说明书.md", "使用说明书.md"),
+    ("docs/what-is-agent-kit.html", "what-is-agent-kit.html"),
     ("skill/assets/example-AGENTS.md", "assets/example-AGENTS.md"),
     ("skill/assets/UPSTREAM.md.template", "assets/UPSTREAM.md.template"),
     ("AGENTS.md.template", "assets/AGENTS.md.template"),
@@ -144,6 +146,17 @@ def main() -> int:
     if args.dry_run:
         print("\ndry-run：未落盘")
         return 0
+
+    # 对外标识页必须与规则真源同源，过期或缺失直接拒绝打包
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    check = subprocess.run([sys.executable, str(ROOT / "tools" / "build_whatis.py"), "--check"],
+                           cwd=str(ROOT), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", env=env)
+    tail = (check.stdout or check.stderr or "").strip().splitlines()
+    print("\n标识页：%s" % (tail[-1] if tail else "无输出"))
+    if check.returncode != 0:
+        print("标识页与规则真源不一致，先运行 py -3 tools/build_whatis.py 重新生成")
+        return 1
 
     if not args.skip_selftest:
         selftest = ROOT / "agent" / "hook" / "selftest.py"

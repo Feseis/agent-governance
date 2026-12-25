@@ -7,7 +7,7 @@
 
 检查三类：
   1. 动态计数：统计 selftest 与 selftest_docs 的 @case 数，核对当前文档声明的 N/N；
-  2. 必需关键词：回执四行/审查场景、自动本地提交与默认不推送/do 授权后推送、triggers.json 出现在约定文件组；
+  2. 必需关键词：回执四行/审查场景、自动本地提交与 commit 后直接 push、triggers.json 出现在约定文件组；
   3. 过期短语：扫描当前有效文档（排除 CHANGELOG、历史 export、evaluation）残留旧说法。
 """
 from __future__ import annotations
@@ -45,14 +45,18 @@ ACCEPT_FILES = (
 ACCEPT_PHRASE = "默认视为验收通过"
 COUNT_DOCS_FILES = ("AGENTS.md", "docs/使用说明书.md", "skill/references/04-排障与验收.md")
 COMMIT_RE = re.compile(r"自动本地[^\n]{0,6}(提交|commit)", re.I)
-PUSH_DEFAULT_RE = re.compile(r"默认不推送")
-PUSH_AUTH_RE = re.compile(r"do[^\n]{0,30}(?:授权|后)", re.I)
+PUSH_DIRECT_RE = re.compile(r"直接\s*(?:`?git\s+)?(?:push|推送)", re.I)
+PUSH_DIRECT_ERR = "缺少「commit 后直接 push」口径"
+PUSH_KEEP_RE = re.compile(r"force", re.I)
 PASS_COUNT_RE = re.compile(r"(?<!\d)(\d+)/\1\s*通过")
 STALE_PHRASES = (
     "三行回执", "回执固定三行", "回执三行", "不主动 `commit`", "不主动 commit",
     "没有匹配就跳过", "68/68 通过", "66/66 通过", "65/65 通过",
     "机器触发以", "≤300 字的触发摘要",
     "≤100 行", "100 行上限", "不得新增行", "目标 ≤90 行", "上限不配置化",
+    "默认不推送，用户 do 授权后可普通 git push", "默认不推送，授权后可推送",
+    "默认不推送：`git push`", "默认不推送并保留人工闸门", "默认不推送（plan 拒绝）",
+    "push 归用户", "默认不推送；用户消息末词 do 授权后可普通",
 )
 AGENTS_BUDGET_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
@@ -205,10 +209,10 @@ def check(root: Path) -> list:
             continue
         if not COMMIT_RE.search(text):
             errors.append("%s 缺少「自动本地提交/commit」口径" % rel)
-        if not PUSH_DEFAULT_RE.search(text):
-            errors.append("%s 缺少「默认不推送」口径" % rel)
-        if not PUSH_AUTH_RE.search(text):
-            errors.append("%s 缺少「do 授权后可推送」口径" % rel)
+        if not PUSH_DIRECT_RE.search(text):
+            errors.append("%s %s" % (rel, PUSH_DIRECT_ERR))
+        if not PUSH_KEEP_RE.search(text):
+            errors.append("%s 缺少「force/远端/整仓还原仍归用户」口径" % rel)
 
     for rel in TRIGGER_FILES:
         text = require_file(root / rel)
@@ -421,13 +425,19 @@ def check(root: Path) -> list:
                 errors.append("%s 缺少工具设计宗旨口径（需含「%s」）" % (rel, word))
 
     for prefix, label in (("- 自动本地提交：", "提交行"),
-                          ("- 收尾回执四行", "回执行")):
+                          ("- 收尾回执四行", "回执行"),
+                          ("- 推送：", "推送行")):
         base = line_with(require_file(root / "AGENTS.md.template") or "", prefix)
         other = line_with(
             require_file(root / "skill" / "assets" / "example-AGENTS.md") or "",
             prefix)
         if not base or base != other:
             errors.append("AGENTS.md.template 与 example-AGENTS.md 的%s不一致" % label)
+
+    for rel in ("docs/what-is-agent-kit.html", "tools/build_whatis.py",
+                "tools/whatis_template.html"):
+        if not (root / rel).is_file():
+            errors.append("缺少对外标识页资产：%s" % rel)
 
     stale = []
     for path in doc_files(root):

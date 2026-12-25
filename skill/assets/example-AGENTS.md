@@ -79,7 +79,7 @@ def handle_callback(req):
 ## 提交
 
 - 自动本地提交：任务/决策完成后自动 commit 作检查点；提交前跑最小确定性验证（无可跑验证须写明未验证）并确认 git status 不含密钥、docs.db、agent/state、备份；失败不提交；收尾在同一授权轮内完成；受保护路径不纳入 agent 提交，由人工终端按 install.py 输出命令提交，回执 todo 行列一条人工待办命令。
-- 推送：默认不推送，用户 do 授权后可普通 git push；force、改 remote 与发布仍由用户人工终端执行。
+- 推送：自动 commit 后直接 push（同一 build 授权轮内；当前分支无上游时先 `git push -u origin HEAD`）；推送失败不 force、不 rebase、不改 remote，回报未推送 commit 与原因；force、改 remote、整仓还原与发布仍由用户人工终端执行。
 
 ## 文档
 

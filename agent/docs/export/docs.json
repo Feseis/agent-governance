@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 87,
-    "active": 85,
-    "effective": 51,
+    "total": 88,
+    "active": 86,
+    "effective": 52,
     "pending": 10,
     "todos": 10,
     "completed": 15,
@@ -104,13 +104,13 @@
     "historical": 2,
     "archived": 2,
     "by_kind": {
-      "decision": 50,
+      "decision": 51,
       "manual": 1,
       "spec": 1,
       "todo": 35
     },
     "by_status": {
-      "生效": 51,
+      "生效": 52,
       "待办": 10,
       "已完成": 15,
       "搁置": 9,
@@ -119,7 +119,7 @@
     "by_kind_status": {
       "decision": {
         "已废弃": 1,
-        "生效": 49
+        "生效": 50
       },
       "manual": {
         "生效": 1
@@ -3027,11 +3027,11 @@
     {
       "id": "D-034",
       "kind": "decision",
-      "title": "git 推送策略调整：默认不推送，build 授权后允许普通 push",
+      "title": "git 推送策略：自动 commit 后直接 push",
       "status": "生效",
       "seq": 34,
       "created": "2026-12-23",
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
       "anchor": "agent/hook/gate.py;agent/hook/selftest.py;skill/references/06-版本控制与提交.md",
@@ -3054,6 +3054,12 @@
           "kind": "影响",
           "heading": "影响",
           "body": "selftest 用例数保持 104；模板/示例/根 AGENTS、README、SKILL、references/03/04/06、使用说明书、workflow.html 与 CHANGELOG 同步；下游升级需同步 agent/hook 与 AGENTS.md 提交段。"
+        },
+        {
+          "seq": 4,
+          "kind": "修订",
+          "heading": "修订",
+          "body": "2026-12-25 推送口径修订（用户决定：时刻的保存最重要）：D-009「push 永远归用户」与 D-034「默认不推送，build 授权后允许普通 push」改为「自动 commit 后直接 push（同一 build 授权轮内；当前分支无上游时先 git push -u origin HEAD）；推送失败不 force、不 rebase、不改 remote，回报未推送 commit 与原因；force、remote 变更、整仓还原与发布仍归用户」。规则层语义不变（plan 拒 push、build 普通 push 放行、force/remote/rewrite 拒），只更新 gate.py、agent/hook/README.md、selftest.py case 69 标题文案（补丁 tools/push-after-commit.patch 由人工终端应用）；模板/示例/根 AGENTS、README、SKILL、references 01/03/04/06、使用说明书、CONTRIBUTING 与 tools/check_consistency.py 守卫同步；新增对外标识页与模拟器决策。"
         }
       ],
       "outgoing": [
@@ -3106,6 +3112,16 @@
           "rev": 5,
           "ts": "2026-12-23T22:27:32",
           "op": "link"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-25T21:27:03",
+          "op": "status"
+        },
+        {
+          "rev": 7,
+          "ts": "2026-12-25T21:27:04",
+          "op": "update"
         }
       ]
     },
@@ -4220,6 +4236,17 @@
           ]
         },
         {
+          "id": "D-051",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
           "id": "T-010",
           "origin": "mention",
           "evidence": [
@@ -4809,6 +4836,65 @@
         {
           "rev": 1,
           "ts": "2026-12-25T18:17:27",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "D-051",
+      "kind": "decision",
+      "title": "对外标识页 what-is-agent-kit 与 AI 视角 hook 提示模拟器",
+      "status": "生效",
+      "seq": 51,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "docs/what-is-agent-kit.html;tools/build_whatis.py;tools/whatis_template.html;tools/package.py;tools/ci.py;tools/check_consistency.py",
+      "verify": "py -3 tools/build_whatis.py --check",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "旧 docs/workflow.html 是人工维护副本、与规则真源无校验（D-046 清理）；重新需要一张随 release 分发的「What is agent-kit」对外标识页，并能直观回答「用户消息进来后 AI 实际收到哪些 hook 提示」，长期与规则同步。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 唯一源 docs/what-is-agent-kit.html，tools/package.py 复制为产物根 what-is-agent-kit.html 随 release 分发，产物不手改。2) tools/build_whatis.py 从 agent/hook/mode.py 与 gate.py 导入真实常量与判定（正则、判定头、契约、注入分段、拦截样例），替换 tools/whatis_template.html 占位生成页面；--check 重新生成并与入库 HTML 比对，不一致退出 1。3) 闸口：tools/ci.py 增同源检查步、tools/package.py 打包前预检 --check、tools/check_consistency.py 校验三文件存在与提交/推送口径；references/03 协议同步清单登记。4) 页面：三层模型、一次请求时序、AI 视角 hook 提示模拟器（UserPromptSubmit 注入全分支、PreToolUse 拦截样例、原始 JSON、页内规则自检）、机制速查、接入步骤；单文件离线、无外链依赖、浅色/深色/窄屏可用、不写易变计数。5) 改 mode.py/gate.py 文案、正则、契约或接入/命令/收尾协议后必须重建并随 release；skill/CHANGELOG.md 顶部记录。"
+        },
+        {
+          "seq": 3,
+          "kind": "影响",
+          "heading": "影响",
+          "body": "新增 tools/build_whatis.py、tools/whatis_template.html、docs/what-is-agent-kit.html；改 tools/package.py、tools/ci.py、tools/check_consistency.py、skill/SKILL.md、skill/references/03、skill/CHANGELOG.md、README.md；规则层样式/叙述仍依赖协议同步清单人工触发，规则文案/正则漂移由 --check 机器守卫。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-046",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T21:27:14",
           "op": "create"
         }
       ]

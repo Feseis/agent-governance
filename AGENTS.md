@@ -23,6 +23,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 | 接线/审计 | `py -3 agent/hook/doctor.py` | 确认 hook 被宿主调用；`--stats`/`--denies`/`--feedback` 审计 |
 | 文档校验 | `py -3 agent/docs/ai_doc.py check` | 改文档资产后必跑；单条收尾 `check --doc <编号>`；`--verify` 人工终端/CI |
 | 文档回溯 | `py -3 agent/docs/ai_doc.py --read-only brief` | 新会话查看待办，按需加 `--path 路径` 或 `--task "关键词"` |
+| 标识页 | `py -3 tools/build_whatis.py` / `--check` | 规则文案/正则/契约变化后重建；`ci.py` 与 `package.py` 已含校验 |
 | 知识库校验 | `py -3 skill/scripts/check_knowledge.py --target . --strict` | 索引引用、反向孤儿与条目时效 |
 
 ## 模块
@@ -42,7 +43,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 - 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`agent/hook`、`agent/state`）对 agent 只读，修改走人工维护流程——**源仓库自举与升级同样走人工终端**：改 `agent/hook` 由人工终端把补丁放 `tools/*.patch` 后运行 `tools/release.py`（自动应用并清理，校验/重建产物/更新宿主/提交源仓库与产物仓库/输出 fall 安装指令）或人工编辑，`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 只做 `--only docs` 与文档数据。
 - 发布产物单向生成：先改源仓库，每次更新完成且 `tools/ci.py` 全过后自动运行 `tools/package.py --to ..\agent-kit-skill` 重建产物并核对 `SNAPSHOT`（无需另轮确认），不反向同步；fall 按 `agent/CHANGELOG.md` 的更新提示自行同步验证，规则见 `docs/使用说明书.md` §7.4。
 - 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 107；文档回归 39）。
-- 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么/升级动作/验证命令），随打包同步到产物与目标仓库 `agent/CHANGELOG.md`；改能力/命令/模式注入/收尾协议时同步修订下游反馈提示词 `prompts/06-反馈.md`。
+- 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么/升级动作/验证命令），随打包同步到产物与目标仓库 `agent/CHANGELOG.md`；改能力/命令/模式注入/收尾协议时同步修订下游反馈提示词 `prompts/06-反馈.md`；对外标识页 `docs/what-is-agent-kit.html` 由 `tools/build_whatis.py` 自规则真源生成并随产物发布，改规则文案/正则/契约/接入命令后重建。
 
 ## 场景入口
 
@@ -55,6 +56,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 | 改 AGENTS.md 形态/预算或下游迁移 | `skill/references/03-文档资产.md`「AGENTS.md 编写与迁移」与 `prompts/07-AGENTS瘦身.md` |
 | 文档编号、状态、锚点与导出 | `skill/references/03-文档资产.md` |
 | 改知识库条目、索引或新增库 | `agent/knowledge/README.md` 与该库 `00-使用说明.md`、`00-索引.md` |
+| 改对外标识页、模拟器或对外叙述 | `tools/whatis_template.html` 与 `tools/build_whatis.py`；说明见 `agent/docs` D-051 |
 | 真实使用后收集反馈、复盘与迭代 | `agent/docs` M-001（第三方使用反馈闭环）；先 `ai_doc.py --read-only search 使用反馈` |
 
 ## 代码风格
@@ -85,7 +87,7 @@ def leak_words(text: str, words: tuple) -> list:
 ## 提交
 
 - 自动本地提交：任务/决策完成后自动 commit 作检查点；提交前跑最小确定性验证（不强制新增测试；无可跑验证须写明未验证）并确认 git status 不含密钥、docs.db、agent/state、备份；失败不提交；提交后回报 commit 号与验证结果；收尾在同一授权轮内完成；受保护路径不纳入 agent 提交，由人工终端按 install.py 输出命令提交，回执 todo 行列一条人工待办命令。
-- 推送：默认不推送，用户 do 授权后可普通 git push；force、改 remote 与发布仍由用户人工终端执行。
+- 推送：自动 commit 后直接 push（同一 build 授权轮内；当前分支无上游时先 `git push -u origin HEAD`）；推送失败不 force、不 rebase、不改 remote，回报未推送 commit 与原因；force、改 remote、整仓还原与发布仍由用户人工终端执行。
 
 ## 文档
 

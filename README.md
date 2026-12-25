@@ -4,6 +4,8 @@
 
 一套可复用的 agent 治理模型。它不包含任何具体项目的内容，只提供三层结构和可执行的校验。
 
+先看一页式介绍与 **AI 视角的 hook 提示模拟器**：[`docs/what-is-agent-kit.html`](docs/what-is-agent-kit.html)（单文件离线；随发布产物根目录分发为 `what-is-agent-kit.html`）。
+
 Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和操作系统沙箱。文档可校验、可重建、可审计，历史结论仍需结合当前代码复核。
 
 ## 三层
@@ -74,7 +76,7 @@ __pycache__/
 ## 版本控制与提交
 
 - 任务/决策完成后 agent 自动本地提交（commit）检查点；提交前跑最小确定性验证（compile/测试/check，不强制新增测试），验证失败不提交、不声称完成；
-- 默认不推送：`git push` 在 plan 下被拒，用户消息末词 do 授权后在 build 轮可执行普通 push；`--force`/`--force-with-lease`、`git remote` 变更、整仓还原类命令（`reset --hard`、`checkout/restore .`、`apply` 等）与发布仍由用户在人工终端执行；
+- commit 后直接 push：自动 commit 后在同一 build 授权轮内直接 `git push`（当前分支无上游时先 `git push -u origin HEAD`）；推送失败（网络/鉴权/非快进/无远端）不 force、不 rebase、不改 remote，报告未推送 commit 与原因；`--force`/`--force-with-lease`、`git remote` 变更、整仓还原类命令（`reset --hard`、`checkout/restore .`、`apply` 等）与发布仍由用户在人工终端执行；plan 下 `git push` 仍被拒；
 - 详见 `references/06-版本控制与提交.md`。
 
 ## 验收清单

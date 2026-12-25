@@ -24,4 +24,4 @@ py -3 tools/ci.py
 
 - 说明改了什么、为什么、验证结果；
 - 涉及规则层/模板/文档时，按 `skill/references/03-文档资产.md`「协议同步清单」同步相关文件；
-- 默认不推送；用户消息末词 do 授权后可普通 `git push`，force、改 remote 与发布仍由维护者在人工终端执行。
+- 自动 commit 后直接 push（build 授权轮内）；推送失败不 force/rebase/改 remote，只报告；force、改 remote、整仓还原与发布仍由维护者在人工终端执行。

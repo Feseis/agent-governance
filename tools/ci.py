@@ -465,6 +465,7 @@ def main() -> int:
         run("发布收尾脚本预演", [ROOT / "tools" / "release.py", "--dry-run",
                               "--skip-checks", "--skip-package"])
         run("文档协议一致性", [ROOT / "tools" / "check_consistency.py"])
+        run("标识页与规则同源", [ROOT / "tools" / "build_whatis.py", "--check"])
         check_source_no_personal_paths()
         if (ROOT / "agent" / "docs" / "docs.db").exists():
             run("文档库校验", [ROOT / "agent" / "docs" / "ai_doc.py", "check", "--verify"])

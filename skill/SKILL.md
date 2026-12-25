@@ -99,7 +99,7 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 - 知识库是可选的通用原则层：`agent/knowledge` 不在受保护路径，plan 下只读、build 授权轮内可迭代更新；它不替代 `agent/docs` 的项目事实与决策。
 - 改动判定协议（触发条件+结构判定四格+边界矩阵）与挂起账本随模板与 `mode.py` 注入进入项目（分层：plan 基础每轮、改动类/检索类按消息特征追加、build 恒全量），并纳入 selftest/一致性守卫；问答工具确认≠授权，项目自定义检查脚本在 plan 被拒属设计拒绝（留授权轮/人工终端，未执行记 `blocked-check`）；`mode.py explain "<消息>"` 给出判 plan 的原因码；详见 `references/01`、`references/03`。
 - 验证分级：动代码前先定验证档（D/T0–T3），按档通过即停；失败先分产品缺陷/测试脚本或夹具/环境，不靠一次性重型 harness 补信任；交付可见性：声明在界面/编辑器可见的交付按 T2 至少核对入口可达与目标可见，API 200/后端校验不等于界面可见；交付说明须声明检查覆盖范围与未覆盖项；完整协议见 `references/01-模型与边界.md`「验证分级与停止条件」，`mode.py` 在 plan/build 契约中每轮注入简短提醒（plan 基础、build 全量）。
-- 版本控制：任务/决策完成自动本地提交（commit）作小步检查点，提交前跑最小确定性验证；默认不推送，用户消息末词 do 授权后可普通 `git push`，force、远端变更与整仓还原仍由规则层拦截（`R-GIT-PUSH`/`R-GIT-REMOTE`/`R-GIT-REWRITE`）；受保护路径（`agent/hook`、`agent/state`）不纳入 agent 提交，`install.py` 结束时输出人工终端交接命令（重装 + `git add`/`commit`），回执 `todo` 行列一条人工待办命令；每次更新交付末尾固定给「【需要你输入的指令】」代码块（可直接复制；无则写「无需人工终端指令」）；详见 `references/06-版本控制与提交.md`。
+- 版本控制：任务/决策完成自动本地提交（commit）作小步检查点，提交前跑最小确定性验证；自动 commit 后直接 push（同一 build 授权轮内，当前分支无上游时先 `git push -u origin HEAD`），推送失败不 force、不 rebase、不改 remote，报告未推送 commit 与原因；force、远端变更与整仓还原仍由规则层拦截（`R-GIT-PUSH`/`R-GIT-REMOTE`/`R-GIT-REWRITE`）；受保护路径（`agent/hook`、`agent/state`）不纳入 agent 提交，`install.py` 结束时输出人工终端交接命令（重装 + `git add`/`commit`），回执 `todo` 行列一条人工待办命令；每次更新交付末尾固定给「【需要你输入的指令】」代码块（可直接复制；无则写「无需人工终端指令」）；详见 `references/06-版本控制与提交.md`。
 - 职责迁移/旧脚本废弃：入口写死当前保存/调用链路并禁用旧 API；`triggers.json` 的 `scope` 覆盖归属资产路径（不只代码路径）；旧脚本标 `legacy` 或删除（会批量删数据的优先移除）；清理旧名残留；迁移后冒烟写进可执行检查（清单见 `agent/knowledge/README.md`「职责迁移与旧脚本废弃」）。
 
 ## 6 打包约定（单向）
@@ -108,6 +108,7 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 
 - 要改这个 skill，先改源项目；每次更新完成且 `tools/ci.py` 全过后，同轮自动重新打包覆盖（无需另轮确认）：
   `python tools/package.py --to ../agent-kit-skill`
+- 产物根含 `what-is-agent-kit.html`（对外标识页，源 `docs/what-is-agent-kit.html`，由 `tools/build_whatis.py` 生成；`tools/ci.py` 的 `--check` 防漂移，改规则文案/正则/契约后必须重建）；
 - 产物/目标仓库的 `CHANGELOG.md` 是下游升级说明；fall 等接入项目由用户按更新提示自行同步验证。
 - 安装/升级只能用打包产物目录里的 `scripts/install.py`（源仓库 `skill/scripts/install.py` 因 `assets/agent` 未生成会报错退出，不会静默复制 0 个文件）
 - **不做双向同步，也不检测漂移**：`assets/SNAPSHOT.txt` 只用来识别这份产物是哪一版（文件数、每个文件的哈希前 12 位）；
@@ -126,4 +127,5 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 - `scripts/check_knowledge.py`：契约优先（索引头可声明 `条目映射`/`条目编号`/`检查豁免：条目级反向`）+ 推断兜底；校验索引引用的文件、章节号、条目编号与范围（逐号）、项目符号数字引用、条目头 `验证依据` 路径；反向检查未被索引引用的文件/条目与 `验证日期` 超期（告警，`--strict` 转失败）；章节/文件映射库的条目级反向跳过在汇总列名，`--strict` 下未声明检查豁免视为未覆盖失败；`triggers.json` 额外校验 `hint` 单行 ≤60 字
 - `references/04-排障与验收.md`：审计字段、常见误判与处置
 - `references/05-宿主权限兜底.md`：Trae `DeleteFile` 审批兜底、Codex `apply_patch`/沙箱边界、WorkBuddy 工具覆盖探针与超时阻断/异常 fail-open 边界
-- `references/06-版本控制与提交.md`：默认自动本地 commit、最小验证、默认不推送与 do 授权后推送、force/remote/整仓还原拦截、git worktree 与资产入库边界
+- `what-is-agent-kit.html`：对外标识页（What is agent-kit）与 AI 视角 hook 提示模拟器；单文件离线可开，源在源仓库 `docs/what-is-agent-kit.html`，由 `tools/build_whatis.py` 从规则真源生成，随产物一同发布
+- `references/06-版本控制与提交.md`：默认自动本地 commit、最小验证、commit 后直接 push（失败不 force/rebase/改 remote 只报告）、force/remote/整仓还原拦截、git worktree 与资产入库边界
