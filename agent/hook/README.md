@@ -28,7 +28,9 @@
 | `script_effects.py` | 治理脚本效果单一真源（子命令/写面/选项解析/脚本身份） | 被 cmd_policy 调用 |
 | `proc_guard.py` | 长时进程登记与残留检查（running/exited/stale 状态机） | 被 gate 调用 / 收尾时手动 |
 | `selftest.py` | 107 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
-| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy `.codebuddy/settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
+| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy 用户级 `settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`/`--feedback`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
+| `feedback.py` | 自反馈事件流只读聚合 `summary`（按宿主/会话工具调用次数/四类诊断）、`status` 与 `export --out` 导出（默认不含命令摘要） | 复盘反馈、收尾统计 |
+| `host_runtime.py` | Codex 宿主观察事件适配与诊断归并（PermissionRequest/PostToolUse/SubagentStart/SessionStart，只读摘要注入） | Codex 宿主调用时 |
 | `sqlite_ro.py` | 受控只读 sqlite 查询（URI `mode=ro` + `query_only` + authorizer 仅允许读；单条 SQL、拒绝点命令与写函数、行数上限）；plan/build 只读放行 | 需要只读取数时（替代直接 `sqlite3`） |
 
 ## 消息、补丁和并发
@@ -216,6 +218,15 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 `protected_paths` 默认 `.git`、`agent/hook`、`agent/state`；**所有模式**下触碰它们的写操作都被拒（只放行查看与诊断命令），实际状态目录也会动态纳入保护——这条封住了"agent 自己改 state / hook / config 提权"的路径。
 
 `agent/knowledge` 不在 `protected_paths`：plan 下写操作照常被拒（`R-PLAN-WRITE`），build 授权轮内允许 agent 迭代更新；内容边界由知识库维护协议约束（只沉淀可复用原则、改条目同步 `00-索引.md`、项目规范优先）。
+
+## 自反馈事件流与诊断
+
+`_common.feedback_write()` 在判定热路径静默追加 `<state_dir>/feedback/events-YYYY-MM-DD.jsonl`，只记哈希与脱敏摘要、不记消息原文；默认开启，`config.json` 用 `feedback_enabled`、`feedback_retention_days`（默认 30 天）、`feedback_max_mb`（默认 20MB，当天文件不删）、`feedback_capture_cmd`（默认记脱敏命令摘要）控制。事件类型：`prompt`/`mode`/`policy`/`observe`/`error`；`policy` 带 `adapter`、`session` 指纹与 `auth_source`（`slot`/`manual`/`none`，手工 `--mode` 另带 `override`）。
+
+- `feedback.py summary [--since ...]`（`doctor.py --feedback` 同源）：按类型、宿主（`adapter`）、消息判定、拒绝规则、工具、按会话工具调用次数（`calls_by_session`/`call_counts`：会话数/总调用/均值/最大/分布桶）聚合；诊断分未触发、工具未覆盖、记录丢失、过期未核对、宿主异常。
+- 诊断边界：`lost` 只统计 audit 两代窗口内（`ts >= 最早 audit 时间`）仍查不到对应 `call` 的 policy 事件；窗口外或无 audit 文件/无有效 ts 计入 `expired`，不误报丢失。`untriggered` 仅当有 prompt 无 policy 且最新 prompt 之后存在 `host=true` 审计记录时为 1；纯文本轮不误报（仅降级提示）。旧事件无 `session` 不计入会话调用分布。
+- `feedback.py export --out <文件> [--include-cmd]` 写文件（人工终端或 build）；默认不含命令摘要。
+- `readonly_tools` 只扩展 consult 放行面，不能降级已知 write/shell/delegate 工具；`delegate_readonly_adapters` 仅在实测委托内部仍触发 `PreToolUse` 时登记。
 
 ## 排障
 

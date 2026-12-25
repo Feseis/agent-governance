@@ -667,6 +667,19 @@ def _():
         eq(code, C.ALLOW, "%s 已验证适配器 -> %s" % (tool, rule))
     code, rule, _, _ = gate.decide({"tool": "mcp__x__y", "tool_input": {}}, mode="plan")
     eq(code, C.DENY, "未知 mcp 仍拒")
+    # readonly_tools 不能降级已知 write/shell/delegate 工具
+    cfg = {**C.DEFAULT_CONFIG,
+           "readonly_tools": ["Write", "my_write_tool", "Bash", "Agent"]}
+    for tool in ("Write", "my_write_tool"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}},
+                                       mode="plan", config=cfg)
+        eq(code, C.DENY, "readonly_tools 不应降级写工具 %s" % tool)
+    code, rule, _, _ = gate.decide({"tool": "Bash", "tool_input": {"command": "touch x.txt"}},
+                                   mode="plan", config=cfg)
+    eq(code, C.DENY, "readonly_tools 不应降级 shell")
+    code, rule, _, _ = gate.decide({"tool": "Agent", "tool_input": {}},
+                                   mode="plan", config=cfg)
+    eq(code, C.DENY, "readonly_tools 不应降级 delegate")
 
 
 @case("44 跨会话授权互不覆盖")
@@ -2743,22 +2756,33 @@ def _():
 def _():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        eq(doctor.host_coverage(root), [], "无宿主配置应为空")
-        (root / ".trae").mkdir()
-        (root / ".trae" / "hooks.json").write_text("{}", encoding="utf-8")
-        notes = doctor.host_coverage(root)
-        if len(notes) != 1 or "DeleteFile" not in notes[0]:
-            raise AssertionError("Trae 覆盖提醒异常：%r" % notes)
-        (root / ".codex").mkdir()
-        (root / ".codex" / "hooks.json").write_text("{}", encoding="utf-8")
-        notes = doctor.host_coverage(root)
-        if len(notes) != 2 or "apply_patch" not in notes[1]:
-            raise AssertionError("Codex 覆盖提醒异常：%r" % notes)
-        (root / ".codebuddy").mkdir()
-        (root / ".codebuddy" / "settings.json").write_text("{}", encoding="utf-8")
-        notes = doctor.host_coverage(root)
-        if len(notes) != 3 or "WorkBuddy" not in notes[2]:
-            raise AssertionError("WorkBuddy 覆盖提醒异常：%r" % notes)
+        wb_cfg = root / "wb-empty"
+        with patch.dict(os.environ, {"WORKBUDDY_CONFIG_DIR": str(wb_cfg)}):
+            eq(doctor.host_coverage(root), [], "无宿主配置应为空")
+            (root / ".trae").mkdir()
+            (root / ".trae" / "hooks.json").write_text("{}", encoding="utf-8")
+            notes = doctor.host_coverage(root)
+            if len(notes) != 1 or "DeleteFile" not in notes[0]:
+                raise AssertionError("Trae 覆盖提醒异常：%r" % notes)
+            (root / ".codex").mkdir()
+            (root / ".codex" / "hooks.json").write_text("{}", encoding="utf-8")
+            notes = doctor.host_coverage(root)
+            if len(notes) != 2 or "apply_patch" not in notes[1]:
+                raise AssertionError("Codex 覆盖提醒异常：%r" % notes)
+            (root / ".codebuddy").mkdir()
+            (root / ".codebuddy" / "settings.json").write_text("{}", encoding="utf-8")
+            notes = doctor.host_coverage(root)
+            if len(notes) != 3 or "WorkBuddy" not in notes[2]:
+                raise AssertionError("WorkBuddy 覆盖提醒异常：%r" % notes)
+            wb_cfg.mkdir()
+            (wb_cfg / "settings.json").write_text(
+                '{"hooks": {"PreToolUse": [{"command": "python gate.py"}]}}',
+                encoding="utf-8")
+            other = root / "repo-user-only"
+            other.mkdir()
+            notes = doctor.host_coverage(other)
+            if len(notes) != 1 or "WorkBuddy" not in notes[0] or "用户级 settings.json" not in notes[0]:
+                raise AssertionError("WorkBuddy 用户级 settings 命中异常：%r" % notes)
 
     event = {"session_id": "host-session", "turn_id": "turn", "tool_use_id": "call",
              "hook_event_name": "PreToolUse", "tool_name": "Bash"}
@@ -2787,6 +2811,24 @@ def _():
         if not meta.get("call"):
             raise AssertionError("workbuddy call 不应为空：%r" % meta)
         eq(meta.get("turn"), None, "workbuddy 无 turn")
+        eq(doctor.host_runtime.observation(wb_event, "PostToolUse")["runtime"]["adapter"],
+           "workbuddy", "observe adapter")
+        with patch.dict(os.environ, {"AGENT_KIT_HOST": "1", "AGENT_KIT_ADAPTER": "trae"}):
+            eq(C.host_adapter(), "trae", "Trae adapter")
+            eq(C.event_metadata(wb_event, "policy")["adapter"], "trae", "trae 元数据")
+        # effective_slot：会话槽 vs manual 槽边界
+        C.clear_modes()
+        eq(C.effective_slot("s-none"), ({}, "none"), "两侧无槽")
+        C.save_mode({"mode": "plan", "msg_sha": "m", "ts": 10.0,
+                     "session_id": C.MANUAL_SESSION}, C.MANUAL_SESSION)
+        eq(C.effective_slot("s-none")[1], "manual", "仅 manual")
+        C.save_mode({"mode": "build", "msg_sha": "s", "ts": 20.0,
+                     "session_id": "s-slot"}, "s-slot")
+        eq(C.effective_slot("s-slot")[1], "slot", "会话槽较新")
+        C.save_mode({"mode": "plan", "msg_sha": "m2", "ts": 30.0,
+                     "session_id": C.MANUAL_SESSION}, C.MANUAL_SESSION)
+        eq(C.effective_slot("s-slot")[1], "manual", "会话槽旧于 manual")
+        C.clear_modes()
 
         old = sys.stdin
         try:
@@ -2830,6 +2872,46 @@ def _():
         finally:
             sys.stdin = old
             C.clear_modes()
+
+        # legacy/Trae 宿主：有 mode.py 会话槽时 auth.source=slot 且带 msg_sha/slot_ts
+        C.clear_modes()
+        C.save_mode({"mode": "build", "msg_sha": "abc", "ts": time.time(),
+                     "session_id": "legacy-107", "host_prompt": True,
+                     "authorized_download": False}, "legacy-107")
+        env_legacy = dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1",
+                          PYTHONUTF8="1")
+        env_legacy.pop("AGENT_KIT_ADAPTER", None)
+        proc = subprocess.run(
+            [sys.executable, str(HERE / "gate.py")],
+            input=json.dumps({"session_id": "legacy-107",
+                              "hook_event_name": "PreToolUse",
+                              "tool_name": "Write",
+                              "tool_input": {"file_path": "x.txt"}}),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_legacy)
+        eq(proc.returncode, C.ALLOW, "legacy 会话槽生效：%s" % proc.stderr)
+        last_legacy = json.loads((TMP / C.AUDIT_NAME).read_text(
+            encoding="utf-8").strip().splitlines()[-1])
+        auth_legacy = last_legacy.get("auth") or {}
+        eq(auth_legacy.get("source"), "slot", "legacy auth 来源应为 slot")
+        eq(auth_legacy.get("adapter"), "legacy", "legacy adapter")
+        if auth_legacy.get("msg_sha") != "abc" or not auth_legacy.get("slot_ts"):
+            raise AssertionError("legacy auth 缺 msg_sha/slot_ts：%r" % auth_legacy)
+        # 手工 --mode 强制：source 仍记真实槽证据，另带 override
+        C.clear_modes()
+        env_manual = dict(os.environ, AGENT_KIT_STATE=str(TMP), PYTHONUTF8="1")
+        env_manual.pop("AGENT_KIT_HOST", None)
+        proc = subprocess.run(
+            [sys.executable, str(HERE / "gate.py"), "--mode", "build"],
+            input=json.dumps({"session_id": "manual-107",
+                              "hook_event_name": "PreToolUse",
+                              "tool_name": "Write",
+                              "tool_input": {"file_path": "x.txt"}}),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_manual)
+        eq(proc.returncode, C.ALLOW, "手工 --mode 强制生效：%s" % proc.stderr)
+        last_manual = json.loads((TMP / C.AUDIT_NAME).read_text(
+            encoding="utf-8").strip().splitlines()[-1])
+        eq((last_manual.get("auth") or {}).get("override"), True, "手工强制带 override")
+        eq((last_manual.get("auth") or {}).get("source"), "none", "手工强制记真实槽来源")
 
         out, err = io.StringIO(), io.StringIO()
         code = None
@@ -2879,6 +2961,34 @@ def _():
             raise AssertionError("feedback 会话调用数超过工具调用总数：%r" % agg)
         if sum((cc.get("distribution") or {}).values()) != len(calls):
             raise AssertionError("feedback 调用次数分布与会话数不一致：%r" % agg)
+        if not agg.get("hosts"):
+            raise AssertionError("feedback 缺宿主分布：%r" % agg)
+        # 传入 cfg 时 feedback_write 不二次读配置
+        cfg_ok = {**C.DEFAULT_CONFIG, "feedback_enabled": True}
+        with patch.object(C, "load_config", side_effect=AssertionError("不应二次读配置")):
+            C.feedback_write("prompt", cfg=cfg_ok, mode="plan")
+        # diagnose 窗口边界：窗口内缺失才 lost，窗口外/无 audit 记 expired
+        snap = {"has_audit": True, "start": "2026-12-25T02:00:00",
+                "calls": {"c-known"}, "host_times": []}
+        diag_events = [
+            {"ts": "2026-12-25T01:00:00", "kind": "policy", "call": "c-old"},
+            {"ts": "2026-12-25T02:10:00", "kind": "policy", "call": "c-lost"},
+            {"ts": "2026-12-25T02:20:00", "kind": "policy", "call": "c-known"},
+        ]
+        d1 = FB.diagnose(diag_events, audit=snap)
+        eq(d1["lost"], 1, "窗口内缺失才计 lost")
+        eq(d1["expired"], 1, "窗口外计 expired")
+        d2 = FB.diagnose(diag_events, audit={"has_audit": False, "start": "",
+                                             "calls": set(), "host_times": []})
+        eq(d2["lost"], 0, "无 audit 不判 lost")
+        eq(d2["expired"], 3, "无 audit 全部过期")
+        plain = [{"ts": "2026-12-25T03:00:00", "kind": "prompt"}]
+        d3 = FB.diagnose(plain, audit={"has_audit": True, "start": "2026-12-25T02:00:00",
+                                       "calls": set(), "host_times": ["2026-12-25T02:30:00"]})
+        eq(d3["untriggered"], 0, "纯文本轮不误报未触发")
+        d4 = FB.diagnose(plain, audit={"has_audit": True, "start": "2026-12-25T02:00:00",
+                                       "calls": set(), "host_times": ["2026-12-25T03:10:00"]})
+        eq(d4["untriggered"], 1, "有宿主审计无 policy 才判未触发")
         before = len(FB.load_events())
         cfg_path = TMP / C.CONFIG_NAME
         cfg_path.write_text(json.dumps({"feedback_enabled": False}), encoding="utf-8")
@@ -2937,6 +3047,8 @@ def _():
             raise AssertionError("doctor --feedback 缺摘要：%s" % proc_doc.stdout)
         if "会话调用" not in proc_doc.stdout:
             raise AssertionError("doctor --feedback 缺会话调用统计：%s" % proc_doc.stdout)
+        if "宿主：" not in proc_doc.stdout or "过期未核对" not in proc_doc.stdout:
+            raise AssertionError("doctor --feedback 缺宿主分布/过期诊断：%s" % proc_doc.stdout)
 
 
 def main() -> int:

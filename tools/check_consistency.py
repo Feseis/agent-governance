@@ -142,6 +142,12 @@ TOOL_AIM_FILES = (
     "skill/assets/example-AGENTS.md", "AGENTS.md",
 )
 TOOL_AIM_WORDS = ("工具设计宗旨", "往返")
+HOOK_README = "agent/hook/README.md"
+HOOK_README_WORDS = (
+    "feedback.py", "feedback_enabled", "feedback_retention_days",
+    "feedback_max_mb", "feedback_capture_cmd", "readonly_tools",
+    "delegate_readonly_adapters",
+)
 
 
 def count_cases(path: Path) -> int:
@@ -395,6 +401,16 @@ def check(root: Path) -> list:
         for word in BOOTSTRAP_WORDS:
             if word not in text:
                 errors.append("%s 缺少自举/升级人工终端契约口径（需含「%s」）" % (rel, word))
+
+    hook_readme_text = require_file(root / HOOK_README)
+    if hook_readme_text is not None:
+        for module in sorted((root / "agent" / "hook").glob("*.py")):
+            if module.name not in hook_readme_text:
+                errors.append("%s 缺少脚本模块说明：%s" % (HOOK_README, module.name))
+        for word in HOOK_README_WORDS:
+            if word not in hook_readme_text:
+                errors.append("%s 缺少自反馈/只读工具扩展口径（需含「%s」）" % (
+                    HOOK_README, word))
 
     for rel in TOOL_AIM_FILES:
         text = require_file(root / rel)

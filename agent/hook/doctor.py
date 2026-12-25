@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -32,7 +33,7 @@ HOST_COVERAGE_NOTES = (
      "Codex：apply_patch 覆盖依赖宿主版本；/hooks 命令串变化会静默失效；hook 脚本/解释器缺失时命令可能以非 2 退出导致 fail-open；未覆盖时靠审批/沙箱；"
      "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针，并用 feedback.py summary 看未触发/未覆盖/记录丢失/宿主异常"),
     (".codebuddy/settings.json",
-     "WorkBuddy：hooks 位于 settings.json 的 hooks 键（项目级合并写入）；PreToolUse 工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底"),
+     "WorkBuddy：hooks 位于用户级 settings.json 的 hooks 键（$WORKBUDDY_CONFIG_DIR 优先，回落 ~/.workbuddy-ai 与 ~/.workbuddy；兼容旧项目级 .codebuddy/settings.json）；PreToolUse 工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底"),
 )
 
 
@@ -40,10 +41,41 @@ def _line(label: str, value: str) -> None:
     print("%-12s %s" % (label, value))
 
 
+def _workbuddy_settings_paths() -> list:
+    """WorkBuddy 用户级 settings.json 候选路径（与 install.py 同源）。"""
+    configured = os.environ.get("WORKBUDDY_CONFIG_DIR", "").strip()
+    if configured:
+        return [Path(configured).expanduser() / "settings.json"]
+    home = Path.home()
+    existing = [home / name / "settings.json"
+                for name in (".workbuddy-ai", ".workbuddy") if (home / name).is_dir()]
+    if existing:
+        return existing
+    return [home / ".workbuddy" / "settings.json"]
+
+
+def _workbuddy_configured() -> bool:
+    """任一用户级 settings.json 可读且含 gate.py 视为已配置。"""
+    for path in _workbuddy_settings_paths():
+        try:
+            if path.is_file() and "gate.py" in path.read_text(encoding="utf-8", errors="replace"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def host_coverage(root) -> list:
     """按宿主配置文件存在性给出静态覆盖提醒；只读，不探测宿主进程。"""
     root = Path(root)
-    return [text for rel, text in HOST_COVERAGE_NOTES if (root / rel).is_file()]
+    out = []
+    for rel, text in HOST_COVERAGE_NOTES:
+        if rel == ".codebuddy/settings.json":
+            if (root / rel).is_file() or _workbuddy_configured():
+                out.append(text)
+        elif (root / rel).is_file():
+            out.append(text)
+    return out
 
 
 def prompt_evidence(slots, now, window):

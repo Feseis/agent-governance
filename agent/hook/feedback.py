@@ -54,9 +54,10 @@ def load_events(since: str = "") -> list:
     return out
 
 
-def audit_calls() -> set:
-    """当前 audit.jsonl 与 audit.1.jsonl 中出现过的调用标识（用于识别记录丢失）。"""
-    calls = set()
+def audit_snapshot() -> dict:
+    """一次遍历两代 audit：是否读到文件、最早 ts、调用标识与宿主审计时间。"""
+    calls, host_times, times = set(), [], []
+    found = False
     sd = C.state_dir(create=False)
     for name in ("audit.1.jsonl", C.AUDIT_NAME):
         path = sd / name
@@ -70,31 +71,64 @@ def audit_calls() -> set:
                     rec = json.loads(line)
                 except Exception:
                     continue
-                meta = rec.get("runtime") if isinstance(rec, dict) else None
+                if not isinstance(rec, dict):
+                    continue
+                found = True
+                ts = str(rec.get("ts") or "")
+                if ts:
+                    times.append(ts)
+                if rec.get("host") is True and ts:
+                    host_times.append(ts)
+                meta = rec.get("runtime")
                 if isinstance(meta, dict) and meta.get("call"):
                     calls.add(meta["call"])
         except OSError:
             continue
-    return calls
+    return {"has_audit": found, "start": min(times) if times else "",
+            "calls": calls, "host_times": host_times}
 
 
-def diagnose(events: list) -> dict:
-    """按四类原因归因：未触发、工具未覆盖、记录丢失、宿主异常。"""
+def diagnose(events: list, audit: dict = None) -> dict:
+    """按四类原因归因：未触发、工具未覆盖、记录丢失、过期未核对、宿主异常。
+
+    lost 只统计 audit 两代窗口内（ts >= 最早 audit 时间）仍查不到对应 call 的事件；
+    窗口外或无法核对（无 audit 文件/无有效 ts）记入 expired，不误报丢失。
+    """
     prompts = [e for e in events if e.get("kind") == "prompt"]
     policies = [e for e in events if e.get("kind") == "policy"]
     observes = [e for e in events if e.get("kind") == "observe"]
     errors = [e for e in events if e.get("kind") == "error"]
-    out = {"untriggered": 0, "uncovered": [], "lost": 0, "host_errors": []}
-    if prompts and not policies:
+    snap = audit if isinstance(audit, dict) else audit_snapshot()
+    out = {"untriggered": 0, "uncovered": [], "lost": 0, "expired": 0, "host_errors": []}
+    latest_prompt = max((str(e.get("ts") or "") for e in prompts), default="")
+    if (prompts and not policies and latest_prompt and snap.get("has_audit")
+            and any(t > latest_prompt for t in snap.get("host_times") or [])):
         out["untriggered"] = 1
     policy_calls = {e.get("call") for e in policies if e.get("call")}
     for obs in observes:
         if (obs.get("phase") == "PostToolUse" and obs.get("call")
                 and obs.get("call") not in policy_calls):
             out["uncovered"].append({"tool": obs.get("tool"), "call": obs.get("call")})
-    if policy_calls:
-        known = audit_calls()
-        out["lost"] = len([c for c in policy_calls if c not in known])
+    call_ts = {}
+    for e in policies:
+        call = e.get("call")
+        if call:
+            ts = str(e.get("ts") or "")
+            if call not in call_ts or ts > call_ts[call]:
+                call_ts[call] = ts
+    if call_ts:
+        known = snap.get("calls") or set()
+        start = str(snap.get("start") or "")
+        if not snap.get("has_audit") or not start:
+            out["expired"] = len(call_ts)
+        else:
+            for call, ts in call_ts.items():
+                if call in known:
+                    continue
+                if ts and ts >= start:
+                    out["lost"] += 1
+                else:
+                    out["expired"] += 1
     out["host_errors"] = [{"ts": e.get("ts"), "kind": e.get("kind"),
                            "detail": e.get("detail")} for e in errors][-10:]
     return out
@@ -108,9 +142,12 @@ def aggregate(events: list) -> dict:
     policy_by_rule = defaultdict(int)
     tools = defaultdict(int)
     calls_by_session = defaultdict(int)
+    hosts = defaultdict(int)
     for e in events:
         kind = e.get("kind") or "unknown"
         by_kind[kind] += 1
+        if e.get("adapter"):
+            hosts[e.get("adapter")] += 1
         if kind == "prompt":
             prompts_by_mode[e.get("mode") or "unknown"] += 1
             prompts_by_rule[e.get("rule") or "unknown"] += 1
@@ -144,6 +181,7 @@ def aggregate(events: list) -> dict:
         "policy_by_decision": dict(policy_by_decision),
         "denies_by_rule": dict(policy_by_rule),
         "tools": dict(tools),
+        "hosts": dict(sorted(hosts.items())),
         "calls_by_session": dict(sorted(calls_by_session.items())),
         "call_counts": {
             "sessions": len(counts),
@@ -178,6 +216,8 @@ def cmd_summary(args) -> int:
     print("自反馈摘要：%d 条事件%s" % (
         info["events"], ("（自 %s）" % since) if since else ""))
     print("  按类型：%s" % (json.dumps(info["by_kind"], ensure_ascii=False) if info["by_kind"] else "无"))
+    if info.get("hosts"):
+        print("  宿主：%s" % json.dumps(info["hosts"], ensure_ascii=False))
     if info["prompts_by_mode"]:
         print("  消息判定：%s" % json.dumps(info["prompts_by_mode"], ensure_ascii=False))
     if info["prompts_by_rule"]:
@@ -194,16 +234,21 @@ def cmd_summary(args) -> int:
             cc["sessions"], cc["calls"], cc["avg"], cc["max"],
             json.dumps(cc["distribution"], ensure_ascii=False)))
     diag = info["diagnosis"]
-    print("  诊断：未触发=%d 工具未覆盖=%d 记录丢失=%d 宿主异常=%d" % (
-        diag["untriggered"], len(diag["uncovered"]), diag["lost"], len(diag["host_errors"])))
+    print("  诊断：未触发=%d 工具未覆盖=%d 记录丢失=%d 过期未核对=%d 宿主异常=%d" % (
+        diag["untriggered"], len(diag["uncovered"]), diag["lost"],
+        diag.get("expired", 0), len(diag["host_errors"])))
     if diag["uncovered"]:
         print("    未覆盖：%s" % json.dumps(diag["uncovered"][-5:], ensure_ascii=False))
     if diag["host_errors"]:
         print("    宿主异常：%s" % json.dumps(diag["host_errors"][-3:], ensure_ascii=False))
     if diag["untriggered"]:
-        print("    提示：有消息判定但无工具判定，检查宿主 /hooks 信任、hook 命令与脚本路径")
+        print("    提示：有消息判定与宿主审计但无工具判定，检查 feedback 写入/版本")
+    elif info["by_kind"].get("prompt") and not info["by_kind"].get("policy"):
+        print("    提示：未观测到工具判定（若本轮未调用工具属正常；若确实调用了工具，再检查 /hooks 信任、hook 命令与脚本路径）")
     if diag["lost"]:
         print("    提示：有工具判定但 audit 无对应调用，检查审计轮转/写入失败")
+    if diag.get("expired"):
+        print("    提示：%d 条早于 audit 保留窗口或无法核对，已记过期未核对（不计丢失）" % diag["expired"])
     return 0
 
 

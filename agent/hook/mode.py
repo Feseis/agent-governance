@@ -322,10 +322,11 @@ def cmd_set(args) -> int:
     session = turn = ""
     codex = False
     via_stdin = bool(getattr(args, "stdin_json", False))
+    cfg = C.load_config()
     if msg is None and via_stdin:
         data = _event_from_stdin()
         if C.workbuddy_active() and data.get("is_internal_continuation") is True:
-            C.feedback_write("prompt", adapter="workbuddy",
+            C.feedback_write("prompt", cfg=cfg, adapter="workbuddy",
                              session=C.sha12(str(data.get("session_id") or "")),
                              source="continuation", mode="unchanged", rule="internal")
             return C.ALLOW                # 内部续跑消息不改写模式槽、不输出上下文
@@ -347,7 +348,7 @@ def cmd_set(args) -> int:
     if via_stdin and not session:
         # 宿主没给会话标识：无法绑定授权，不写任何槽、不扰动其它会话
         release = _release_reminder()
-        C.feedback_write("prompt", adapter=C.host_adapter(), source="no_session",
+        C.feedback_write("prompt", cfg=cfg, adapter=C.host_adapter(), source="no_session",
                          msg_sha=C.sha12(msg), msg_len=len(msg), mode="plan",
                          rule=rule, change=change, web=web)
         _emit_context("plan", via_stdin, triggers=_trigger_summary(), release=release,
@@ -360,7 +361,7 @@ def cmd_set(args) -> int:
             and prev.get("msg_sha") and prev.get("msg_sha") != C.sha12(msg)):
         # 同一轮的追加消息（问答工具回复/内部续跑）：不改写授权槽，只提示不授予写权
         kept = prev.get("mode") or "plan"
-        C.feedback_write("prompt", adapter="codex", session=C.sha12(session),
+        C.feedback_write("prompt", cfg=cfg, adapter="codex", session=C.sha12(session),
                          turn=C.sha12(turn), msg_sha=C.sha12(msg), msg_len=len(msg),
                          mode=kept, rule="same-turn-reply", source="same_turn_reply")
         _emit_context(kept, via_stdin, triggers=_trigger_summary(),
@@ -393,12 +394,12 @@ def cmd_set(args) -> int:
         reason = "判定原因：%s；补齐后可末词加 do 或 /do 重新授权。" % RULE_TEXT.get(rule, rule)
     auth_line = ("授权来源：本条用户消息判定（%s）；问答确认≠授权，问答回复不授予写权限。"
                  % ("宿主事件" if via_stdin else "手工设置"))
-    C.feedback_write("prompt", adapter=C.host_adapter(), host_prompt=bool(via_stdin),
+    C.feedback_write("prompt", cfg=cfg, adapter=C.host_adapter(), host_prompt=bool(via_stdin),
                      session=C.sha12(session) if session else None,
                      turn=C.sha12(turn) if turn else None, msg_sha=C.sha12(msg),
                      msg_len=len(msg), mode=mode, rule=rule, change=change, web=web,
                      source="user", briefed=briefed)
-    C.feedback_write("mode", adapter=C.host_adapter(),
+    C.feedback_write("mode", cfg=cfg, adapter=C.host_adapter(),
                      session=C.sha12(stored_session) if stored_session else None,
                      turn=C.sha12(turn) if turn else None, mode=mode, rule=rule,
                      turn_bound=bool(turn))

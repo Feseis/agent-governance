@@ -98,11 +98,11 @@ def event_id(event, field):
 
 
 def host_adapter():
-    """当前宿主适配器：manual（非宿主）/ codex / workbuddy / legacy（未声明或未知）。"""
+    """当前宿主适配器：manual（非宿主）/ codex / workbuddy / trae / legacy（未声明或未知）。"""
     if os.environ.get("AGENT_KIT_HOST") != "1":
         return "manual"
     adapter = os.environ.get("AGENT_KIT_ADAPTER")
-    if adapter in ("codex", "workbuddy"):
+    if adapter in ("codex", "workbuddy", "trae"):
         return adapter
     return "legacy"
 
@@ -214,18 +214,28 @@ def save_mode(data: dict, session_id: str = None):
     return data.get("mode", "plan")
 
 
-def effective_mode(session_id: str = "") -> dict:
-    """本会话槽 vs manual 槽，取 ts 较新者；同 ts 会话槽优先。事件无会话只看 manual。"""
+def effective_slot(session_id: str = "") -> tuple:
+    """本会话槽 vs manual 槽的选择与来源单一真源：返回 (state, source)。
+
+    source 取 slot / manual / none；同 ts 会话槽优先；ts 异常按会话槽处理。
+    """
     manual = load_mode(MANUAL_SESSION)
     sess = load_mode(session_id) if session_id and session_id != MANUAL_SESSION else {}
     if not sess:
-        return manual
+        return (manual, "manual") if manual else ({}, "none")
     if not manual:
-        return sess
+        return sess, "slot"
     try:
-        return sess if float(sess.get("ts") or 0) >= float(manual.get("ts") or 0) else manual
+        if float(sess.get("ts") or 0) >= float(manual.get("ts") or 0):
+            return sess, "slot"
+        return manual, "manual"
     except Exception:
-        return sess
+        return sess, "slot"
+
+
+def effective_mode(session_id: str = "") -> dict:
+    """本会话槽 vs manual 槽，取 ts 较新者；同 ts 会话槽优先。事件无会话只看 manual。"""
+    return effective_slot(session_id)[0]
 
 
 def download_allowed(session_id: str = "") -> bool:
@@ -589,8 +599,7 @@ def classify_tool(name: str, event: dict = None, config: dict = None) -> str:
         if action:
             return "write"
         return "unknown"
-    readonly = {str(t).strip().lower() for t in ((config or {}).get("readonly_tools") or [])}
-    if n in CONSULT_TOOLS or n in readonly:
+    if n in CONSULT_TOOLS:
         return "consult"
     if is_write_tool(n):
         return "write"
@@ -598,6 +607,9 @@ def classify_tool(name: str, event: dict = None, config: dict = None) -> str:
         return "shell"
     if n in DELEGATE_TOOLS:
         return "delegate"
+    readonly = {str(t).strip().lower() for t in ((config or {}).get("readonly_tools") or [])}
+    if n in readonly:
+        return "consult"
     return "unknown"
 
 
@@ -867,10 +879,10 @@ def _prune_feedback(base: Path, cfg: dict) -> None:
                 pass
 
 
-def feedback_write(kind: str, **fields) -> str:
-    """静默写一条自反馈事件；任何失败都不影响判定与退出码。"""
+def feedback_write(kind: str, cfg: dict = None, **fields) -> str:
+    """静默写一条自反馈事件；任何失败都不影响判定与退出码。cfg 可由调用方传入避免重复读配置。"""
     try:
-        cfg = load_config()
+        cfg = cfg if isinstance(cfg, dict) else load_config()
         if cfg.get("feedback_enabled") is False:
             return ""
         base = state_dir() / FEEDBACK_DIR
@@ -890,7 +902,7 @@ def feedback_write(kind: str, **fields) -> str:
 
 def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
          event: dict = None, explain: bool = False, mode: str = "",
-         fmt: str = "exit") -> None:
+         fmt: str = "exit", cfg: dict = None) -> None:
     """记录判定结果；fmt=claude 时按 Claude Code 的 stdout 协议输出并以 0 退出。
 
     放行也写审计：否则 doctor 无法区分"Hook 正常工作"和"Hook 没接"。
@@ -915,7 +927,7 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
     auth = (event or {}).get("_auth")
     if isinstance(auth, dict) and auth:
         record["auth"] = {k: auth.get(k) for k in
-                          ("source", "adapter", "turn_bound", "msg_sha", "turn", "slot_ts")
+                          ("source", "adapter", "turn_bound", "msg_sha", "turn", "slot_ts", "override")
                           if auth.get(k) is not None}
     failure = audit(record)
     if failure:
@@ -923,9 +935,10 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
             print(json.dumps({"systemMessage": failure}, ensure_ascii=False))
         else:
             print("[agent-hook] " + failure, file=sys.stderr)
-    cfg = load_config()
+    cfg = cfg if isinstance(cfg, dict) else load_config()
     feedback_write(
         "policy",
+        cfg=cfg,
         adapter=host_adapter(),
         tool=record["tool"],
         mode=mode,

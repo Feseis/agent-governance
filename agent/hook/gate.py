@@ -394,26 +394,24 @@ def main() -> int:
                           "slot_ts": state.get("ts")}
     elif C.workbuddy_active():
         sid, _ = C.workbuddy_scope(event, "PreToolUse")
-        manual = C.load_mode(C.MANUAL_SESSION)
-        sess = C.load_mode(sid) if sid else {}
-        if sess and (not manual or float(sess.get("ts") or 0) >= float(manual.get("ts") or 0)):
-            state, source = sess, "slot"
-        elif manual:
-            state, source = manual, "manual"
-        else:
-            state, source = {}, "none"
-        mode = resolve_mode(C.effective_mode(sid), config, sid)[0]
+        state, source = C.effective_slot(sid)
+        mode = resolve_mode(state, config, sid)[0]
         event["_policy_session"] = sid
         event["_auth"] = {"source": source, "adapter": "workbuddy",
                           "turn_bound": False, "msg_sha": state.get("msg_sha"),
                           "slot_ts": state.get("ts")}
     else:
-        mode = args.mode or resolve_mode(C.effective_mode(sid), config, sid)[0]
-        event["_auth"] = {"source": "manual", "adapter": C.host_adapter(),
-                          "turn_bound": False}
+        state, source = C.effective_slot(sid)
+        mode = args.mode or resolve_mode(state, config, sid)[0]
+        auth = {"source": source, "adapter": C.host_adapter(),
+                "turn_bound": False, "msg_sha": state.get("msg_sha"),
+                "slot_ts": state.get("ts")}
+        if args.mode:
+            auth["override"] = True
+        event["_auth"] = auth
     code, hit, reason, hint = decide(event, mode=mode, config=config)
     C.emit(code, hit, reason, hint, event=event, explain=args.explain,
-           mode=mode, fmt=args.emit)
+           mode=mode, fmt=args.emit, cfg=config)
     return C.ALLOW
 
 
