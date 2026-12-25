@@ -6,11 +6,11 @@
   坏记录 / 缺 ts：fail-closed 归待确认，不冒充已退出
 
 用法：
-  python agent/hook/proc_guard.py record --cmd "gradlew lwjgl3:run" [--pid 1234]
-  python agent/hook/proc_guard.py check      # 列出仍未结束的进程
-  python agent/hook/proc_guard.py check --read-only  # 只检查，不写状态文件
-  python agent/hook/proc_guard.py check --strict [--ignore-stale]
-  python agent/hook/proc_guard.py clear [--stale | --exited]  # 无参=全部清空（含运行中）
+  python .agov/hook/proc_guard.py record --cmd "gradlew lwjgl3:run" [--pid 1234]
+  python .agov/hook/proc_guard.py check      # 列出仍未结束的进程
+  python .agov/hook/proc_guard.py check --read-only  # 只检查，不写状态文件
+  python .agov/hook/proc_guard.py check --strict [--ignore-stale]
+  python .agov/hook/proc_guard.py clear [--stale | --exited]  # 无参=全部清空（含运行中）
 """
 from __future__ import annotations
 

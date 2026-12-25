@@ -2,14 +2,14 @@
 """会话挂起账本：记录未落盘的遗留项、延后取舍、占位入口、已知限制、框架缺陷与被阻塞验证。
 
 用法：
-  python agent/hook/pending.py add --kind proposed --text "..." [--target ...]
-  python agent/hook/pending.py list [--json] [--all]
-  python agent/hook/pending.py resolve P-001 --ref T-005
-  python agent/hook/pending.py drop P-001 --reason "..."
+  python .agov/hook/pending.py add --kind proposed --text "..." [--target ...]
+  python .agov/hook/pending.py list [--json] [--all]
+  python .agov/hook/pending.py resolve P-001 --ref T-005
+  python .agov/hook/pending.py drop P-001 --reason "..."
 
 类型：proposed（plan 阶段待转正暂存，build 用 ai_doc.py promote-pending 转 T-xxx；旧 todo 兼容映射）、
 deferred/placeholder/limit/defect/blocked-check。resolve 必须带非空 --ref。
-存储：状态目录下的 pending.jsonl（默认 <repo>/.git/agent-kit/，非 git 回落 agent/state/）。
+存储：状态目录下的 pending.jsonl（默认 <repo>/.git/agent-governance/，非 git 回落 .agov/state/）。
 只追加事件，不改仓库、文档库或业务文件；plan 下只允许 add/list，resolve/drop 由 gate 限制在 build。
 """
 from __future__ import annotations
@@ -273,7 +273,7 @@ def summary(limit: int = 3, max_chars: int = 220) -> str:
     if not items:
         return ""
     total = len(items)
-    tail = "（完整：py -3 agent/hook/pending.py list）"
+    tail = "（完整：py -3 .agov/hook/pending.py list）"
     prefix = "挂起账本 %d 项：" % total
 
     def full_label(item):

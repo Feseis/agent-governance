@@ -856,7 +856,7 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
 def analyze(cmd: str) -> dict:
     """解析整条命令；为每个分段附带执行时的有效工作目录与静态变量环境。
 
-    `cd agent/hook && ...` 这类写法后续分段的相对路径按切换后的目录解析，
+    `cd .agov/hook && ...` 这类写法后续分段的相对路径按切换后的目录解析，
     避免相对路径绕过受保护判定。popd 用简单栈恢复。
     """
     segs = split_segments(cmd)

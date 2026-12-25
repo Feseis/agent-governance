@@ -2,7 +2,7 @@
 """只读 sqlite 查询：plan/build 均可用的受控取数入口（标准库 sqlite3）。
 
 用法：
-  python agent/hook/sqlite_ro.py --db <库文件> --sql "SELECT ..." [--limit 100] [--json]
+  python .agov/hook/sqlite_ro.py --db <库文件> --sql "SELECT ..." [--limit 100] [--json]
 
 安全约束（脚本自身强制，不依赖调用方自律）：
 - 只用 SQLite URI `?mode=ro` 打开，不创建/写库文件；`PRAGMA query_only=ON`、`temp_store=MEMORY`；

@@ -1,12 +1,12 @@
 """把"末词 do 才允许写"从提示词判断变成确定函数。
 
 用法：
-  python agent/hook/mode.py set --msg "帮我改这个 do"
-  python agent/hook/mode.py set --stdin-json          # 宿主 UserPromptSubmit 事件
-  python agent/hook/mode.py get
-  python agent/hook/mode.py reset
-  python agent/hook/mode.py classify "随便一段话"
-  python agent/hook/mode.py explain "随便一段话"   # 输出 mode、原因码与中文原因
+  python .agov/hook/mode.py set --msg "帮我改这个 do"
+  python .agov/hook/mode.py set --stdin-json          # 宿主 UserPromptSubmit 事件
+  python .agov/hook/mode.py get
+  python .agov/hook/mode.py reset
+  python .agov/hook/mode.py classify "随便一段话"
+  python .agov/hook/mode.py explain "随便一段话"   # 输出 mode、原因码与中文原因
 """
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ def _brief_summary(root=None) -> str:
     """从 export/00-索引.md 生成紧凑摘要（会话首轮注入用）；缺失或异常返回空串。"""
     try:
         base = Path(root) if root else C.repo_root()
-        path = base / "agent" / "docs" / "export" / "00-索引.md"
+        path = base / ".agov" / "docs" / "export" / "00-索引.md"
         if not path.is_file():
             return ""
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -165,7 +165,7 @@ def _brief_summary(root=None) -> str:
 CONTRACT_PRINCIPLE = ("改动先写结构判定（根因/影响面/落点与不重构理由/边界矩阵）：新增/改字段、分支/档位/兜底、"
                       "误拒漏拒、跨文件协议；有收益就整体重构并覆盖可预见边界，勿逐条补救。")
 CONTRACT_PLAN = ("问答确认≠授权。测试/构建/检查留授权轮，被拒记 blocked-check；遗留项用 "
-                 'py -3 agent/hook/pending.py add --kind proposed（旧 todo 兼容），'
+                 'py -3 .agov/hook/pending.py add --kind proposed（旧 todo 兼容），'
                  "build 首步 ai_doc.py promote-pending 转 T-xxx 并 resolve --ref 编号；方案写验证档 D/T0–T3 和停止条件。")
 CONTRACT_BUILD = ("先定验证档，通过即停。失败分产品缺陷/测试脚本/环境。遗留直接 "
                   "ai_doc.py new --kind todo --section 目标=... --section 验收=...，"
@@ -208,7 +208,7 @@ def render_context(mode: str, pending="", brief="", triggers="",
     """
     build = mode == "build"
     state = "可写，开工/交付前清理挂起账本" if build else "只读，写需末词 do 或 /do"
-    parts = ["agent-kit 判定：%s（%s）。先复述需求和边界，确认后动手。" % (mode, state)]
+    parts = ["agent-governance 判定：%s（%s）。先复述需求和边界，确认后动手。" % (mode, state)]
     if auth_line:
         parts.append(auth_line)
     if change or build:
@@ -258,7 +258,7 @@ def cmd_set(args) -> int:
         else:
             session = str(data.get("session_id") or "")
     if msg is None:                       # 宿主没把原话传进来时，从环境变量取
-        msg = os.environ.get("AGENT_KIT_MSG")
+        msg = os.environ.get("AGENT_GOVERNANCE_MSG")
     if msg is None:
         msg = ""
     mode, rule = classify_detail(msg)
@@ -308,7 +308,7 @@ def cmd_set(args) -> int:
         "mode": mode,
         "msg_sha": C.sha12(msg),
         "ts": time.time(),                # 仅供展示；默认不参与判定
-        "host_prompt": via_stdin and os.environ.get("AGENT_KIT_HOST") == "1",
+        "host_prompt": via_stdin and os.environ.get("AGENT_GOVERNANCE_HOST") == "1",
         "session_id": stored_session,
         "turn_id": turn,
         "authorized_download": download_auth,

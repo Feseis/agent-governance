@@ -1,4 +1,4 @@
-"""agent/hook 各脚本共用的基础能力。
+""".agov/hook 各脚本共用的基础能力。
 
 只用标准库。所有脚本通过 `import _common as C` 使用。
 退出码约定：0 放行 / 2 拒绝或出错（宿主只把 2 当作阻塞）。
@@ -26,13 +26,13 @@ MODE_RETENTION_DAYS = 30     # 休眠会话槽保留天数
 CONFIG_NAME = "config.json"
 AUDIT_NAME = "audit.jsonl"
 PROCS_NAME = "procs.json"
-STATE_ENV = "AGENT_KIT_STATE"
+STATE_ENV = "AGENT_GOVERNANCE_STATE"
 AUDIT_MAX_BYTES = 2 * 1024 * 1024
 
 DEFAULT_CONFIG = {
     "mode_ttl_min": 0,        # 0 = 不做时间过期；>0 才启用绝对上限（可选兜底）
     "allow_network": False,
-    "protected_paths": [".git", "agent/hook", "agent/state"],
+    "protected_paths": [".git", ".agov/hook", ".agov/state"],
     "proc_nopid_stale_hours": 2,   # 无 pid 进程登记超过该时长视为 stale（默认忽略）
     "proc_retention_days": 30,     # exited/stale 记录保留天数，超过后保存时清理
     # 自反馈事件流（本地、静默、可关）：默认记录脱敏摘要与用户消息上下文
@@ -51,7 +51,7 @@ DEFAULT_CONFIG = {
 # ---------------------------------------------------------------- 路径与状态
 
 def repo_root() -> Path:
-    """agent/hook/_common.py -> agent/hook -> agent -> <repo root>"""
+    """.agov/hook/_common.py -> .agov/hook -> agent -> <repo root>"""
     return Path(__file__).resolve().parents[2]
 
 
@@ -59,7 +59,7 @@ def _git_state_dir(root: Path):
     """优先放进 git 目录：不进版本库，且每个 worktree 各自独立。"""
     dot = root / ".git"
     if dot.is_dir():
-        return dot / "agent-kit"
+        return dot / "agent-governance"
     if dot.is_file():
         try:
             line = dot.read_text(encoding="utf-8", errors="replace").strip()
@@ -67,7 +67,7 @@ def _git_state_dir(root: Path):
             return None
         if line.lower().startswith("gitdir:"):
             p = Path(line.split(":", 1)[1].strip())
-            return (p if p.is_absolute() else root / p) / "agent-kit"
+            return (p if p.is_absolute() else root / p) / "agent-governance"
     return None
 
 
@@ -83,7 +83,7 @@ def state_location(root=None) -> tuple:
         return git_path.resolve(), "git"
     if (root / ".git").is_file():
         raise OSError("无法读取工作树的 gitdir")
-    return root / "agent" / "state", "repository"
+    return root / ".agov" / "state", "repository"
 
 
 def state_dir(create: bool = True) -> Path:
@@ -100,9 +100,9 @@ def event_id(event, field):
 
 def host_adapter():
     """当前宿主适配器：manual（非宿主）/ codex / workbuddy / trae / legacy（未声明或未知）。"""
-    if os.environ.get("AGENT_KIT_HOST") != "1":
+    if os.environ.get("AGENT_GOVERNANCE_HOST") != "1":
         return "manual"
-    adapter = os.environ.get("AGENT_KIT_ADAPTER")
+    adapter = os.environ.get("AGENT_GOVERNANCE_ADAPTER")
     if adapter in ("codex", "workbuddy", "trae"):
         return adapter
     return "legacy"
@@ -780,7 +780,7 @@ def redact_cmd(cmd: str, limit: int = CMD_AUDIT_MAX) -> str:
 
 
 def rules_rev() -> str:
-    """当前规则层指纹：agent/hook/*.py（不含 selftest.py）内容哈希前 12 位。
+    """当前规则层指纹：.agov/hook/*.py（不含 selftest.py）内容哈希前 12 位。
 
     audit 每条记录写入该指纹，用于区分升级前旧规则层历史记录与当前规则层缺陷。
     """
@@ -959,7 +959,7 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
         "decision": decision,
         "rule": rule,
         "reason": redact_text(reason)[:REASON_AUDIT_MAX],
-        "host": os.environ.get("AGENT_KIT_HOST") == "1",   # 区分宿主调用与手工调用
+        "host": os.environ.get("AGENT_GOVERNANCE_HOST") == "1",   # 区分宿主调用与手工调用
         "session": sha12(sid) if sid else "",              # 会话指纹，便于按会话复盘
         "rules": rules_rev(),                              # 规则层指纹，区分升级前后记录
     }
@@ -1013,7 +1013,7 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "allow" if code == ALLOW else "deny",
-                "permissionDecisionReason": reason or rule or "blocked by agent-kit",
+                "permissionDecisionReason": reason or rule or "blocked by agent-governance",
             }
         }, ensure_ascii=False))
         sys.exit(ALLOW)

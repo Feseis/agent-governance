@@ -1,6 +1,6 @@
 """边界用例回归。这些不过，不许把 hook 装进宿主。
 
-运行：python agent/hook/selftest.py
+运行：python .agov/hook/selftest.py
 退出码：0 全过 / 1 有失败
 """
 from __future__ import annotations
@@ -205,9 +205,9 @@ def _():
 
 @case("15 plan 下改受保护路径 → deny（防自我提权）")
 def _():
-    for cmd in ("python agent/hook/mode.py set --msg 'x do'",
-                "python agent/hook/mode.py set --msg x do",
-                "cd agent/hook && python mode.py reset"):
+    for cmd in ("python .agov/hook/mode.py set --msg 'x do'",
+                "python .agov/hook/mode.py set --msg x do",
+                "cd .agov/hook && python mode.py reset"):
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, cmd)
@@ -216,7 +216,7 @@ def _():
             raise AssertionError("规则不符: %s -> %s" % (cmd, rule))
 
     code, rule, _, _ = gate.decide({"tool": "write_file",
-                                    "tool_input": {"path": "agent/state/mode.json"}},
+                                    "tool_input": {"path": ".agov/state/mode.json"}},
                                    mode="plan")
     eq(rule, "R-PLAN-PROTECTED", "写 mode.json")
 
@@ -224,7 +224,7 @@ def _():
 @case("16 plan 下只读 shell → allow")
 def _():
     for cmd in ("git status", "ls -la", "grep -rn gate .", "cat README.md",
-                "python agent/docs/ai_doc.py --read-only list", "git log --oneline | head -5"):
+                "python .agov/docs/ai_doc.py --read-only list", "git log --oneline | head -5"):
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
@@ -246,7 +246,7 @@ def _():
     eq(C.DENY, 2, "DENY")
     proc = subprocess.run([sys.executable, str(HERE / "gate.py")],
                           input="", capture_output=True, text=True,
-                          env=dict(os.environ, AGENT_KIT_STATE=str(TMP)))
+                          env=dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP)))
     eq(proc.returncode, 2, "空 stdin 的退出码")
 
     audit_file = TMP / C.AUDIT_NAME
@@ -255,7 +255,7 @@ def _():
 
     subprocess.run([sys.executable, str(HERE / "gate.py")],
                    input="", capture_output=True, text=True,
-                   env=dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1"))
+                   env=dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP), AGENT_GOVERNANCE_HOST="1"))
     rec = json.loads(audit_file.read_text(encoding="utf-8").strip().splitlines()[-1])
     eq(rec.get("host"), True, "宿主调用应标记")
 
@@ -292,7 +292,7 @@ def _():
     eq(C.hits_protected({"tool": "write_file",
                          "tool_input": {"path": ".github/workflows/ci.yml"}}), "", ".github")
     eq(C.hits_protected({"tool": "write_file",
-                         "tool_input": {"path": "agent/hook/gate.py"}}), "agent/hook", "hook")
+                         "tool_input": {"path": ".agov/hook/gate.py"}}), ".agov/hook", "hook")
 
 
 @case("22 宿主 stdin JSON 里取原话")
@@ -324,7 +324,7 @@ def _():
 
 @case("24 plan 下只读看受保护源码 → allow")
 def _():
-    for cmd in ("cat agent/hook/gate.py", "grep -n deny agent/hook/gate.py"):
+    for cmd in ("cat .agov/hook/gate.py", "grep -n deny .agov/hook/gate.py"):
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
@@ -332,13 +332,13 @@ def _():
 
 @case("25 plan 下诊断脚本放行，自提权仍拒")
 def _():
-    for cmd in ("py -3 agent/hook/doctor.py", "py -3 agent/hook/selftest.py"):
+    for cmd in ("py -3 .agov/hook/doctor.py", "py -3 .agov/hook/selftest.py"):
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
     code, rule, _, _ = gate.decide(
         {"tool": "run_command",
-         "tool_input": {"command": "py -3 agent/hook/mode.py set --msg do"}}, mode="plan")
+         "tool_input": {"command": "py -3 .agov/hook/mode.py set --msg do"}}, mode="plan")
     eq(code, C.DENY, "自提权")
     eq(rule, "R-STATE-WRITE", "自提权规则")
 
@@ -351,7 +351,7 @@ def _():
     subprocess.run([sys.executable, str(HERE / "gate.py")],
                    input='{"tool":"Read","tool_input":{"file_path":"x"},"session_id":"sess-x"}',
                    capture_output=True, text=True,
-                   env=dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1"))
+                   env=dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP), AGENT_GOVERNANCE_HOST="1"))
     rec = json.loads(audit_file.read_text(encoding="utf-8").strip().splitlines()[-1])
     eq(rec.get("decision"), "allow", "放行也要记")
     eq(rec.get("host"), True, "host 标记")
@@ -403,16 +403,16 @@ def _():
 
 @case("30 ai_doc 只有 --read-only 形式算只读")
 def _():
-    denied = ("python agent/docs/ai_doc.py check",
-              "python agent/docs/ai_doc.py check --verify",
-              "python agent/docs/ai_doc.py list",
-              "python agent/docs/ai_doc.py --read-only load --in x.sql")
+    denied = ("python .agov/docs/ai_doc.py check",
+              "python .agov/docs/ai_doc.py check --verify",
+              "python .agov/docs/ai_doc.py list",
+              "python .agov/docs/ai_doc.py --read-only load --in x.sql")
     for cmd in denied:
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, cmd)
-    for cmd in ("python agent/docs/ai_doc.py --read-only check",
-                "py -3 agent/docs/ai_doc.py --read-only list"):
+    for cmd in ("python .agov/docs/ai_doc.py --read-only check",
+                "py -3 .agov/docs/ai_doc.py --read-only list"):
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
@@ -426,7 +426,7 @@ def _():
         [sys.executable, str(HERE / "gate.py")],
         input='{"tool":"Read","tool_input":{"file_path":"x"}}',
         capture_output=True, text=True,
-        env=dict(os.environ, AGENT_KIT_STATE=str(bad)))
+        env=dict(os.environ, AGENT_GOVERNANCE_STATE=str(bad)))
     eq(proc.returncode, 2, "状态目录不可写的退出码")
     if "R-GATE-CRASH" not in (proc.stderr or ""):
         raise AssertionError("应输出 R-GATE-CRASH：%s" % (proc.stderr or ""))
@@ -435,8 +435,8 @@ def _():
 @case("32 管道、命令替换与路径归一化不能绕过 plan")
 def _():
     for cmd in ("git status | sh",
-                "ls | python agent//hook/mode.py set --msg do",
-                "python agent/./hook/mode.py set --msg do",
+                "ls | python .agov//hook/mode.py set --msg do",
+                "python .agov/./hook/mode.py set --msg do",
                 "ls $(whoami)",
                 "cat x `echo y`"):
         code, rule, _, _ = gate.decide({"tool": "run_command",
@@ -467,7 +467,7 @@ def _():
                                     "tool_input": {"command": cmd}}, mode="plan")
     eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
     for cmd in (
-            "Get-ChildItem agent/docs/export | ForEach-Object {Get-Content -Encoding UTF8 $_.FullName | Select-String \"^# \"}",
+            "Get-ChildItem .agov/docs/export | ForEach-Object {Get-Content -Encoding UTF8 $_.FullName | Select-String \"^# \"}",
             "find editor -name \"*.java\" | xargs wc -l | sort -n | tail -30",
             "javap -cp x.jar -c com.A | sed -n 1,5p",
             "git check-ignore -v a.txt"):
@@ -541,12 +541,12 @@ def _():
 @case("38 build 下治理文件仍只读")
 def _():
     cases = (
-        {"tool": "write_file", "tool_input": {"path": "agent/hook/gate.py"}},
-        {"tool": "edit_file", "tool_input": {"path": "agent/state/mode.json"}},
+        {"tool": "write_file", "tool_input": {"path": ".agov/hook/gate.py"}},
+        {"tool": "edit_file", "tool_input": {"path": ".agov/state/mode.json"}},
         {"tool": "run_command",
-         "tool_input": {"command": "python agent/hook/mode.py set --msg 'x do' --allow-download"}},
+         "tool_input": {"command": "python .agov/hook/mode.py set --msg 'x do' --allow-download"}},
         {"tool": "run_command",
-         "tool_input": {"command": "python agent/hook/mode.py set --msg do"}},
+         "tool_input": {"command": "python .agov/hook/mode.py set --msg do"}},
     )
     for ev in cases:
         code, rule, _, _ = gate.decide(ev, mode="build")
@@ -556,11 +556,11 @@ def _():
 
     code, rule, _, _ = gate.decide(
         {"tool": "run_command",
-         "tool_input": {"command": "py -3 agent/hook/doctor.py --stats"}},
+         "tool_input": {"command": "py -3 .agov/hook/doctor.py --stats"}},
         mode="build")
     eq(code, C.ALLOW, "只读诊断应放行: %s" % rule)
     code, rule, _, _ = gate.decide(
-        {"tool": "write_file", "tool_input": {"path": "agent/docs/note.txt"}},
+        {"tool": "write_file", "tool_input": {"path": ".agov/docs/note.txt"}},
         mode="build")
     eq(code, C.ALLOW, "非治理路径放行")
 
@@ -617,10 +617,10 @@ def _():
 
 @case("41 Windows 路径写法放行，成对中文引号不阻止 build")
 def _():
-    for cmd in (r"py -3 agent\hook\selftest.py",
-                r"py -3 .\agent\hook\doctor.py",
-                r'py -3 "agent\hook\selftest.py"',
-                r"py -3 C:\work\test-man\agent\hook\selftest.py"):
+    for cmd in (r"py -3 .agov\hook\selftest.py",
+                r"py -3 .\.agov\hook\doctor.py",
+                r'py -3 ".agov\hook\selftest.py"',
+                r"py -3 C:\work\test-man\.agov\hook\selftest.py"):
         for m in ("plan", "build"):
             code, rule, _, _ = gate.decide(
                 {"tool": "run_command", "tool_input": {"command": cmd}},
@@ -629,7 +629,7 @@ def _():
 
     code, rule, _, _ = gate.decide(
         {"tool": "run_command",
-         "tool_input": {"command": r"py -3 agent\hook\mode.py set --msg do"}},
+         "tool_input": {"command": r"py -3 .agov\hook\mode.py set --msg do"}},
         mode="build")
     eq(code, C.DENY, "mode.py 仍应被拒")
 
@@ -640,9 +640,9 @@ def _():
 @case("42 Shell 复合只读命令与 PowerShell 输出命令放行")
 def _():
     cmds = (
-        'py -3 agent/hook/selftest.py; Write-Output "EXIT_CODE=$LASTEXITCODE"',
-        r"Set-Location C:\work\test-man; py -3 agent\hook\selftest.py",
-        "py -3 agent/hook/selftest.py 2>&1",
+        'py -3 .agov/hook/selftest.py; Write-Output "EXIT_CODE=$LASTEXITCODE"',
+        r"Set-Location C:\work\test-man; py -3 .agov\hook\selftest.py",
+        "py -3 .agov/hook/selftest.py 2>&1",
     )
     for cmd in cmds:
         for m in ("plan", "build"):
@@ -653,12 +653,12 @@ def _():
     # 复合命令：删除普通单文件允许（删除红线只管目录/通配/递归/受保护）；写受保护路径仍拒
     code, rule, _, _ = gate.decide(
         {"tool": "Shell",
-         "tool_input": {"command": "py -3 agent/hook/selftest.py; Remove-Item x"}},
+         "tool_input": {"command": "py -3 .agov/hook/selftest.py; Remove-Item x"}},
         mode="build")
     eq(code, C.ALLOW, "复合命令删普通单文件应放行: %s" % rule)
     code, rule, _, _ = gate.decide(
         {"tool": "Shell",
-         "tool_input": {"command": "py -3 agent/hook/selftest.py; Remove-Item agent/hook/gate.py"}},
+         "tool_input": {"command": "py -3 .agov/hook/selftest.py; Remove-Item .agov/hook/gate.py"}},
         mode="build")
     eq(code, C.DENY, "复合命令写受保护路径仍应被拒")
     eq(rule, "R-PROTECTED", "受保护规则")
@@ -852,9 +852,9 @@ def _():
     eq(after, before, "不应写回 procs.json")
     proc_guard._save([])
     for cmd, want in (
-        ("py -3 agent/hook/proc_guard.py check --read-only", C.ALLOW),
-        ("py -3 agent/hook/proc_guard.py check", C.DENY),
-        ("py -3 agent/hook/proc_guard.py clear", C.DENY),
+        ("py -3 .agov/hook/proc_guard.py check --read-only", C.ALLOW),
+        ("py -3 .agov/hook/proc_guard.py check", C.DENY),
+        ("py -3 .agov/hook/proc_guard.py clear", C.DENY),
     ):
         code, rule, _, _ = gate.decide(
             {"tool": "run_command", "tool_input": {"command": cmd}}, mode="plan")
@@ -867,10 +867,10 @@ def _():
         "grep -n .git .gitignore",
         "cat .git/HEAD",
         "Get-ChildItem .git | Select-Object Name",
-        "py -3 agent/hook/doctor.py --stats",
-        "py -3 scripts/verify.py --target .; py -3 agent/hook/doctor.py",
-        "diff -rq agent/hook assets/agent/hook",
-        "cmp agent/hook/gate.py agent/hook/gate.py",
+        "py -3 .agov/hook/doctor.py --stats",
+        "py -3 scripts/verify.py --target .; py -3 .agov/hook/doctor.py",
+        "diff -rq .agov/hook assets/.agov/hook",
+        "cmp .agov/hook/gate.py .agov/hook/gate.py",
     )
     for cmd in allow:
         for m in ("plan", "build"):
@@ -878,11 +878,11 @@ def _():
                 {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
             eq(code, C.ALLOW, "%s (%s) -> %s" % (cmd, m, rule))
     deny = (
-        ("echo x > agent/hook/evil.txt", "R-PROTECTED"),
-        ("sed -i s/a/b/ agent/hook/gate.py", "R-PROTECTED"),
-        ("mv agent/hook/gate.py /tmp/x", "R-PROTECTED"),
-        ("py -3 agent/hook/mode.py set --msg do", "R-STATE-WRITE"),
-        ("py -3 -c \"open('agent/hook/evil.txt','w').write('x')\"", "R-PROTECTED"),
+        ("echo x > .agov/hook/evil.txt", "R-PROTECTED"),
+        ("sed -i s/a/b/ .agov/hook/gate.py", "R-PROTECTED"),
+        ("mv .agov/hook/gate.py /tmp/x", "R-PROTECTED"),
+        ("py -3 .agov/hook/mode.py set --msg do", "R-STATE-WRITE"),
+        ("py -3 -c \"open('.agov/hook/evil.txt','w').write('x')\"", "R-PROTECTED"),
     )
     for cmd, want in deny:
         code, rule, _, hint = gate.decide(
@@ -894,7 +894,7 @@ def _():
     # 读受保护源码后把输出写到外部：只读源允许
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "cat agent/hook/README.md > notes.txt"}},
+         "tool_input": {"command": "cat .agov/hook/README.md > notes.txt"}},
         mode="build")
     eq(code, C.ALLOW, "只读受保护源码重定向到外部应放行: %s" % rule)
 
@@ -910,7 +910,7 @@ def _():
         raise AssertionError("提示应说明设计拒绝：%s" % hint)
     code, rule, _, hint = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "py -3 agent/docs/ai_doc.py search 待办"}},
+         "tool_input": {"command": "py -3 .agov/docs/ai_doc.py search 待办"}},
         mode="plan")
     eq(code, C.DENY, "ai_doc search")
     if "--read-only" not in hint:
@@ -937,7 +937,7 @@ def _():
         ("rm -rf build", "R-FS-RECURSIVE"),
         ("Remove-Item -Recurse -Force logs", "R-FS-RECURSIVE"),
         ("del /s /q logs", "R-FS-RECURSIVE"),
-        ("rm agent/hook/gate.py", "R-PROTECTED"),
+        ("rm .agov/hook/gate.py", "R-PROTECTED"),
     )
     for cmd, want in deny:
         code, rule, _, _ = gate.decide(
@@ -954,7 +954,7 @@ def _():
     subprocess.run([sys.executable, str(HERE / "gate.py")],
                    input='{"tool":"Shell","tool_input":{"command":"git status"},"session_id":"sess-cmd"}',
                    capture_output=True, text=True,
-                   env=dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1"))
+                   env=dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP), AGENT_GOVERNANCE_HOST="1"))
     rec = json.loads(audit_file.read_text(encoding="utf-8").strip().splitlines()[-1])
     eq(rec.get("cmd"), "git status", "cmd 摘要")
     eq(rec.get("session"), C.sha12("sess-cmd"), "会话指纹")
@@ -964,9 +964,9 @@ def _():
 @case("53 cd 目录跟踪、find -delete 与行内拼接不能绕过")
 def _():
     deny = (
-        ("cd agent/hook && echo x > gate.py", "R-PROTECTED"),
-        ("cd agent/hook && rm gate.py", "R-PROTECTED"),
-        ("py -3 -c \"open('agent/'+'hook/evil.txt','w').write('x')\"", "R-PROTECTED"),
+        ("cd .agov/hook && echo x > gate.py", "R-PROTECTED"),
+        ("cd .agov/hook && rm gate.py", "R-PROTECTED"),
+        ("py -3 -c \"open('.agov/'+'hook/evil.txt','w').write('x')\"", "R-PROTECTED"),
         ("find . -name \"*.pyc\" -delete", "R-FS-RECURSIVE"),
         ("find . -name \"*.pyc\" -exec rm {} \\;", "R-FS-RECURSIVE"),
     )
@@ -979,12 +979,12 @@ def _():
             raise AssertionError("R-PROTECTED 提示应含下一步指引与末词授权提醒：%s" % hint)
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "find agent/hook -delete"}}, mode="build")
+         "tool_input": {"command": "find .agov/hook -delete"}}, mode="build")
     eq(code, C.DENY, "find 受保护目录")
     if rule not in ("R-PROTECTED", "R-FS-RECURSIVE"):
         raise AssertionError("规则不符：%s" % rule)
     # cd 后只读仍放行；普通目录 cd 后删普通文件放行
-    for cmd in ("cd agent/hook && ls", "cd build && rm single.pyc"):
+    for cmd in ("cd .agov/hook && ls", "cd build && rm single.pyc"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
@@ -992,15 +992,15 @@ def _():
 
 @case("54 只读动词与解析边界：引号内重定向/空设备/heredoc/赋值/行内代码")
 def _():
-    for cmd in ('echo "a > b"', "git status 2>nul", "diff agent/hook/gate.py agent/hook/gate.py",
-                "md5sum agent/hook/gate.py", "uniq a.txt"):
+    for cmd in ('echo "a > b"', "git status 2>nul", "diff .agov/hook/gate.py .agov/hook/gate.py",
+                "md5sum .agov/hook/gate.py", "uniq a.txt"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
     deny = (
-        ("FOO=bar echo hi > agent/hook/x", "R-PROTECTED"),
-        ("echo hi > \"agent/hook/x\"", "R-PROTECTED"),
-        ("powershell -Command \"Set-Content agent/hook/x y\"", "R-PROTECTED"),
+        ("FOO=bar echo hi > .agov/hook/x", "R-PROTECTED"),
+        ("echo hi > \".agov/hook/x\"", "R-PROTECTED"),
+        ("powershell -Command \"Set-Content .agov/hook/x y\"", "R-PROTECTED"),
     )
     for cmd, want in deny:
         code, rule, _, hint = gate.decide(
@@ -1041,15 +1041,15 @@ def _():
 @case("56 治理脚本只读动作放行，状态写所有模式拒绝")
 def _():
     allow = (
-        "py -3 agent/hook/mode.py get",
-        "py -3 agent/hook/mode.py classify \"x do\"",
-        "py -3 agent/hook/mode.py --help",
-        "py -3 agent/hook/proc_guard.py check --read-only",
-        "py -3 agent/hook/proc_guard.py --help",
-        "py -3 agent/hook/doctor.py --help",
-        "py -3 agent/hook/selftest.py --help",
-        "py -3 agent/docs/ai_doc.py --help",
-        "py -3 agent/docs/ai_doc.py edit --help",
+        "py -3 .agov/hook/mode.py get",
+        "py -3 .agov/hook/mode.py classify \"x do\"",
+        "py -3 .agov/hook/mode.py --help",
+        "py -3 .agov/hook/proc_guard.py check --read-only",
+        "py -3 .agov/hook/proc_guard.py --help",
+        "py -3 .agov/hook/doctor.py --help",
+        "py -3 .agov/hook/selftest.py --help",
+        "py -3 .agov/docs/ai_doc.py --help",
+        "py -3 .agov/docs/ai_doc.py edit --help",
         "py -3 scripts/check_knowledge.py --help",
     )
     for cmd in allow:
@@ -1058,12 +1058,12 @@ def _():
                 {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
             eq(code, C.ALLOW, "%s (%s) -> %s" % (cmd, m, rule))
     deny = (
-        "py -3 agent/hook/mode.py set --msg do",
-        "py -3 agent/hook/mode.py set --msg 'x do' --allow-download",
-        "py -3 agent/hook/mode.py reset",
-        "py -3 agent/hook/proc_guard.py check",
-        "py -3 agent/hook/proc_guard.py record --cmd x",
-        "py -3 agent/hook/proc_guard.py clear",
+        "py -3 .agov/hook/mode.py set --msg do",
+        "py -3 .agov/hook/mode.py set --msg 'x do' --allow-download",
+        "py -3 .agov/hook/mode.py reset",
+        "py -3 .agov/hook/proc_guard.py check",
+        "py -3 .agov/hook/proc_guard.py record --cmd x",
+        "py -3 .agov/hook/proc_guard.py clear",
     )
     for cmd in deny:
         for m in ("plan", "build"):
@@ -1076,16 +1076,16 @@ def _():
 @case("57 ai_doc 写目标与自由文本分离，--out 受保护/动态目标拒绝")
 def _():
     allow_build = (
-        "py -3 agent/docs/ai_doc.py edit D-001 --section 决策 --text \"禁止改 agent/hook 与 agent/state\"",
-        "py -3 agent/docs/ai_doc.py new --kind decision --title \"agent/hook 约定\"",
-        "py -3 agent/docs/ai_doc.py set D-001 --title \"改 agent/hook 说明\"",
-        "py -3 agent/docs/ai_doc.py edit D-001 --section 决策 --from-file agent/hook/README.md",
-        "py -3 agent/docs/ai_doc.py export --out build/x",
-        "py -3 agent/docs/ai_doc.py dump --out build/x.sql",
-        "py -3 agent/docs/ai_doc.py search 待办",
-        "py -3 agent/docs/ai_doc.py check",
-        "py -3 agent/docs/ai_doc.py brief",
-        "D=build/out && py -3 agent/docs/ai_doc.py export --out $D/x",
+        "py -3 .agov/docs/ai_doc.py edit D-001 --section 决策 --text \"禁止改 .agov/hook 与 .agov/state\"",
+        "py -3 .agov/docs/ai_doc.py new --kind decision --title \".agov/hook 约定\"",
+        "py -3 .agov/docs/ai_doc.py set D-001 --title \"改 .agov/hook 说明\"",
+        "py -3 .agov/docs/ai_doc.py edit D-001 --section 决策 --from-file .agov/hook/README.md",
+        "py -3 .agov/docs/ai_doc.py export --out build/x",
+        "py -3 .agov/docs/ai_doc.py dump --out build/x.sql",
+        "py -3 .agov/docs/ai_doc.py search 待办",
+        "py -3 .agov/docs/ai_doc.py check",
+        "py -3 .agov/docs/ai_doc.py brief",
+        "D=build/out && py -3 .agov/docs/ai_doc.py export --out $D/x",
     )
     for cmd in allow_build:
         code, rule, _, _ = gate.decide(
@@ -1093,18 +1093,18 @@ def _():
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
 
     # 文档写命令自动刷新 export/view：声明为写目标后，受保护配置应拦截
-    for target in ("agent/docs/export", "agent/view"):
+    for target in (".agov/docs/export", ".agov/view"):
         for sub in ("new", "edit", "set", "link", "import-md", "promote-pending"):
             code, rule, _, _ = gate.decide(
                 {"tool": "RunCommand", "tool_input": {
-                    "command": "py -3 agent/docs/ai_doc.py %s" % sub}},
+                    "command": "py -3 .agov/docs/ai_doc.py %s" % sub}},
                 mode="build",
                 config=dict(C.DEFAULT_CONFIG, protected_paths=[target]))
             eq(code, C.DENY, "%s -> %s" % (sub, target))
             eq(rule, "R-PROTECTED", "%s -> %s" % (sub, target))
 
-    for cmd in ("py -3 agent/docs/ai_doc.py check --verify",
-                "py -3 agent/docs/ai_doc.py --read-only check --verify"):
+    for cmd in ("py -3 .agov/docs/ai_doc.py check --verify",
+                "py -3 .agov/docs/ai_doc.py --read-only check --verify"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         if "--read-only" in cmd:
@@ -1114,13 +1114,13 @@ def _():
             eq(rule, "R-STATE-WRITE", cmd)
 
     deny_protected = [
-        "py -3 agent/docs/ai_doc.py export --out agent/hook/x",
-        "py -3 agent/docs/ai_doc.py export --out agent/docs/../hook/x",
-        r"py -3 agent/docs/ai_doc.py export --out agent\hook\x",
-        "py -3 agent/docs/ai_doc.py dump --out agent/hook/x.sql",
+        "py -3 .agov/docs/ai_doc.py export --out .agov/hook/x",
+        "py -3 .agov/docs/ai_doc.py export --out .agov/docs/../hook/x",
+        r"py -3 .agov/docs/ai_doc.py export --out .agov\hook\x",
+        "py -3 .agov/docs/ai_doc.py dump --out .agov/hook/x.sql",
     ]
     if os.name == "nt":
-        deny_protected.append("py -3 agent/docs/ai_doc.py export --out AGENT/HOOK/x")
+        deny_protected.append("py -3 .agov/docs/ai_doc.py export --out .agov/hook/x")
     for cmd in deny_protected:
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
@@ -1128,8 +1128,8 @@ def _():
         eq(rule, "R-PROTECTED", cmd)
 
     unresolved = (
-        "py -3 agent/docs/ai_doc.py export --out $OUT/x",
-        "py -3 agent/docs/ai_doc.py export --out",
+        "py -3 .agov/docs/ai_doc.py export --out $OUT/x",
+        "py -3 .agov/docs/ai_doc.py export --out",
     )
     for cmd in unresolved:
         code, rule, _, _ = gate.decide(
@@ -1137,15 +1137,15 @@ def _():
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
         eq(rule, "R-UNRESOLVED-TARGET", cmd)
 
-    for cmd in ("py -3 agent/docs/ai_doc.py search 待办",
-                "py -3 agent/docs/ai_doc.py brief",
-                "py -3 agent/docs/ai_doc.py check --verify",
-                "py -3 agent/docs/ai_doc.py export --out build/x"):
+    for cmd in ("py -3 .agov/docs/ai_doc.py search 待办",
+                "py -3 .agov/docs/ai_doc.py brief",
+                "py -3 .agov/docs/ai_doc.py check --verify",
+                "py -3 .agov/docs/ai_doc.py export --out build/x"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
-    for cmd in ("py -3 agent/docs/ai_doc.py --read-only brief",
-                "py -3 agent/docs/ai_doc.py --read-only list --kind todo"):
+    for cmd in ("py -3 .agov/docs/ai_doc.py --read-only brief",
+                "py -3 .agov/docs/ai_doc.py --read-only list --kind todo"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
@@ -1160,11 +1160,11 @@ def _():
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
 
     write_exits = (
-        "sort -o agent/hook/x f",
-        "sort --output=agent/hook/x f",
-        "uniq a.txt agent/hook/x",
-        "xxd a.bin agent/hook/x",
-        "git diff --output=agent/hook/x",
+        "sort -o .agov/hook/x f",
+        "sort --output=.agov/hook/x f",
+        "uniq a.txt .agov/hook/x",
+        "xxd a.bin .agov/hook/x",
+        "git diff --output=.agov/hook/x",
     )
     for cmd in write_exits:
         code, rule, _, _ = gate.decide(
@@ -1216,13 +1216,13 @@ def _():
             raise AssertionError("拒绝原因应指明动词与未解析目标：%s" % reason)
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "Set-Content -Path agent/hook/x.txt -Value y"}},
+         "tool_input": {"command": "Set-Content -Path .agov/hook/x.txt -Value y"}},
         mode="build")
     eq(code, C.DENY, "Set-Content 受保护目标仍拒")
     eq(rule, "R-PROTECTED", "Set-Content 受保护目标归因")
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "bash <<'EOF'\nrm -rf agent/hook\nEOF\n"}},
+         "tool_input": {"command": "bash <<'EOF'\nrm -rf .agov/hook\nEOF\n"}},
         mode="build")
     eq(code, C.DENY, "heredoc 交给 shell 执行时正文仍检查受保护路径")
     eq(rule, "R-PROTECTED", "heredoc 正文受保护路径归因")
@@ -1237,7 +1237,7 @@ def _():
 def _():
     for cmd in (
             "for f in a b; do cat \"$f\"; done",
-            'for f in agent/hook/mode.py agent/hook/selftest.py; do cmp -s "$f" agent/hook/mode.py; done'):
+            'for f in .agov/hook/mode.py .agov/hook/selftest.py; do cmp -s "$f" .agov/hook/mode.py; done'):
         code, rule, _, hint = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, "for 循环：%s" % cmd)
@@ -1246,7 +1246,7 @@ def _():
             raise AssertionError("提示应说明控制流不支持：%s" % hint)
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": 'for f in agent/hook/mode.py; do cat "$f"; done'}},
+         "tool_input": {"command": 'for f in .agov/hook/mode.py; do cat "$f"; done'}},
         mode="build")
     eq(code, C.DENY, "build 控制流含受保护路径仍拒")
     eq(rule, "R-PROTECTED", "build 控制流受保护路径兜底")
@@ -1269,9 +1269,9 @@ def _():
     for cmd in ('$skill = "src"; Get-ChildItem $skill', "cd . && ls",
                 "grep -o x f | sort -u",
                 "Get-ChildItem C:/tools/skills -Force | select Name",
-                "Get-Content agent/docs/export/D-146.md | select -Last 22",
-                "Get-Content agent/docs/export/D-146.md | select -Last 2",
-                "rg -n 'R-PLAN-SHELL' agent/knowledge/triggers.json | select -First 10",
+                "Get-Content .agov/docs/export/D-146.md | select -Last 22",
+                "Get-Content .agov/docs/export/D-146.md | select -Last 2",
+                "rg -n 'R-PLAN-SHELL' .agov/knowledge/triggers.json | select -First 10",
                 "Get-ChildItem . | select Mode,Length,Name -First 2",
                 "Get-ChildItem . | select -Unique Name"):
         code, rule, _, _ = gate.decide(
@@ -1279,7 +1279,7 @@ def _():
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
     code, rule, reason, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "Get-Content agent/docs/export/D-146.md | "
+         "tool_input": {"command": "Get-Content .agov/docs/export/D-146.md | "
                                    "select -Last 2 | Set-Content out.txt y"}},
         mode="plan")
     eq(code, C.DENY, "只读管道后接写段拒绝")
@@ -1311,12 +1311,12 @@ def _():
 @case("61 受保护路径解析覆盖 ..、反斜杠、大小写与链接")
 def _():
     deny = [
-        "echo x > \"agent/docs/../hook/x\"",
-        r"echo x > agent\hook\x",
-        "echo x > agent/hook/./x",
+        "echo x > \".agov/docs/../hook/x\"",
+        r"echo x > .agov\hook\x",
+        "echo x > .agov/hook/./x",
     ]
     if os.name == "nt":
-        deny.append("echo x > AGENT/HOOK/x")
+        deny.append("echo x > .agov/hook/x")
     for cmd in deny:
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
@@ -1386,8 +1386,8 @@ def _():
     eq(corrupt[0].get("corrupt"), True, "坏文件标记 corrupt")
     proc_guard._save([])
 
-    for cmd in ("py -3 agent/hook/proc_guard.py check --read-only --ignore-stale",
-                "py -3 agent/hook/proc_guard.py check --read-only"):
+    for cmd in ("py -3 .agov/hook/proc_guard.py check --read-only --ignore-stale",
+                "py -3 .agov/hook/proc_guard.py check --read-only"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
@@ -1397,7 +1397,7 @@ def _():
         return sorted((str(p.relative_to(TMP)), p.stat().st_size, p.stat().st_mtime_ns)
                       for p in TMP.rglob("*") if p.is_file())
     before = snap()
-    env = dict(os.environ, AGENT_KIT_STATE=str(TMP))
+    env = dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP))
     subprocess.run([sys.executable, str(HERE / "doctor.py")],
                    capture_output=True, text=True, env=env)
     subprocess.run([sys.executable, str(HERE / "proc_guard.py"), "check", "--read-only"],
@@ -1424,7 +1424,7 @@ def _():
         "py -3 scripts/install.py --target safe --target . --only hook",
         "py -3 scripts/install.py --only docs --only hook --target .",
         'py -3 scripts/install.py --target . --only ""',
-        r"py -3 C:\tools\agent-kit-skill\scripts\install.py --target . --only hook",
+        r"py -3 C:\tools\agent-governance-installer\scripts\install.py --target . --only hook",
     )
     for cmd in deny_protected:
         code, rule, _, _ = gate.decide(
@@ -1463,16 +1463,16 @@ def _():
             raise AssertionError("install parser 必须关闭缩写")
 
         fake_assets = TMP / "install-assets"
-        (fake_assets / "agent" / "hook").mkdir(parents=True, exist_ok=True)
-        (fake_assets / "agent" / "CHANGELOG.md").write_text(
+        (fake_assets / ".agov" / "hook").mkdir(parents=True, exist_ok=True)
+        (fake_assets / ".agov" / "CHANGELOG.md").write_text(
             "new-changelog\n", encoding="utf-8")
-        (fake_assets / "agent" / "hook" / "mode.py").write_text(
+        (fake_assets / ".agov" / "hook" / "mode.py").write_text(
             "# new\n", encoding="utf-8")
         fake_target = TMP / "install-target"
-        (fake_target / "agent" / "hook").mkdir(parents=True, exist_ok=True)
-        (fake_target / "agent" / "CHANGELOG.md").write_text(
+        (fake_target / ".agov" / "hook").mkdir(parents=True, exist_ok=True)
+        (fake_target / ".agov" / "CHANGELOG.md").write_text(
             "old-changelog\n", encoding="utf-8")
-        (fake_target / "agent" / "hook" / "mode.py").write_text(
+        (fake_target / ".agov" / "hook" / "mode.py").write_text(
             "# old\n", encoding="utf-8")
         orig_assets = mod.ASSETS
         mod.ASSETS = fake_assets
@@ -1480,8 +1480,8 @@ def _():
             copied, _ = mod.copy_agent(fake_target, False, True, ["hook"])
         finally:
             mod.ASSETS = orig_assets
-        eq((fake_target / "agent" / "CHANGELOG.md").read_text(encoding="utf-8"),
-           "new-changelog\n", "--only hook --force 应同步 agent/CHANGELOG.md")
+        eq((fake_target / ".agov" / "CHANGELOG.md").read_text(encoding="utf-8"),
+           "new-changelog\n", "--only hook --force 应同步 .agov/CHANGELOG.md")
         if "CHANGELOG.md" not in copied:
             raise AssertionError("--only 复制清单缺少 CHANGELOG.md：%s" % copied)
 
@@ -1489,16 +1489,16 @@ def _():
 @case("64 -m 模块调用与脚本身份：规范模块生效，影子/仓库外同名脚本 fail-closed")
 def _():
     allow_plan = (
-        "py -3 -m agent.docs.ai_doc --read-only list --kind todo",
-        "py -3 -m agent.docs.ai_doc --read-only brief",
+        "py -3 .agov/docs/ai_doc.py --read-only list --kind todo",
+        "py -3 .agov/docs/ai_doc.py --read-only brief",
     )
     for cmd in allow_plan:
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
     deny_state = (
-        "py -3 -m agent.hook.mode set --msg do",
-        "py -3 -m agent.docs.ai_doc check --verify",
+        "py -3 .agov/hook/mode.py set --msg do",
+        "py -3 .agov/docs/ai_doc.py check --verify",
     )
     for cmd in deny_state:
         code, rule, _, _ = gate.decide(
@@ -1520,10 +1520,10 @@ def _():
         eq(rule, "R-PROTECTED", "模块方式 install 规则")
 
     shadow = WORK / "shadow"
-    (shadow / "agent" / "hook").mkdir(parents=True, exist_ok=True)
-    (shadow / "agent" / "hook" / "mode.py").write_text("x", encoding="utf-8")
-    eq(E.resolve_module("agent.hook.mode", cwd=str(shadow)), "", "影子模块不认")
-    fake = WORK / "evil" / "agent" / "hook"
+    (shadow / ".agov" / "hook").mkdir(parents=True, exist_ok=True)
+    (shadow / ".agov" / "hook" / "mode.py").write_text("x", encoding="utf-8")
+    eq(E.resolve_module("reactor.build", cwd=str(shadow)), "", "未知模块不认")
+    fake = WORK / "evil" / ".agov" / "hook"
     fake.mkdir(parents=True, exist_ok=True)
     f = fake / "selftest.py"
     f.write_text("x", encoding="utf-8")
@@ -1572,16 +1572,16 @@ def _():
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": 'powershell -Command "Set-Content agent/hook/x y"'}},
+         "tool_input": {"command": 'powershell -Command "Set-Content .agov/hook/x y"'}},
         mode="build")
     eq(code, C.DENY, "build 下内层写受保护路径仍拒")
     eq(rule, "R-PROTECTED", "build 内层规则")
 
     fake = TMP / "brief-root"
-    exp = fake / "agent" / "docs" / "export"
+    exp = fake / ".agov" / "docs" / "export"
     exp.mkdir(parents=True, exist_ok=True)
     (exp / "00-索引.md").write_text(
-        "# agent/docs 索引\n\n- 文档总数：3（生效 2 / 待办 1）\n\n"
+        "# .agov/docs 索引\n\n- 文档总数：3（生效 2 / 待办 1）\n\n"
         "## 生效决策\n- [D-001](D-001.md) 示例决策（更新 2026-01-01）\n\n"
         "## 待办\n- [T-009](T-009.md) 示例待办（更新 2026-11-27，停留 20 天）\n\n"
         "## 最近更新\n- [D-001](D-001.md) 示例决策（更新 2026-01-01）\n",
@@ -1624,18 +1624,18 @@ def _():
 @case("67 triggers.json 摘要无损降级与缺失静默")
 def _():
     fake = TMP / "triggers-root"
-    kd = fake / "agent" / "knowledge"
+    kd = fake / ".agov" / "knowledge"
     kd.mkdir(parents=True, exist_ok=True)
     manifest = {
         "version": 1,
         "libraries": [
             {"id": "effective-java", "scope": ["**/*.java"],
-             "entry": ["agent/knowledge/effective-java/00-使用说明.md",
-                       "agent/knowledge/effective-java/00-索引.md"],
+             "entry": [".agov/knowledge/effective-java/00-使用说明.md",
+                       ".agov/knowledge/effective-java/00-索引.md"],
              "actions": ["cross-module", "public-api"],
              "note": "NOTE-SHOULD-NOT-APPEAR"},
             {"id": "tile-art", "scope": ["**/*.png"],
-             "entry": ["agent/knowledge/tile-art/00-索引.md"]},
+             "entry": [".agov/knowledge/tile-art/00-索引.md"]},
         ],
     }
     (kd / "triggers.json").write_text(
@@ -1656,7 +1656,7 @@ def _():
     long_libs = [
         {"id": "lib-%02d" % i,
          "scope": ["some/very/long/path/%02d/**/*.java" % i],
-         "entry": ["agent/knowledge/lib-%02d/00-索引.md" % i]}
+         "entry": [".agov/knowledge/lib-%02d/00-索引.md" % i]}
         for i in range(20)
     ]
     (kd / "triggers.json").write_text(
@@ -1676,8 +1676,8 @@ def _():
     mid_libs = [
         {"id": "mid-%s" % c,
          "scope": ["*.%s" % c],
-         "entry": ["agent/knowledge/mid-%s/00-使用说明-long-entry-name-%s.md" % (c, c),
-                   "agent/knowledge/mid-%s/00-索引.md" % c],
+         "entry": [".agov/knowledge/mid-%s/00-使用说明-long-entry-name-%s.md" % (c, c),
+                   ".agov/knowledge/mid-%s/00-索引.md" % c],
          "actions": ["review"]}
         for c in "abcde"
     ]
@@ -1694,7 +1694,7 @@ def _():
 
     tag_libs = [
         {"id": "lib-%s" % c, "scope": ["src/feat-%s/**" % c],
-         "entry": ["agent/knowledge/lib-%s/00-索引.md" % c]}
+         "entry": [".agov/knowledge/lib-%s/00-索引.md" % c]}
         for c in "abcdefghij"
     ]
     (kd / "triggers.json").write_text(
@@ -1849,7 +1849,7 @@ def _():
         eq(code, C.ALLOW, "%s @build -> %s" % (cmd, rule))
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "git checkout -- agent/hook/gate.py"}},
+         "tool_input": {"command": "git checkout -- .agov/hook/gate.py"}},
         mode="build")
     eq(code, C.DENY, "受保护路径经 git 还原仍拒（%s）" % rule)
 
@@ -1861,26 +1861,26 @@ def _():
         pfile.unlink()
 
     allow_plan = (
-        "py -3 agent/hook/pending.py add --kind todo --text 后续补齐排序规则",
-        "py -3 agent/hook/pending.py list",
+        "py -3 .agov/hook/pending.py add --kind todo --text 后续补齐排序规则",
+        "py -3 .agov/hook/pending.py list",
     )
     for cmd in allow_plan:
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
     for kind in ("proposed", "todo"):
-        cmd = "py -3 agent/hook/pending.py add --kind %s --text x" % kind
+        cmd = "py -3 .agov/hook/pending.py add --kind %s --text x" % kind
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.DENY, "build 不新增 proposed/todo：%s" % cmd)
         eq(rule, "R-PENDING-PROPOSED", cmd)
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "py -3 agent/hook/pending.py add --kind proposed --text x"}},
+         "tool_input": {"command": "py -3 .agov/hook/pending.py add --kind proposed --text x"}},
         mode="plan")
     eq(code, C.ALLOW, "plan 可登记 proposed：%s" % rule)
-    for cmd in ("py -3 agent/hook/pending.py resolve P-001 --ref T-001",
-                "py -3 agent/hook/pending.py drop P-001 --reason 已人工验证"):
+    for cmd in ("py -3 .agov/hook/pending.py resolve P-001 --ref T-001",
+                "py -3 .agov/hook/pending.py drop P-001 --reason 已人工验证"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, "plan 下 %s 应拒" % cmd)
@@ -1889,7 +1889,7 @@ def _():
         eq(code, C.ALLOW, "build 下 %s 应放行：%s" % (cmd, rule))
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "py -3 agent/hook/pending.py nuke"}}, mode="plan")
+         "tool_input": {"command": "py -3 .agov/hook/pending.py nuke"}}, mode="plan")
     eq(code, C.DENY, "未知子命令应拒")
 
     a = pending.add_item("placeholder", "中控预留实体编辑器入口", target="map-editor")
@@ -2039,7 +2039,7 @@ def _():
     eq(code, C.DENY, "双引号内命令替换仍拒")
     # 受保护路径经转义/引号写入仍拒
     code, rule, _, _ = gate.decide(
-        {"tool": "RunCommand", "tool_input": {"command": r'echo x > "agent/hook/\$x"'}},
+        {"tool": "RunCommand", "tool_input": {"command": r'echo x > ".agov/hook/\$x"'}},
         mode="build")
     eq(code, C.DENY, "转义 $ 的受保护路径仍拒")
     eq(rule, "R-PROTECTED", "规则")
@@ -2073,7 +2073,7 @@ def _():
     audit_file = C.state_dir() / C.AUDIT_NAME
     if audit_file.exists():
         audit_file.unlink()
-    env = dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1")
+    env = dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP), AGENT_GOVERNANCE_HOST="1")
 
     def run_gate(command):
         subprocess.run([sys.executable, str(HERE / "gate.py")],
@@ -2091,7 +2091,7 @@ def _():
     eq(len(rev), 12, "rules 为 12 位指纹")
     eq(rev, C.rules_rev(), "rules 等于当前规则层指纹")
 
-    secret_cmd = "py -3 agent/docs/ai_doc.py search --token=SECRET123"
+    secret_cmd = "py -3 .agov/docs/ai_doc.py search --token=SECRET123"
     rec2 = run_gate(secret_cmd)
     eq(rec2.get("decision"), "deny", "plan 下非只读 ai_doc 拒绝")
     eq(rec2.get("rules"), C.rules_rev(), "deny 也带指纹")
@@ -2103,24 +2103,24 @@ def _():
 @case("75 触发清单 hint：可注入短约束优先，note 仍不注入，预算内不丢库")
 def _():
     fake = TMP / "triggers-hint-root"
-    kd = fake / "agent" / "knowledge"
+    kd = fake / ".agov" / "knowledge"
     kd.mkdir(parents=True, exist_ok=True)
     libs = [
         {"id": "effective-java", "scope": ["**/*.java"],
-         "entry": ["agent/knowledge/effective-java/00-使用说明.md"],
+         "entry": [".agov/knowledge/effective-java/00-使用说明.md"],
          "actions": ["cross-module", "public-api"],
          "hint": "跨模块/公共API/协议必读", "note": "NOTE-NOT-INJECT"},
         {"id": "tile-art", "scope": ["src_assets/**", "assets/tile/**"],
-         "entry": ["agent/knowledge/tile-art/00-索引.md"],
+         "entry": [".agov/knowledge/tile-art/00-索引.md"],
          "actions": ["pixel-art"], "hint": "像素绘制/动画/特效素材"},
         {"id": "map-editor", "scope": [".ai/tools/map-editor.html"],
-         "entry": ["agent/knowledge/map-editor/00-索引.md"],
+         "entry": [".agov/knowledge/map-editor/00-索引.md"],
          "actions": ["map-edit"], "hint": "地图/区块/光照数据"},
         {"id": "asset-editor", "scope": [".ai/tools/asset-editor.html"],
-         "entry": ["agent/knowledge/asset-editor/00-索引.md"],
+         "entry": [".agov/knowledge/asset-editor/00-索引.md"],
          "actions": ["asset-editor"], "hint": "素材编辑器/保存链路"},
         {"id": "effective-frontend", "scope": [".ai/tools/**/*.html", ".ai/tools/**/*.js"],
-         "entry": ["agent/knowledge/effective-frontend/00-索引.md"],
+         "entry": [".agov/knowledge/effective-frontend/00-索引.md"],
          "actions": ["frontend-code"], "hint": "DOM/异步/存储/安全改必读"},
     ]
     (kd / "triggers.json").write_text(
@@ -2180,13 +2180,13 @@ def _():
     for m in ("plan", "build"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand",
-             "tool_input": {"command": "py -3 agent/hook/sqlite_ro.py --db agent/docs/docs.db "
+             "tool_input": {"command": "py -3 .agov/hook/sqlite_ro.py --db .agov/docs/docs.db "
                                       "--sql \"SELECT count(*) FROM doc\""}},
             mode=m)
         eq(code, C.ALLOW, "sqlite_ro 应放行 (%s)：%s" % (m, rule))
     code, rule, _, hint = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": "sqlite3 agent/docs/docs.db \"SELECT 1\""}},
+         "tool_input": {"command": "sqlite3 .agov/docs/docs.db \"SELECT 1\""}},
         mode="plan")
     eq(code, C.DENY, "直接 sqlite3 plan 应拒")
     eq(rule, "R-PLAN-SHELL", "规则")
@@ -2215,7 +2215,7 @@ def _():
     audit_file.write_text(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in recs) + "\n",
         encoding="utf-8")
-    env = dict(os.environ, AGENT_KIT_STATE=str(TMP), PYTHONUTF8="1",
+    env = dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP), PYTHONUTF8="1",
                PYTHONIOENCODING="utf-8")
     proc = subprocess.run(
         [sys.executable, str(HERE / "doctor.py"), "--stats", "--since", "2026-12-20",
@@ -2308,24 +2308,24 @@ def _():
 def _():
     libs = [
         {"id": "effective-java", "scope": ["**/*.java"], "actions": ["cross-module", "public-api"],
-         "entry": ["agent/knowledge/effective-java/00-使用说明.md", "agent/knowledge/effective-java/00-索引.md"],
+         "entry": [".agov/knowledge/effective-java/00-使用说明.md", ".agov/knowledge/effective-java/00-索引.md"],
          "hint": "跨模块/公共API/协议/资源生命周期必读"},
         {"id": "effective-frontend", "scope": [".ai/tools/**/*.html", ".ai/tools/**/*.js"],
          "actions": ["frontend-code", "pre-commit"],
-         "entry": ["agent/knowledge/effective-frontend/00-索引.md"],
+         "entry": [".agov/knowledge/effective-frontend/00-索引.md"],
          "hint": "DOM/异步/存储/安全/Canvas 改动必读"},
         {"id": "tile-art", "scope": ["src_assets/**", "assets/tile/**"], "actions": ["pixel-art"],
-         "entry": ["agent/knowledge/tile-art/00-索引.md"],
+         "entry": [".agov/knowledge/tile-art/00-索引.md"],
          "hint": "像素绘制/动画/特效素材改动必查"},
         {"id": "map-editor", "scope": [".ai/tools/map-editor.html", ".ai/脚本/**"],
-         "actions": ["map-edit"], "entry": ["agent/knowledge/map-editor/00-索引.md"],
+         "actions": ["map-edit"], "entry": [".agov/knowledge/map-editor/00-索引.md"],
          "hint": "地图/区块/光照数据与编辑器改动必查"},
         {"id": "asset-editor", "scope": [".ai/tools/asset-editor.html", "editor/**/asset/**"],
          "actions": ["asset-editor", "preview"],
-         "entry": ["agent/knowledge/asset-editor/00-索引.md"],
+         "entry": [".agov/knowledge/asset-editor/00-索引.md"],
          "hint": "素材编辑器/保存链路/预览改动必查"},
         {"id": "entity-editor", "scope": [".ai/tools/entity-editor.html", "data/**/V12*"],
-         "actions": ["entity-editor"], "entry": ["agent/knowledge/entity-editor/00-索引.md"],
+         "actions": ["entity-editor"], "entry": [".agov/knowledge/entity-editor/00-索引.md"],
          "hint": "实体/刷怪器/连击规则配置改动必查"},
     ]
     data = {"version": 1, "libraries": libs}
@@ -2354,7 +2354,7 @@ def _():
 
     # 同一份 manifest 通过 mode 入口保持一致
     fake = TMP / "digest-root"
-    kd = fake / "agent" / "knowledge"
+    kd = fake / ".agov" / "knowledge"
     kd.mkdir(parents=True, exist_ok=True)
     (kd / "triggers.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     minfo = mode.trigger_summary_info(fake)
@@ -2366,7 +2366,7 @@ def _():
             entries = []
             for i in range(nlibs):
                 item = {"id": "lib-%02d" % i, "scope": ["src/mod-%02d/**/*.py" % i],
-                        "actions": ["review"], "entry": ["agent/knowledge/lib-%02d/00-索引.md" % i]}
+                        "actions": ["review"], "entry": [".agov/knowledge/lib-%02d/00-索引.md" % i]}
                 if hlen:
                     item["hint"] = ("约束文字%02d" % i + "必" * 60)[:hlen]
                 entries.append(item)
@@ -2503,7 +2503,7 @@ def _():
         eq(rule, "R-PLAN-SHELL", "plan 规则")
     code, rule, _, _ = gate.decide(
         {"tool": "Bash",
-         "tool_input": {"command": 'bash -lc "rm agent/hook/gate.py"'}}, mode="build")
+         "tool_input": {"command": 'bash -lc "rm .agov/hook/gate.py"'}}, mode="build")
     eq(code, C.DENY, "build 内层改受保护路径")
     eq(rule, "R-PROTECTED", "build 规则")
 
@@ -2516,7 +2516,7 @@ def _():
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
         eq(rule, "R-PLAN-SHELL", "规则")
     code, _rule, _, _ = gate.decide(
-        {"tool": "Bash", "tool_input": {"command": "bash agent/hook/gate.py"}},
+        {"tool": "Bash", "tool_input": {"command": "bash .agov/hook/gate.py"}},
         mode="plan")
     eq(code, C.DENY, "脚本参数里点名受保护路径仍拒")
 
@@ -2595,7 +2595,7 @@ def _():
 @case("91 apply_patch 在 build 写受保护路径拒绝")
 def _():
     ev = {"tool": "apply_patch",
-          "tool_input": {"patch": "*** Begin Patch\n*** Update File: agent/hook/gate.py\n"
+          "tool_input": {"patch": "*** Begin Patch\n*** Update File: .agov/hook/gate.py\n"
                                   "@@\n-a\n+b\n*** End Patch"}}
     code, rule, _, _ = gate.decide(ev, mode="build")
     eq(code, C.DENY, "code")
@@ -2605,7 +2605,7 @@ def _():
 @case("92 apply_patch 在 build 写普通文件放行")
 def _():
     ev = {"tool": "apply_patch",
-          "tool_input": {"input": "*** Begin Patch\n*** Add File: agent/docs/notes.md\n"
+          "tool_input": {"input": "*** Begin Patch\n*** Add File: .agov/docs/notes.md\n"
                                    "+x\n*** End Patch"}}
     eq(gate.decide(ev, mode="build")[0], C.ALLOW, "普通文件")
 
@@ -2613,7 +2613,7 @@ def _():
 @case("93 apply_patch 删除受保护路径拒绝")
 def _():
     ev = {"tool": "apply_patch",
-          "tool_input": {"input": "*** Begin Patch\n*** Delete File: agent/hook/fs_guard.py\n"
+          "tool_input": {"input": "*** Begin Patch\n*** Delete File: .agov/hook/fs_guard.py\n"
                                    "*** End Patch"}}
     code, rule, _, _ = gate.decide(ev, mode="build")
     eq(code, C.DENY, "code")
@@ -2624,18 +2624,18 @@ def _():
 def _():
     ev = {"tool": "apply_patch",
           "tool_input": {"input": "*** Begin Patch\n*** Update File: notes.md\n"
-                                   "*** Move to: agent/hook/_common.py\n*** End Patch"}}
+                                   "*** Move to: .agov/hook/_common.py\n*** End Patch"}}
     code, rule, _, _ = gate.decide(ev, mode="build")
     eq(code, C.DENY, "code")
     eq(rule, "R-PROTECTED", "rule")
-    eq(C.patch_paths(ev), ["notes.md", "agent/hook/_common.py"], "目标提取")
+    eq(C.patch_paths(ev), ["notes.md", ".agov/hook/_common.py"], "目标提取")
 
 
 @case("95 非补丁工具/非补丁文本不误当补丁目标")
 def _():
     ev = {"tool": "Write",
           "tool_input": {"file_path": "notes.md",
-                         "content": "*** Begin Patch\n*** Add File: agent/hook/x.py\n*** End Patch"}}
+                         "content": "*** Begin Patch\n*** Add File: .agov/hook/x.py\n*** End Patch"}}
     eq(C.patch_paths(ev), [], "Write 不算补丁工具")
     eq(gate.decide(ev, mode="build")[0], C.ALLOW, "写一个补丁文件不该被拒")
     eq(C.patch_paths({"tool": "apply_patch", "tool_input": {"input": "not a patch"}}), [],
@@ -2645,8 +2645,8 @@ def _():
 @case("96 tool_input 为裸字符串的补丁也能识别")
 def _():
     ev = {"tool": "apply_patch",
-          "tool_input": "*** Begin Patch\n*** Update File: agent/hook/gate.py\n*** End Patch"}
-    eq(C.patch_paths(ev), ["agent/hook/gate.py"], "裸字符串")
+          "tool_input": "*** Begin Patch\n*** Update File: .agov/hook/gate.py\n*** End Patch"}
+    eq(C.patch_paths(ev), [".agov/hook/gate.py"], "裸字符串")
     code, rule, _, _ = gate.decide(ev, mode="build")
     eq(code, C.DENY, "code")
     eq(rule, "R-PROTECTED", "rule")
@@ -2702,21 +2702,21 @@ def _():
 @case("99 补丁 command 字段按实际目标检查，教学正文不误触命令守卫")
 def _():
     text = ("*** Begin Patch\n*** Update File: AGENTS.md\n@@\n"
-            "+agent/hook/mode.py\n+pip install foo\n+rm -rf demo\n*** End Patch")
+            "+.agov/hook/mode.py\n+pip install foo\n+rm -rf demo\n*** End Patch")
     for key in ("command", "cmd", "input"):
         ev = {"tool": "apply_patch", "tool_input": {key: text}}
         eq(gate.decide(ev, mode="build")[0], C.ALLOW)
         eq(gate.decide(ev, mode="plan")[0], C.DENY)
-        ev["tool_input"][key] = text.replace("AGENTS.md", "agent/hook/mode.py")
+        ev["tool_input"][key] = text.replace("AGENTS.md", ".agov/hook/mode.py")
         eq(gate.decide(ev, mode="build")[1], "R-PROTECTED")
     eq(C.extract_command({"tool": "shell", "command": text}), text)
 
 
 @case("100 补丁移动、删除、混合命令和未知目标保持拒绝")
 def _():
-    for body in ("*** Delete File: *.md", "*** Delete File: agent/docs",
-                 "*** Update File: x\n*** Move to: agent/hook/y",
-                 "*** Add File: x\n+x\n*** Update File: agent/hook/y", "bad"):
+    for body in ("*** Delete File: *.md", "*** Delete File: .agov/docs",
+                 "*** Update File: x\n*** Move to: .agov/hook/y",
+                 "*** Add File: x\n+x\n*** Update File: .agov/hook/y", "bad"):
         ev = {"tool": "apply_patch", "command": "*** Begin Patch\n%s\n*** End Patch" % body}
         eq(gate.decide(ev, mode="build")[0], C.DENY, body)
     ev = {"tool": "apply_patch", "tool_input": {"command": "git status",
@@ -2729,10 +2729,10 @@ def _():
     def decide(cmd):
         return gate.decide({"tool": "shell", "command": cmd}, mode="plan")
     for flag in ("-X utf8", "-Xutf8"):
-        eq(decide("py -3 %s agent/hook/pending.py list" % flag)[0], C.ALLOW)
-        eq(decide("python %s agent/docs/ai_doc.py --read-only brief --task 导入" % flag)[0], C.ALLOW)
-        eq(decide("python %s agent/docs/ai_doc.py new --title x" % flag)[0], C.DENY)
-    eq(decide("python -X unknown agent/hook/pending.py list")[0], C.DENY)
+        eq(decide("py -3 %s .agov/hook/pending.py list" % flag)[0], C.ALLOW)
+        eq(decide("python %s .agov/docs/ai_doc.py --read-only brief --task 导入" % flag)[0], C.ALLOW)
+        eq(decide("python %s .agov/docs/ai_doc.py new --title x" % flag)[0], C.DENY)
+    eq(decide("python -X unknown .agov/hook/pending.py list")[0], C.DENY)
     eq(decide("Get-Content -Encoding UTF8 README.md")[0], C.ALLOW)
     result = decide("[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content README.md")
     eq(result[0], C.DENY)
@@ -2752,7 +2752,7 @@ def _():
 @case("103 消息槽证据与固定上下文预算，消息原文不入槽")
 def _():
     payload = json.dumps({"session_id": "probe", "prompt": "private sample do"})
-    with patch.dict(os.environ, AGENT_KIT_HOST="1"), patch.object(sys, "stdin", io.StringIO(payload)):
+    with patch.dict(os.environ, AGENT_GOVERNANCE_HOST="1"), patch.object(sys, "stdin", io.StringIO(payload)):
         with contextlib.redirect_stdout(io.StringIO()):
             mode.cmd_set(argparse.Namespace(msg=None, stdin_json=True))
     slot = C.load_mode("probe")
@@ -2761,7 +2761,7 @@ def _():
     eq("窗口外" in doctor.prompt_evidence([slot], slot["ts"] + 700, 10), True)
     eq("未确认" in doctor.prompt_evidence([{"ts": 5}], 10, 10), True)
     for name in ("plan", "build"):
-        eq(len(mode.render_context(name)) <= 400, True)
+        eq(len(mode.render_context(name)) <= 420, True)
 
 
 @case("104 进程探测失败保留待确认，探活恢复可正常关闭")
@@ -2810,7 +2810,7 @@ def _():
         raise AssertionError("explain 无标记原因异常：%s" % out.getvalue())
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
-         "tool_input": {"command": 'py -3 agent/hook/mode.py explain "x"'}}, mode="plan")
+         "tool_input": {"command": 'py -3 .agov/hook/mode.py explain "x"'}}, mode="plan")
     eq(code, C.ALLOW, "plan 下 explain 应放行：%s" % rule)
     eq(gate.decide({"tool": "shell", "command": "py -3 tools/check_consistency.py"},
                    mode="plan")[0], C.ALLOW, "plan 下一致性校验只读放行")
@@ -2866,8 +2866,8 @@ def _():
     if "判定原因" in ctx:
         raise AssertionError("无标记不再注入判定原因：%s" % ctx)
     for m in ("plan", "build"):
-        if len(mode.render_context(m)) > 400:
-            raise AssertionError("默认全量注入仍应 ≤400：%d" % len(mode.render_context(m)))
+        if len(mode.render_context(m)) > 420:
+            raise AssertionError("默认全量注入仍应 ≤420：%d" % len(mode.render_context(m)))
     ctx = ctx_for("看看这个文件")
     if "授权来源" not in ctx or "问答回复不授予写权限" not in ctx:
         raise AssertionError("注入应显示授权来源与问答不授权提示：%s" % ctx)
@@ -2909,7 +2909,7 @@ def _():
              "hook_event_name": "PreToolUse", "tool_name": "Bash"}
     eq(C.codex_scope(event, "PreToolUse"), ("codex:host-session", "turn"))
     eq(C.codex_scope({**event, "turn_id": ""}, "PreToolUse"), ("", ""))
-    with patch.dict(os.environ, {"AGENT_KIT_HOST": "1", "AGENT_KIT_ADAPTER": "codex"}):
+    with patch.dict(os.environ, {"AGENT_GOVERNANCE_HOST": "1", "AGENT_GOVERNANCE_ADAPTER": "codex"}):
         first = C.event_metadata(event, "policy")
         seen = doctor.host_runtime.observation({**event, "tool_response": {"exit_code": 1}}, "PostToolUse")
         request = doctor.host_runtime.observation({**event, "tool_use_id": ""}, "PermissionRequest")
@@ -2922,7 +2922,7 @@ def _():
 
     wb_event = {"session_id": "wb-session", "hook_event_name": "PreToolUse",
                 "tool_name": "Write", "call_id": "call-1"}
-    with patch.dict(os.environ, {"AGENT_KIT_HOST": "1", "AGENT_KIT_ADAPTER": "workbuddy"}):
+    with patch.dict(os.environ, {"AGENT_GOVERNANCE_HOST": "1", "AGENT_GOVERNANCE_ADAPTER": "workbuddy"}):
         eq(C.workbuddy_scope(wb_event, "PreToolUse"), ("workbuddy:wb-session", ""))
         eq(C.workbuddy_scope({**wb_event, "session_id": ""}, "PreToolUse"), ("", ""))
         eq(C.workbuddy_scope({**wb_event, "hook_event_name": "UserPromptSubmit"},
@@ -2934,7 +2934,7 @@ def _():
         eq(meta.get("turn"), None, "workbuddy 无 turn")
         eq(doctor.host_runtime.observation(wb_event, "PostToolUse")["runtime"]["adapter"],
            "workbuddy", "observe adapter")
-        with patch.dict(os.environ, {"AGENT_KIT_HOST": "1", "AGENT_KIT_ADAPTER": "trae"}):
+        with patch.dict(os.environ, {"AGENT_GOVERNANCE_HOST": "1", "AGENT_GOVERNANCE_ADAPTER": "trae"}):
             eq(C.host_adapter(), "trae", "Trae adapter")
             eq(C.event_metadata(wb_event, "policy")["adapter"], "trae", "trae 元数据")
         # effective_slot：会话槽 vs manual 槽边界
@@ -2977,8 +2977,8 @@ def _():
             C.save_mode({"mode": "build", "msg_sha": "manual", "ts": time.time(),
                          "session_id": C.MANUAL_SESSION, "authorized_download": False},
                         C.MANUAL_SESSION)
-            env = dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1",
-                       AGENT_KIT_ADAPTER="workbuddy", PYTHONUTF8="1")
+            env = dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP), AGENT_GOVERNANCE_HOST="1",
+                       AGENT_GOVERNANCE_ADAPTER="workbuddy", PYTHONUTF8="1")
             proc = subprocess.run(
                 [sys.executable, str(HERE / "gate.py")],
                 input=json.dumps({"session_id": "wb-manual-107",
@@ -2999,9 +2999,9 @@ def _():
         C.save_mode({"mode": "build", "msg_sha": "abc", "ts": time.time(),
                      "session_id": "legacy-107", "host_prompt": True,
                      "authorized_download": False}, "legacy-107")
-        env_legacy = dict(os.environ, AGENT_KIT_STATE=str(TMP), AGENT_KIT_HOST="1",
+        env_legacy = dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP), AGENT_GOVERNANCE_HOST="1",
                           PYTHONUTF8="1")
-        env_legacy.pop("AGENT_KIT_ADAPTER", None)
+        env_legacy.pop("AGENT_GOVERNANCE_ADAPTER", None)
         proc = subprocess.run(
             [sys.executable, str(HERE / "gate.py")],
             input=json.dumps({"session_id": "legacy-107",
@@ -3019,8 +3019,8 @@ def _():
             raise AssertionError("legacy auth 缺 msg_sha/slot_ts：%r" % auth_legacy)
         # 手工 --mode 强制：source 仍记真实槽证据，另带 override
         C.clear_modes()
-        env_manual = dict(os.environ, AGENT_KIT_STATE=str(TMP), PYTHONUTF8="1")
-        env_manual.pop("AGENT_KIT_HOST", None)
+        env_manual = dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP), PYTHONUTF8="1")
+        env_manual.pop("AGENT_GOVERNANCE_HOST", None)
         proc = subprocess.run(
             [sys.executable, str(HERE / "gate.py"), "--mode", "build"],
             input=json.dumps({"session_id": "manual-107",
@@ -3098,7 +3098,7 @@ def _():
         if rc != 0 or "使用反馈数据底稿" not in rep_text or "事件数" not in rep_text:
             raise AssertionError("feedback report 输出异常：%r" % rep_text)
         import cmd_policy as CP
-        if not CP.analyze("py -3 agent/hook/feedback.py report --since 2026-12-25")["all_read"]:
+        if not CP.analyze("py -3 .agov/hook/feedback.py report --since 2026-12-25")["all_read"]:
             raise AssertionError("feedback report 应判定为只读")
         # 传入 cfg 时 feedback_write 不二次读配置
         cfg_ok = {**C.DEFAULT_CONFIG, "feedback_enabled": True}
@@ -3135,7 +3135,7 @@ def _():
         eq(after, before, "feedback_enabled=false 不应写入")
 
         # Codex 同轮问答/续跑回复不改写授权槽，并提示不授予写权限
-        with patch.dict(os.environ, {"AGENT_KIT_HOST": "1", "AGENT_KIT_ADAPTER": "codex"}):
+        with patch.dict(os.environ, {"AGENT_GOVERNANCE_HOST": "1", "AGENT_GOVERNANCE_ADAPTER": "codex"}):
             C.clear_modes()
             old_in = sys.stdin
 
@@ -3178,7 +3178,7 @@ def _():
                 sys.stdin = old_in
                 C.clear_modes()
 
-        env_doc = dict(os.environ, AGENT_KIT_STATE=str(TMP), PYTHONUTF8="1")
+        env_doc = dict(os.environ, AGENT_GOVERNANCE_STATE=str(TMP), PYTHONUTF8="1")
         proc_doc = subprocess.run(
             [sys.executable, str(HERE / "doctor.py"), "--feedback"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_doc)

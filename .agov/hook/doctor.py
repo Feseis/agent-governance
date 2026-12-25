@@ -1,8 +1,8 @@
 """安装自检：确认 hook 真的接上了，而不是只拷了文件。
 
 用法：
-  python agent/hook/doctor.py
-  python agent/hook/doctor.py --last 10
+  python .agov/hook/doctor.py
+  python .agov/hook/doctor.py --last 10
 """
 from __future__ import annotations
 
@@ -28,12 +28,12 @@ AGENTS_MAX_CHARS = 8000
 HOST_COVERAGE_NOTES = (
     (".trae/hooks.json",
      "Trae：DeleteFile 不触发 PreToolUse（删除红线与 plan 写保护需宿主权限审批兜底）；"
-     "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针"),
+     "接入后按 .agov/hook/README.md「宿主工具覆盖检查」逐项探针"),
     (".codex/hooks.json",
      "Codex：apply_patch 覆盖依赖宿主版本；/hooks 命令串变化会静默失效；hook 脚本/解释器缺失时命令可能以非 2 退出导致 fail-open；未覆盖时靠审批/沙箱；"
-     "接入后按 agent/hook/README.md「宿主工具覆盖检查」逐项探针，并用 feedback.py summary 看未触发/未覆盖/记录丢失/宿主异常"),
+     "接入后按 .agov/hook/README.md「宿主工具覆盖检查」逐项探针，并用 feedback.py summary 看未触发/未覆盖/记录丢失/宿主异常"),
     (".codebuddy/settings.json",
-     "WorkBuddy：hooks 位于用户级 settings.json 的 hooks 键（$WORKBUDDY_CONFIG_DIR 优先，回落 ~/.workbuddy-ai 与 ~/.workbuddy；兼容旧项目级 .codebuddy/settings.json）；PreToolUse 工具覆盖需按 agent/hook/README.md「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底"),
+     "WorkBuddy：hooks 位于用户级 settings.json 的 hooks 键（$WORKBUDDY_CONFIG_DIR 优先，回落 ~/.workbuddy-ai 与 ~/.workbuddy；兼容旧项目级 .codebuddy/settings.json）；PreToolUse 工具覆盖需按 .agov/hook/README.md「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底"),
 )
 
 
@@ -98,7 +98,7 @@ def agents_issues(root: Path) -> list:
     lines = text.splitlines()
     issues = []
     if len(text) > AGENTS_MAX_CHARS:
-        issues.append("超过字符预算 %d：%d 字符（细则迁往 agent/docs 或 references）"
+        issues.append("超过字符预算 %d：%d 字符（细则迁往 .agov/docs 或 references）"
                       % (AGENTS_MAX_CHARS, len(text)))
     placeholders = sorted(set(re.findall(r"\{\{[^}]+\}\}", text)))
     if placeholders:
@@ -392,7 +392,7 @@ def audit_denies(sd: Path, since: str = "", rules: str = "", last: int = 20,
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="agent-kit doctor", allow_abbrev=False)
+    p = argparse.ArgumentParser(description="agent-governance doctor", allow_abbrev=False)
     p.add_argument("--last", type=int, default=None, help="显示最近几条审计（默认 5；--denies 默认 20）")
     p.add_argument("--window", type=int, default=10,
                    help="审计新鲜度窗口（分钟），超过即判定 hook 未接线")
@@ -445,9 +445,9 @@ def main() -> int:
                          "files": len(feedback_mod.event_files()),
                          "events": len(feedback_mod.load_events(since))},
             "coverage_notes": host_coverage(C.repo_root()), "evidence": evidence,
-            "commands": ["python -X utf8 agent/hook/doctor.py --stats --denies",
-                         "python -X utf8 agent/hook/doctor.py --feedback",
-                         "python -X utf8 agent/hook/pending.py list"],
+            "commands": ["python -X utf8 .agov/hook/doctor.py --stats --denies",
+                         "python -X utf8 .agov/hook/doctor.py --feedback",
+                         "python -X utf8 .agov/hook/pending.py list"],
         }, ensure_ascii=False, indent=2))
         return 0
     if args.feedback:
@@ -562,7 +562,7 @@ def main() -> int:
     if confirm:
         _line("提示", "%d 个进程登记待人工确认，请用 proc_guard.py check --read-only 核对（--strict 计入残留）" % len(confirm))
     if stale:
-        _line("提示", "%d 个过期无 pid 登记已忽略；人工终端执行 py -3 agent/hook/proc_guard.py clear --stale 清理（下次登记长时进程时也会自动清理）" % len(stale))
+        _line("提示", "%d 个过期无 pid 登记已忽略；人工终端执行 py -3 .agov/hook/proc_guard.py clear --stale 清理（下次登记长时进程时也会自动清理）" % len(stale))
 
     try:
         pending_items = pending_store.open_items()
@@ -590,7 +590,7 @@ def main() -> int:
             _line("", "%s[%s]%s %s" % (
                 it.get("id"), it.get("kind"), mark, it.get("text") or ""))
         if len(pending_items) > 5:
-            _line("", "其余 %d 项见 py -3 agent/hook/pending.py list" % (
+            _line("", "其余 %d 项见 py -3 .agov/hook/pending.py list" % (
                 len(pending_items) - 5))
 
     audit_path = sd / C.AUDIT_NAME

@@ -29,33 +29,33 @@ AI_DOC_SUBCMDS = {
 }
 AI_DOC_RO = {"search", "get", "list", "graph", "check", "brief"}
 AI_DOC_WRITE_FIXED = {
-    "new": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
-    "promote-pending": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
-    "edit": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
-    "set": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
-    "link": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
-    "import-md": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
-    "deliver": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
-    "load": ["agent/docs/docs.db"],
-    "backup": ["agent/docs/backup"],
-    "search": ["agent/docs/docs.db"],
-    "get": ["agent/docs/docs.db"],
-    "list": ["agent/docs/docs.db"],
-    "graph": ["agent/docs/docs.db"],
-    "brief": ["agent/docs/docs.db"],
+    "new": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+    "promote-pending": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+    "edit": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+    "set": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+    "link": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+    "import-md": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+    "deliver": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+    "load": [".agov/docs/docs.db"],
+    "backup": [".agov/docs/backup"],
+    "search": [".agov/docs/docs.db"],
+    "get": [".agov/docs/docs.db"],
+    "list": [".agov/docs/docs.db"],
+    "graph": [".agov/docs/docs.db"],
+    "brief": [".agov/docs/docs.db"],
 }
 
 # 仓库内规范路径 → 效果处理器
 CANONICAL = {
-    "agent/hook/mode.py": "_mode_spec",
-    "agent/hook/pending.py": "_pending_spec",
-    "agent/hook/proc_guard.py": "_proc_guard_spec",
-    "agent/hook/doctor.py": "_plain_read",
-    "agent/hook/feedback.py": "_feedback_spec",
-    "agent/hook/sqlite_ro.py": "_plain_read",
-    "agent/hook/selftest.py": "_plain_read",
-    "agent/docs/ai_doc.py": "_ai_doc_spec",
-    "agent/docs/selftest_docs.py": "_plain_read",
+    ".agov/hook/mode.py": "_mode_spec",
+    ".agov/hook/pending.py": "_pending_spec",
+    ".agov/hook/proc_guard.py": "_proc_guard_spec",
+    ".agov/hook/doctor.py": "_plain_read",
+    ".agov/hook/feedback.py": "_feedback_spec",
+    ".agov/hook/sqlite_ro.py": "_plain_read",
+    ".agov/hook/selftest.py": "_plain_read",
+    ".agov/docs/ai_doc.py": "_ai_doc_spec",
+    ".agov/docs/selftest_docs.py": "_plain_read",
     "tools/check_consistency.py": "_plain_read",
     "scripts/verify.py": "_plain_read",
     "scripts/check_knowledge.py": "_plain_read",
@@ -68,15 +68,7 @@ CANONICAL = {
 PRODUCT_RELS = ("scripts/verify.py", "scripts/check_knowledge.py", "scripts/install.py")
 # python -m 模块名 → 规范路径（显式清单，不做通配）
 MODULES = {
-    "agent.hook.mode": "agent/hook/mode.py",
-    "agent.hook.pending": "agent/hook/pending.py",
-    "agent.hook.proc_guard": "agent/hook/proc_guard.py",
-    "agent.hook.doctor": "agent/hook/doctor.py",
-    "agent.hook.feedback": "agent/hook/feedback.py",
-    "agent.hook.sqlite_ro": "agent/hook/sqlite_ro.py",
-    "agent.hook.selftest": "agent/hook/selftest.py",
-    "agent.docs.ai_doc": "agent/docs/ai_doc.py",
-    "agent.docs.selftest_docs": "agent/docs/selftest_docs.py",
+    # `.agov` 隐藏目录不能作为 Python 包名，`-m agent.*` 模块入口已随目录改名废弃；统一用脚本路径调用
     "scripts.verify": "scripts/verify.py",
     "scripts.check_knowledge": "scripts/check_knowledge.py",
     "scripts.install": "scripts/install.py",
@@ -184,7 +176,7 @@ def resolve_script(script_path: str, cwd: str = None) -> str:
         for rel in PRODUCT_RELS:
             if real_low == rel or real_low.endswith("/" + rel):
                 product = os.path.dirname(os.path.dirname(real))
-                if (os.path.isfile(os.path.join(product, "assets", "agent", "hook", "gate.py"))
+                if (os.path.isfile(os.path.join(product, "assets", ".agov", "hook", "gate.py"))
                         or os.path.isfile(os.path.join(product, "SKILL.md"))):
                     return rel
         return ""
@@ -306,11 +298,11 @@ def _ai_doc_spec(args: list, env: dict) -> dict:
         _vals, flags = parse_cli(sub_args, bool_flags=("--verify",))
         if flags["--verify"]:
             return {"cap": "state", "subcmd": sub}   # 执行条目内命令，仅人工终端/CI
-        return {"cap": "write", "targets": ["agent/docs/docs.db"], "subcmd": sub}
+        return {"cap": "write", "targets": [".agov/docs/docs.db"], "subcmd": sub}
     if sub in AI_DOC_WRITE_FIXED:
         return {"cap": "write", "targets": list(AI_DOC_WRITE_FIXED[sub]), "subcmd": sub}
     if sub in ("dump", "export"):
-        default = "agent/docs/docs.dump.sql" if sub == "dump" else "agent/docs/export"
+        default = ".agov/docs/docs.dump.sql" if sub == "dump" else ".agov/docs/export"
         vals, _flags = parse_cli(sub_args, value_flags=("--out",))
         if "--out" in vals:
             raw = vals["--out"]
@@ -405,10 +397,10 @@ def _install_spec(args: list, env: dict) -> dict:
         comps = {x.strip().lower() for x in raw.split(",") if x.strip()}
         only = comps or None               # 空串/纯逗号：install.py 视为全量
     base = str(tval).rstrip("/\\")
-    targets = [tval, *(base + "/agent/" + name for name in (
+    targets = [tval, *(base + "/.agov/" + name for name in (
         "UPSTREAM.md", "CHANGELOG.md", "INSTALLATION.json", ".install-journal.json", ".install-lock.db"))]
     if only is None:
-        targets += [base + "/agent/hook", base + "/agent/docs", base + "/agent/knowledge",
+        targets += [base + "/.agov/hook", base + "/.agov/docs", base + "/.agov/knowledge",
                     base + "/.gitignore", base + "/AGENTS.md"]
         hosts = {h.strip().lower() for h in str(host or "").split(",") if h.strip()}
         for item in ("trae", "codex"):
@@ -416,13 +408,13 @@ def _install_spec(args: list, env: dict) -> dict:
                 targets.append(base + "/.%s/hooks.json" % item)
     else:
         if "hook" in only:
-            targets.append(base + "/agent/hook")
+            targets.append(base + "/.agov/hook")
         if "docs" in only:
-            targets.append(base + "/agent/docs")
+            targets.append(base + "/.agov/docs")
         if "knowledge" in only:
-            targets.append(base + "/agent/knowledge")
+            targets.append(base + "/.agov/knowledge")
         if only - {"hook", "docs", "knowledge"}:
-            targets += [base + "/agent/hook", base + "/agent/docs", base + "/agent/knowledge"]
+            targets += [base + "/.agov/hook", base + "/.agov/docs", base + "/.agov/knowledge"]
     return {"cap": "write", "targets": targets, "unresolved": unres}
 
 

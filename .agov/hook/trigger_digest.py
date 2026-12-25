@@ -266,11 +266,11 @@ def render_manifest(data, budget: int = BUDGET_DEFAULT) -> dict:
 
 
 def render_root(root=None, budget: int = BUDGET_DEFAULT) -> dict:
-    """读取 <root>/agent/knowledge/triggers.json 并渲染；缺失/非法返回空 text + detail。"""
+    """读取 <root>/.agov/knowledge/triggers.json 并渲染；缺失/非法返回空 text + detail。"""
     budget = int(budget)
     if root is None:
         return _empty_result(budget, "missing")
-    path = Path(root) / "agent" / "knowledge" / "triggers.json"
+    path = Path(root) / ".agov" / "knowledge" / "triggers.json"
     if not path.is_file():
         return _empty_result(budget, "missing")
     try:

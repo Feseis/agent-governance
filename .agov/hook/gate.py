@@ -245,12 +245,12 @@ def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
     if cap == "unknown":
         hint = "未识别命令不在只读白名单；改用只读工具/白名单命令，或让用户以 do 授权"
         if "convertfrom-json" in shown.lower() and "audit.jsonl" in cmd.lower():
-            hint = "诊断审计可运行 python -X utf8 agent/hook/doctor.py --stats --denies，按 --rules 或 --since 筛选"
+            hint = "诊断审计可运行 python -X utf8 .agov/hook/doctor.py --stats --denies，按 --rules 或 --since 筛选"
         elif "outputencoding" in shown.lower():
             hint = "控制台编码赋值改变会话状态。读取中文文件可预先选 Get-Content -Encoding UTF8，Python 只读入口支持 -X utf8"
         elif "sqlite3" in cmd:
             hint = ("直接 sqlite3 无法静态保证只读；改用 "
-                    "py -3 agent/hook/sqlite_ro.py --db <库> --sql \"SELECT ...\"")
+                    "py -3 .agov/hook/sqlite_ro.py --db <库> --sql \"SELECT ...\"")
         return (C.DENY, "R-PLAN-SHELL",
                 "plan 模式下只允许只读命令（非只读段：%s）" % shown[:120], hint)
     hint = "写/删操作请让用户以 do 授权进入 build，或改为只读操作"
@@ -311,7 +311,7 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
                             return _with_stop((
                                 C.DENY, "R-PENDING-PROPOSED",
                                 "build 轮不新增挂起 proposed/todo：跨轮待办直接建 T-xxx",
-                                "改用 py -3 agent/docs/ai_doc.py new --kind todo --section 目标=... "
+                                "改用 py -3 .agov/docs/ai_doc.py new --kind todo --section 目标=... "
                                 "--section 验收=...；plan 阶段才用 pending.py add --kind proposed"))
             for seg in analysis.get("segments") or []:
                 if seg.get("cap") == "write" and seg.get("unresolved_writes"):
@@ -445,7 +445,7 @@ def safe_main() -> int:
             C.audit({
                 "tool": "", "mode": "", "decision": "error",
                 "rule": "R-GATE-CRASH", "reason": str(exc)[:200],
-                "host": os.environ.get("AGENT_KIT_HOST") == "1",
+                "host": os.environ.get("AGENT_GOVERNANCE_HOST") == "1",
             })
         except BaseException:
             pass

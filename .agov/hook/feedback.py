@@ -5,10 +5,10 @@
 （`feedback_capture_prompt` 可关）；默认开启，可在 `config.json` 用 `feedback_enabled: false` 关闭。
 
 用法：
-  python agent/hook/feedback.py summary [--since YYYY-MM-DD[THH:MM]] [--json]
-  python agent/hook/feedback.py status
-  python agent/hook/feedback.py export --out <文件> [--include-cmd] [--include-context]
-  python agent/hook/feedback.py denies [--since ...] [--group] [--json]
+  python .agov/hook/feedback.py summary [--since YYYY-MM-DD[THH:MM]] [--json]
+  python .agov/hook/feedback.py status
+  python .agov/hook/feedback.py export --out <文件> [--include-cmd] [--include-context]
+  python .agov/hook/feedback.py denies [--since ...] [--group] [--json]
 
 summary/status 为只读；export 写文件，plan 下需 build 或人工终端执行。
 """
@@ -299,7 +299,7 @@ def cmd_report(args) -> int:
         diag.get("expired", 0), len(diag["host_errors"])))
     print("")
     print("> 审计拒绝聚合与只读命令误拒候选另跑：")
-    print("> `py -3 agent/hook/doctor.py --stats --denies --group --since <时间窗>`")
+    print("> `py -3 .agov/hook/doctor.py --stats --denies --group --since <时间窗>`")
     return 0
 
 
@@ -437,7 +437,7 @@ def cmd_denies(args) -> int:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="agent-kit 自反馈事件流", allow_abbrev=False)
+    p = argparse.ArgumentParser(description="agent-governance 自反馈事件流", allow_abbrev=False)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("summary", help="只读聚合摘要与四类诊断")
     s.add_argument("--since", default="")

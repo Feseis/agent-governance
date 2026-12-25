@@ -70,25 +70,25 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 
 只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令与 PowerShell `Select-Object` 只读别名 `select`；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
 治理脚本按“子命令 + 参数实例”声明效果（选项重复取最后值、`allow_abbrev=False`）：
-- `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export/promote-pending` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md/promote-pending` 声明 `agent/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `agent/docs/export`、`agent/view`；`new` 支持 `--section 名称=正文`（可重复）与 `--status` 一次写完整条目；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
+- `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export/promote-pending` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md/promote-pending` 声明 `.agov/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `.agov/docs/export`、`.agov/view`；`new` 支持 `--section 名称=正文`（可重复）与 `--status` 一次写完整条目；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
 - `mode.py`：仅 `get`/`classify`/`explain`/`--help` 放行，`set/reset` 为 `state`；
 - `pending.py`：`add`/`list` 为 `read`（仅追加独立挂起账本，plan 可用；build 的 `add --kind proposed|todo` 由 gate 归 `R-PENDING-PROPOSED` 拒绝）；`resolve`/`drop` 为 `write` 且声明目标为空（仅 build 放行）；其他子命令 `exec`；`-h/--help` 放行；
 - `proc_guard.py`：仅 `check --read-only`（可带 `--ignore-stale`）放行，`check`/`record`/`clear` 为 `state`；
-- `doctor.py`、`sqlite_ro.py`、`selftest.py`、`agent/docs/selftest_docs.py`、`scripts/verify.py`、`scripts/check_knowledge.py`：诊断/受控只读脚本，`read` 且无写盘副作用；`-h/--help` 放行；直接 `sqlite3` 不在只读表（CLI 点命令、`-cmd`、`writefile()`、多语句无法静态约束），plan 下拒绝并提示改用 `sqlite_ro.py`；
-- `scripts/install.py`：`--dry-run`/`--help` 为 `read`；其余按 `--target`、`--only`、`--host` 声明写面，`--target .` 或 `--only hook` 写 `agent/hook` 命中受保护；`--only docs` 在 build 放行；缺/动态 target 走 `R-UNRESOLVED-TARGET`；
+- `doctor.py`、`sqlite_ro.py`、`selftest.py`、`.agov/docs/selftest_docs.py`、`scripts/verify.py`、`scripts/check_knowledge.py`：诊断/受控只读脚本，`read` 且无写盘副作用；`-h/--help` 放行；直接 `sqlite3` 不在只读表（CLI 点命令、`-cmd`、`writefile()`、多语句无法静态约束），plan 下拒绝并提示改用 `sqlite_ro.py`；
+- `scripts/install.py`：`--dry-run`/`--help` 为 `read`；其余按 `--target`、`--only`、`--host` 声明写面，`--target .` 或 `--only hook` 写 `.agov/hook` 命中受保护；`--only docs` 在 build 放行；缺/动态 target 走 `R-UNRESOLVED-TARGET`；
 - 脚本路径/`python -m` 模块只认仓库内规范脚本（或带产品签名的分发脚本），仓库外同名脚本、影子模块、符号链接别名不冒充；未知脚本、`python -c`、未知 `-m` 模块、裸解释器维持全量 token 扫描与行内字样兜底（fail-closed）。
 - PowerShell `-Command` / `-c` 包装器：内层脚本交给同一 `analyze()` 解析，仅当内层全部分段为 `read`、不含命令替换且不嵌套 `powershell/pwsh` 时判 `read`；内层含写/删/未知、`-EncodedCommand`、`-File` 等维持 `exec`（build 下受保护路径的行内扫描保留）。
 - POSIX shell / cmd 包装器（Codex 常见 `bash -lc "…"`、`sh -c …`、`cmd /c …`）：同样解包后交回 `analyze()`，仅内层全只读才判 `read`；脚本文件、`-s`、裸解释器、`cmd /k` 与嵌套包装器维持 `exec`。不解包会让 plan 下所有只读命令被拒，闸门等于失效。
 - 补丁式写工具（Codex `apply_patch`）：从补丁文本的 `*** Add|Update|Delete File:` 与 `*** Move to:` 取真实写/删目标，按目标判定受保护路径与删除红线；只对名字含 `patch` 的工具生效，`Write/Edit` 正文里出现补丁文本不算目标。
 
-`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符；feedback 的 `policy` 事件另存 `reason`、`hint`、`tool_kind`、`cmd_full` 与 `cmd_len`（`cmd_digest` 兼容保留）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹/日期/指纹×规则分布，读 `audit.1.jsonl`+`audit.jsonl` 两代）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N] [--group]`（`--group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果）；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
+`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符；feedback 的 `policy` 事件另存 `reason`、`hint`、`tool_kind`、`cmd_full` 与 `cmd_len`（`cmd_digest` 兼容保留）。每条记录带 `rules` 规则层指纹（`.agov/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹/日期/指纹×规则分布，读 `audit.1.jsonl`+`audit.jsonl` 两代）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N] [--group]`（`--group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果）；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
 静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed，解释器执行时保留受保护路径行内扫描）；PowerShell `ForEach-Object` 脚本块仅在块内命令全部只读时放行（跨管道断开的 `{... | ...}` 先合并再判定），其他 PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；`xargs` 仅后接只读白名单命令时放行；对抗式绕过请用 OS/容器沙箱。
 `ai_doc.py` 在 plan 下只放行 `--read-only` 形式；非 `--read-only` 的只读子命令在 build 放行。
 `scripts/verify.py`、`scripts/check_knowledge.py` 属诊断脚本，放行；`python -c`、任意自定义脚本、`sh -c` 不静态判定为只读（设计拒绝，需进入 build）。
 网络策略：资料访问（curl/wget/Invoke-WebRequest/iwr/irm 等只读请求，含外网）默认放行，plan/build 都可用（写盘 `-o`/`-OutFile`、上传/POST 按写操作判定）；依赖安装与拉取仍需 `--allow-download` 或 `allow_network`。`gh` 仅只读子命令（auth status、repo/pr/issue/release/run view|list）、`node --version`、`du`、`tasklist` 等纳入只读白名单。
 删除红线按分段解析：一次可点名多个具体文件；禁止目录、通配符、递归、受保护路径；重定向（如 `2>/dev/null`）与后续 `; ls dir` 不再影响删除目标判定。
 
-**plan 是单向门**：`mode.py` 本身在受保护路径里，agent 在 plan 与 build 下都无法改动治理文件。出口只有两个——用户下一条以 `do`（或 `/do`）结尾的消息（`UserPromptSubmit` 重设），或人工在终端执行 `mode.py set`（会写成通配会话 `*`）。该只读约束同样适用于源仓库自举与升级：改 `agent/hook` 由人工终端 `git apply <补丁>` 后运行 `tools/release.py`，或人工编辑；`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 下只做 `--only docs` 与文档数据。
+**plan 是单向门**：`mode.py` 本身在受保护路径里，agent 在 plan 与 build 下都无法改动治理文件。出口只有两个——用户下一条以 `do`（或 `/do`）结尾的消息（`UserPromptSubmit` 重设），或人工在终端执行 `mode.py set`（会写成通配会话 `*`）。该只读约束同样适用于源仓库自举与升级：改 `.agov/hook` 由人工终端 `git apply <补丁>` 后运行 `tools/release.py`，或人工编辑；`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 下只做 `--only docs` 与文档数据。
 
 ## 事件约定
 
@@ -117,7 +117,7 @@ payload / data / event_data             -> 包裹层，会自动展开
       {
         "matcher": "*",
         "hooks": [
-          { "type": "command", "command": "python agent/hook/gate.py" }
+          { "type": "command", "command": "python .agov/hook/gate.py" }
         ]
       }
     ]
@@ -129,9 +129,9 @@ payload / data / event_data             -> 包裹层，会自动展开
 
 **Codex**（项目级 `.codex/hooks.json`，本仓库已带一份 `assets/hooks/codex.json` 的同款）：`PreToolUse` 与 `UserPromptSubmit` 分别执行 `gate.py` 与 `mode.py set --stdin-json`。打包模板同时提供 POSIX `command` 与 PowerShell `commandWindows`：从 Git 根目录定位脚本、过滤 Microsoft Store 的 `python.exe` 别名、以 `-X utf8` 执行并回传退出码。两条额外要求：**必须用 `/hooks` 信任**，命令串改动（哈希变化）会让信任失效并静默跳过；只支持带 hooks 的 Codex 版本。
 
-**Trae**（项目级 `.trae/hooks.json`，本仓库已带一份；模板同打包产物 `assets/hooks/trae.json`）：两个事件使用 PowerShell 命令，从 Git 根目录定位 `agent/hook/`（非 Git 回落到当前目录），过滤 `Microsoft\WindowsApps` 下的 `python.exe`，设置 `$env:AGENT_KIT_HOST='1'` 后以 `-X utf8` 执行，并用 `exit $LASTEXITCODE` 回传退出码（0 放行、2 阻断）。`install.py --host trae` 会把旧版 `$env:AGENT_KIT_HOST='1'; py -3 ...` 命令原位升级并保留同组其他 hook；macOS/Linux 需把命令改写成 POSIX 形式（`AGENT_KIT_HOST=1 python3 -X utf8 ...`）。
+**Trae**（项目级 `.trae/hooks.json`，本仓库已带一份；模板同打包产物 `assets/hooks/trae.json`）：两个事件使用 PowerShell 命令，从 Git 根目录定位 `.agov/hook/`（非 Git 回落到当前目录），过滤 `Microsoft\WindowsApps` 下的 `python.exe`，设置 `$env:AGENT_GOVERNANCE_HOST='1'` 后以 `-X utf8` 执行，并用 `exit $LASTEXITCODE` 回传退出码（0 放行、2 阻断）。`install.py --host trae` 会把旧版 `$env:AGENT_GOVERNANCE_HOST='1'; py -3 ...` 命令原位升级并保留同组其他 hook；macOS/Linux 需把命令改写成 POSIX 形式（`AGENT_GOVERNANCE_HOST=1 python3 -X utf8 ...`）。
 
-**WorkBuddy**（**用户级** `settings.json`：`$WORKBUDDY_CONFIG_DIR` 优先，未设置时写入所有已存在的配置目录——AI 版 `~/.workbuddy-ai`、CN 版 `~/.workbuddy`；桌面端 CLI 以 `--setting-sources user` 启动，项目级 `<repo>/.codebuddy/settings.json` 不参与加载）：安装器把 hook 合并写入 `hooks` 键并保留其他设置（首次写入备份 `settings.json.bak-<摘要>`）；接入 `PreToolUse`（`gate.py`）与 `UserPromptSubmit`（`mode.py set --stdin-json`）两个事件，并设置 `AGENT_KIT_HOST=1`、`AGENT_KIT_ADAPTER=workbuddy`。Windows 上命令由 WorkBuddy 内置 Git Bash 执行，必须写 bash 语法：
+**WorkBuddy**（**用户级** `settings.json`：`$WORKBUDDY_CONFIG_DIR` 优先，未设置时写入所有已存在的配置目录——AI 版 `~/.workbuddy-ai`、CN 版 `~/.workbuddy`；桌面端 CLI 以 `--setting-sources user` 启动，项目级 `<repo>/.codebuddy/settings.json` 不参与加载）：安装器把 hook 合并写入 `hooks` 键并保留其他设置（首次写入备份 `settings.json.bak-<摘要>`）；接入 `PreToolUse`（`gate.py`）与 `UserPromptSubmit`（`mode.py set --stdin-json`）两个事件，并设置 `AGENT_GOVERNANCE_HOST=1`、`AGENT_GOVERNANCE_ADAPTER=workbuddy`。Windows 上命令由 WorkBuddy 内置 Git Bash 执行，必须写 bash 语法：
 
 ```json
 {
@@ -139,14 +139,14 @@ payload / data / event_data             -> 包裹层，会自动展开
     "PreToolUse": [
       {
         "hooks": [
-          { "type": "command", "command": "AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy python -X utf8 agent/hook/gate.py" }
+          { "type": "command", "command": "AGENT_GOVERNANCE_HOST=1 AGENT_GOVERNANCE_ADAPTER=workbuddy python -X utf8 .agov/hook/gate.py" }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy python -X utf8 agent/hook/mode.py set --stdin-json" }
+          { "type": "command", "command": "AGENT_GOVERNANCE_HOST=1 AGENT_GOVERNANCE_ADAPTER=workbuddy python -X utf8 .agov/hook/mode.py set --stdin-json" }
         ]
       }
     ]
@@ -167,7 +167,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 
 本版 Codex 接线将授权绑定到 UserPromptSubmit 和 PreToolUse 中的会话、轮次标识。缺少标识、不同轮次或冲突的消息均按 plan 处理。PermissionRequest 只记录请求，PostToolUse 只记录宿主报告，输出和审批未知时留空。诊断只关联同一调用标识，不从允许、权限模式或接线文件推断实际权限。运行状态无法写入时从宿主输出查看失败。SubagentStart 与压缩后的 SessionStart 只注入只读摘要。宿主接线变更需人工复核并重新信任。
 
-运行 python agent/hook/doctor.py --diagnostic 查看版本化证据。--stats 与 --denies 继续读取规则分布和拒绝原因，旧审计仍可读取；--group 按规则/指纹/命令形态聚合拒绝并标出只读命令误拒候选，--json 输出结构化结果，二者都读 `audit.1.jsonl` 与 `audit.jsonl` 两代。
+运行 python .agov/hook/doctor.py --diagnostic 查看版本化证据。--stats 与 --denies 继续读取规则分布和拒绝原因，旧审计仍可读取；--group 按规则/指纹/命令形态聚合拒绝并标出只读命令误拒候选，--json 输出结构化结果，二者都读 `audit.1.jsonl` 与 `audit.jsonl` 两代。
 
 ## 宿主工具覆盖检查
 
@@ -200,7 +200,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 
 ## 状态文件
 
-默认放在 git 目录（`<repo>/.git/agent-kit/`）：不进版本库，每个 worktree 各自独立。不是 git 仓库时回落到 `agent/state/`。可用 `AGENT_KIT_STATE` 覆盖；若 Hook 跑在沙箱里写不进 `.git`，就把它设成 `agent/state`。
+默认放在 git 目录（`<repo>/.git/agent-governance/`）：不进版本库，每个 worktree 各自独立。不是 git 仓库时回落到 `.agov/state/`。可用 `AGENT_GOVERNANCE_STATE` 覆盖；若 Hook 跑在沙箱里写不进 `.git`，就把它设成 `.agov/state`。
 
 | 路径 | 内容 |
 |---|---|
@@ -214,9 +214,9 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 
 人工命令：`mode.py get` 看 manual 与各会话槽摘要；`mode.py get --session <id>` 看该会话有效状态；`mode.py reset` 强制全部回 plan。
 
-`protected_paths` 默认 `.git`、`agent/hook`、`agent/state`；**所有模式**下触碰它们的写操作都被拒（只放行查看与诊断命令），实际状态目录也会动态纳入保护——这条封住了"agent 自己改 state / hook / config 提权"的路径。
+`protected_paths` 默认 `.git`、`.agov/hook`、`.agov/state`；**所有模式**下触碰它们的写操作都被拒（只放行查看与诊断命令），实际状态目录也会动态纳入保护——这条封住了"agent 自己改 state / hook / config 提权"的路径。
 
-`agent/knowledge` 不在 `protected_paths`：plan 下写操作照常被拒（`R-PLAN-WRITE`），build 授权轮内允许 agent 迭代更新；内容边界由知识库维护协议约束（只沉淀可复用原则、改条目同步 `00-索引.md`、项目规范优先）。
+`.agov/knowledge` 不在 `protected_paths`：plan 下写操作照常被拒（`R-PLAN-WRITE`），build 授权轮内允许 agent 迭代更新；内容边界由知识库维护协议约束（只沉淀可复用原则、改条目同步 `00-索引.md`、项目规范优先）。
 
 ## 自反馈事件流与诊断
 
@@ -231,18 +231,18 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 ## 排障
 
 - 被拒但不知道原因：gate 加 `--explain` 运行、`mode.py explain "<消息>"` 看判 plan 的原因码，或在 `audit.jsonl` 里搜 `"decision":"deny"`。
-- 怀疑根本没接上：`python agent/hook/doctor.py`。
-- 看放行/拒绝统计：`python agent/hook/doctor.py --stats`。
-- 看拒绝聚合与误拒候选：`python agent/hook/doctor.py --denies --group --since <时间窗>`（`--json` 取结构化结果，读两代审计）。
+- 怀疑根本没接上：`python .agov/hook/doctor.py`。
+- 看放行/拒绝统计：`python .agov/hook/doctor.py --stats`。
+- 看拒绝聚合与误拒候选：`python .agov/hook/doctor.py --denies --group --since <时间窗>`（`--json` 取结构化结果，读两代审计）。
 - 判定过严：先跑 `selftest.py`，确认是用例没覆盖还是规则写错。
 - 依赖安装授权：`mode.py set --msg "... do" --allow-download`，或改 `config.json` 的 `allow_network`；资料访问默认已放行，无需授权。
 
 ## 自检
 
 ```
-python agent/hook/selftest.py
+python .agov/hook/selftest.py
 ```
 
-Windows 上若 `python` 是应用商店占位符，用 `py -3 agent\hook\selftest.py`。
+Windows 上若 `python` 是应用商店占位符，用 `py -3 .agov\hook\selftest.py`。
 
 107 组全过才允许装进宿主。用例名称和验收条件见 `selftest.py`，包括并发取号、损坏账本、补丁目标、中文执行行、进程探测失败、消息证据和提示预算。
