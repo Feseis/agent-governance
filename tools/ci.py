@@ -365,6 +365,17 @@ def smoke_install(pkg: Path, parent: Path) -> None:
         entry = json.loads(trae_upgraded)["hooks"][event][0]["hooks"][0]
         if entry.get("timeout") != 30:
             raise CiError("Trae 接线升级未同步 timeout：%s（%r）" % (event, entry.get("timeout")))
+        if "AGENT_KIT_ADAPTER = 'trae'" not in entry.get("command", ""):
+            raise CiError("Trae 接线升级未写入 AGENT_KIT_ADAPTER=trae：%s" % event)
+    trae_noadapter = json.loads(trae_upgraded)
+    for event in ("UserPromptSubmit", "PreToolUse"):
+        cmd = trae_noadapter["hooks"][event][0]["hooks"][0]["command"]
+        trae_noadapter["hooks"][event][0]["hooks"][0]["command"] = cmd.replace(
+            "$env:AGENT_KIT_ADAPTER = 'trae'; ", "")
+    trae_path.write_text(json.dumps(trae_noadapter), encoding="utf-8")
+    run("原位升级未声明 adapter 的 Trae 接线", trae_upgrade)
+    if json.loads(trae_path.read_bytes()) != json.loads(trae_expected):
+        raise CiError("未声明 adapter 的 Trae 接线升级结果异常")
     run("重复执行 Trae 接线升级", trae_upgrade)
     if trae_path.read_bytes() != trae_upgraded:
         raise CiError("重复升级修改了 Trae 接线")

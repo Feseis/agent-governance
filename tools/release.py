@@ -30,6 +30,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -327,6 +328,19 @@ def auto_commit_changes(message: str) -> str:
     return short
 
 
+def _product_dirty(product: Path) -> list:
+    """只读检查产物仓库未提交改动；非 git/无 git/异常返回空。"""
+    if not (product / ".git").exists():
+        return []
+    try:
+        proc = _run(["git", "-C", str(product), "status", "--porcelain"], timeout=8)
+    except Exception:
+        return []
+    if proc.returncode != 0:
+        return []
+    return [ln for ln in (proc.stdout or "").splitlines() if ln.strip()]
+
+
 def print_final_block(hosts: list, product: Path, failed: bool = False,
                       dry_run: bool = False, commit_hash: str = "",
                       auto_commit: bool = True) -> None:
@@ -367,6 +381,11 @@ def print_final_block(hosts: list, product: Path, failed: bool = False,
     print('    py -3 "%s\\scripts\\install.py" --skill-dir "%s" --target <目标仓库> --only hook,docs --force --host none' % (product_s, product_s))
     print('    py -3 "%s\\scripts\\install.py" --skill-dir "%s" --target <目标仓库> --host codex' % (product_s, product_s))
     print("    （其他宿主把 --host codex 换成 trae / workbuddy；升级后运行 selftest.py、selftest_docs.py、verify.py --inventory 与 doctor.py）")
+    product_dirty = _product_dirty(product)
+    if product_dirty:
+        print("  4) 产物仓库有未提交改动（%d 项），分发前提交：" % len(product_dirty))
+        print('    git -C "%s" add -A' % product_s)
+        print('    git -C "%s" commit -m "chore: 同步 %s 产物"' % (product_s, time.strftime("%Y-%m-%d")))
 
 
 def main() -> int:

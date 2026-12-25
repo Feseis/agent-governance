@@ -258,12 +258,19 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -
     return "；".join(messages) if messages else "已存在，未改动"
 
 
+def _strip_adapter(cmd: str) -> str:
+    """去掉命令里的 AGENT_KIT_ADAPTER 声明，用于匹配旧版未声明 adapter 的分发命令。"""
+    text = str(cmd or "")
+    text = re.sub(r"AGENT_KIT_ADAPTER=\S+\s+", "", text)
+    text = re.sub(r"\$env:AGENT_KIT_ADAPTER\s*=\s*'[^']*';\s*", "", text)
+    return text
+
+
 def merge_host_hook(host: str, event: str, bucket: list, group: dict) -> bool:
     """原位升级已分发的命令，保留同组的其他 hook 和用户配置；重复的旧分发条目收敛为一条。"""
     desired = group["hooks"][0]
     known_commands = LEGACY_HOOK_COMMANDS[host].get(event, set()) | {desired["command"]}
-    if host in ("codex", "workbuddy"):
-        known_commands.add(desired["command"].replace(" AGENT_KIT_ADAPTER=%s" % host, ""))
+    known_norm = {_strip_adapter(c) for c in known_commands}
     fields = HOST_COMMAND_FIELDS[host]
     matched = None
     changed = False
@@ -277,7 +284,8 @@ def merge_host_hook(host: str, event: str, bucket: list, group: dict) -> bool:
         kept_entries = []
         for entry in entries:
             if (isinstance(entry, dict) and entry.get("type") == "command"
-                    and entry.get("command") in known_commands):
+                    and (entry.get("command") in known_commands
+                         or _strip_adapter(entry.get("command")) in known_norm)):
                 if matched is None:
                     matched = entry
                     kept_entries.append(entry)

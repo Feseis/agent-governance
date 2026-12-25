@@ -71,7 +71,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 python agent/hook/selftest.py              # 107/107 通过
 python agent/hook/doctor.py                # 判定通过，最近 10 分钟有宿主调用记录
 python agent/hook/doctor.py --feedback     # 自反馈事件摘要与四类诊断（只读；未触发/未覆盖/记录丢失/宿主异常）
-python agent/hook/feedback.py summary      # 直接读本地自反馈事件流（只读聚合）
+python agent/hook/feedback.py summary      # 直接读本地自反馈事件流（宿主/会话调用分布与诊断）
 python agent/docs/ai_doc.py check          # 0 项不通过（结构校验）
 python agent/docs/ai_doc.py check --doc <编号>  # 单条收尾校验（只读加 --read-only；派生过期给出重建命令）
 python agent/docs/ai_doc.py --read-only brief  # 会话启动视图，可按需加 --task "关键词" 或 --path 相对路径

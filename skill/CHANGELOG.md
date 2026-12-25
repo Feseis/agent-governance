@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（下游评审反馈修复：授权来源证据、诊断窗口、全宿主识别与只读扩展优先级）
+
+- 改动：① 规则层补丁 `tools/feedback-auth-diagnostics.patch`（已登记 `tools/pending-patches.txt`，待人工终端应用）：`_common.py` 新增 `effective_slot()` 单一槽选择/来源（`effective_mode` 委托），`host_adapter()` 识别 `trae`，`classify_tool` 调整顺序（`readonly_tools` 只扩展 consult，不降级 write/shell/delegate），`feedback_write(cfg=)`/`emit(cfg=)` 复用调用方配置，audit auth 增 `override`；`gate.py` workbuddy/legacy 共用 `effective_slot`（legacy/Trae 有槽时 `auth.source=slot` 并带 `msg_sha/slot_ts`，手工 `--mode` 记真实来源并带 `override`）；`mode.py` 单次读配置并传入各 `feedback_write`；`feedback.py` 新增 `audit_snapshot()`，`lost` 仅统计 audit 两代窗口内缺失、窗口外/无 audit 记 `expired`，`untriggered` 需最新 prompt 后有 `host=true` 审计（纯文本轮不误报），聚合增 `hosts` 宿主分布并在 summary 输出；`doctor.py` 按用户级 settings.json（`WORKBUDDY_CONFIG_DIR` 优先）判断 WorkBuddy 覆盖并同步文案；`agent/hook/README.md` 补 `feedback.py`/`host_runtime.py` 与自反馈章节；`selftest.py` 扩用例 43/107（保持 107）；`tools/check_consistency.py` 增 hook 模块/README 守卫（随补丁原子生效）。② Trae 模板 `.trae/hooks.json` 增加 `AGENT_KIT_ADAPTER='trae'`；`skill/scripts/install.py` 用去 adapter 归一匹配三宿主旧命令；`tools/ci.py` 增 Trae adapter 升级断言与无 adapter 旧模板边界；`skill/scripts/verify.py` 提示产物仓库未提交改动；`tools/release.py` 指令块追加产物仓库提交命令。③ 文档同步：`skill/references/02`、`docs/使用说明书.md`、`README.md`、`skill/SKILL.md`、`prompts/06-反馈.md`；新增决策 D-043。
+- 升级：源仓库人工终端运行 `py -3 tools/release.py`（应用综合补丁 → 校验 → 重建产物 → 全宿主更新 → 自动提交；产物仓库如仍有未提交改动按指令块提交）；下游用新版产物 `install.py --target . --only hook,docs --force --host none` 与 `--host trae|codex|workbuddy` 同步并重启宿主；Trae 升级后命令含 `AGENT_KIT_ADAPTER='trae'`，需重新确认信任。
+- 验证：临时副本应用补丁后 `selftest.py`（107/107）、`selftest_docs.py`（37/37）、`check_consistency.py`、`compileall`、`tools/ci.py` 全部通过；源仓库 `selftest.py` 107/107、`selftest_docs.py` 37/37、`check_consistency.py`、`ai_doc.py check`。
+
 ## 2026-12-25（P-055 自反馈按会话统计工具调用次数）
 
 - 改动：① 规则层补丁 `tools/p055-feedback-calls.patch`（已登记 `tools/pending-patches.txt`，待人工终端应用）：`_common.py` 的 `policy` 反馈事件补 `session` 指纹；`feedback.py` 聚合新增 `calls_by_session` 与 `call_counts`（会话数/总调用/均值/最大/分布桶 1、2-5、6-10、11-20、21+），`summary` 输出「会话调用」行，`export` 同步带出；`selftest.py` 扩断言（保持 107）。② 修正补丁 `tools/p055-feedback-selftest-fix.patch`（同上清单）：`selftest.py` 用例 107 的会话调用断言改为与「带 `session` 的 `policy` 事件数」比对（无 `session` 的 `R-GATE-NOEVENT` 事件不计入），并校验不超过工具调用总数。③ 文档同步：`prompts/06-反馈.md` 的取数说明与 F 节增加按会话调用次数分布要求（旧事件无 `session` 字段不计入需注明）；`docs/使用说明书.md` 状态文件表同步；`agent/docs` M-001 步骤 3 的 F 维度补按 session 统计口径。

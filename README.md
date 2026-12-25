@@ -114,7 +114,7 @@ __pycache__/
 - `verify` 是会执行的命令，只写你自己信任的内容；它证明"结论仍成立"，不证明"结论正确"。
 - 删除红线只判定"是否显式点名具体文件"（不含目录/通配/递归），不判断该文件是否重要——重要性请写进 `config.json` 的 `protected_paths`。
 - 宿主 Hook 覆盖不全：Trae 实测 `DeleteFile` 不触发 PreToolUse，可在 plan 下删除文件，绕过删除红线与写保护；`TodoWrite`、`Agent` 外层也不触发，但前者不碰文件系统、后者子代理内部的写工具仍受控。未覆盖的写/删工具必须在宿主侧禁用、开启审批或用 OS 只读权限/沙箱隔离；Trae 的 `deleteToolApproval` 兜底步骤见 `skill/references/05-宿主权限兜底.md`。
-- Codex 边界：本机审计已观察到 `apply_patch` 事件，其他版本和环境需分别核实，未覆盖时靠 Codex 审批/沙箱；Codex 的沙箱与审批是启动期设定，`do` 只决定 hook 判定、不会放宽沙箱；shell 工具常被包成 `bash -lc "…"`，闸门已解包（只读命令在 plan 下放行）；授权按会话+轮次绑定，同轮问答/续跑回复不改写槽并提示不授予写权限；`/hooks` 命令串变化会静默失效，hook 失败可能以非 2 退出 fail-open；`doctor.py --feedback` 与 `feedback.py summary` 区分未触发/工具未覆盖/记录丢失/宿主异常。
+- Codex 边界：本机审计已观察到 `apply_patch` 事件，其他版本和环境需分别核实，未覆盖时靠 Codex 审批/沙箱；Codex 的沙箱与审批是启动期设定，`do` 只决定 hook 判定、不会放宽沙箱；shell 工具常被包成 `bash -lc "…"`，闸门已解包（只读命令在 plan 下放行）；授权按会话+轮次绑定，同轮问答/续跑回复不改写槽并提示不授予写权限；`/hooks` 命令串变化会静默失效，hook 失败可能以非 2 退出 fail-open；`doctor.py --feedback` 与 `feedback.py summary` 区分未触发/工具未覆盖/记录丢失/过期未核对/宿主异常并输出宿主与按会话调用分布。
 - WorkBuddy 边界：宿主对 hook 超时/启动失败会阻断工具，但脚本非 0/非 2 退出或宿主内部异常时可能 fail-open（脚本自身仍 fail-closed 退出码 2）；`PreToolUse` 工具覆盖需按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针，未覆盖工具靠宿主沙箱/审批兜底；`Agent`、`DeferExecuteTool`、`mcp__*` 在 plan 仍按未知拒绝，只读插件发现/咨询类（`CONSULT_TOOLS` 与 `readonly_tools`）放行并记审计、委托类仅 `delegate_readonly_adapters` 登记后放行，`TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`/`TaskOutput`/`TaskStop`、`ViewImage`、`present_files`、`show_widget`、`widget_guidelines` 已加入只读白名单放行（不写仓库文件）；退出码 2 时优先读 stdout JSON 的 `reason`（适配层已并入规则号与 `hint`，审计保留原始 `reason`）。
 - 效果未经基准测试：本套只保证机制可执行，不保证提升任务成功率。
 

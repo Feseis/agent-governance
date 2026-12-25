@@ -92,6 +92,25 @@ def _protected_dirty(target: Path) -> list:
     return [ln for ln in proc.stdout.splitlines() if ln.strip()]
 
 
+def _skill_repo_dirty(skill_root: Path) -> list:
+    """只读检查技能包仓库（产物目录）是否有未提交改动；非 git/无 git/异常跳过。"""
+    if not (skill_root / ".git").exists():
+        return []
+    git = shutil.which("git")
+    if not git:
+        return []
+    try:
+        proc = subprocess.run(
+            [git, "-C", str(skill_root), "status", "--porcelain"],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=8)
+    except Exception:
+        return []
+    if proc.returncode != 0:
+        return []
+    return [ln for ln in proc.stdout.splitlines() if ln.strip()]
+
+
 def workspace_kind(target: Path) -> str:
     """区分独立目录、主工作区与使用 commondir 的关联工作树。"""
     git_meta = target / ".git"
@@ -500,6 +519,9 @@ def main() -> int:
         preview = "、".join(ln.strip() for ln in dirty[:5])
         more = " 等 %d 处" % len(dirty) if len(dirty) > 5 else ""
         warnings.append("受保护路径有未提交改动：%s%s（规则层/治理文件变更请在人工终端核对并提交，仅提示）" % (preview, more))
+    skill_dirty = _skill_repo_dirty(skill_root)
+    if skill_dirty:
+        warnings.append("技能包仓库工作树有未提交改动：%d 项（避免以未提交状态分发）" % len(skill_dirty))
     if warnings:
         print("\n提示（不影响判定）：")
         for w in warnings:
