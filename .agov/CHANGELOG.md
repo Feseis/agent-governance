@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-26（修复双击 .cmd 在中文字符页下乱码报错）
+
+- 改动：`tools/release.cmd` 与 `skill/assets/install.cmd` 改为纯 ASCII 文案 + CRLF（去掉批处理内中文 echo，保留 `chcp 65001` 供 Python 中文输出）；原因是 UTF-8 中文在 cmd.exe 按 GBK 解析时出现「'F8' 不是内部或外部命令」「'旂敤' 不是内部或外部命令」并可能打断发布流程。产物打包仍统一转 CRLF，ASCII 内容不变。
+- 升级：在源仓库重新双击 `tools/release.cmd` 完成本轮发布；下游目标项目重新复制 `agent-governance-installer/` 后双击 `install.cmd`。
+- 验证：隔离副本 `cmd /c release.cmd` 正常调用 `release.py`（退出码 0、无乱码错误）；打包后 `install.cmd` 校验为 ASCII+CRLF，隔离目标实测旧 `agent/`→`.agov/` 迁移、自定义 knowledge 保留、AGENTS.md 改写、宿主接线升级与自检 107/107 通过。
+
 ## 2026-12-25（改名 agent-governance：.agov 隐藏目录、installer 产物与 fall 解绑）
 
 - 改动：项目名 agent-kit→agent-governance、安装目录 agent/→.agov/、产物 agent-kit-skill→agent-governance-installer，环境变量 AGENT_KIT_*→AGENT_GOVERNANCE_*，默认 `protected_paths` 改为 `.git`、`.agov/hook`、`.agov/state`；全部脚本/模板/文档/示例/标识页路径同步改为 `.agov`（隐藏目录不可作 Python 包名，移除 `python -m agent.*` 模块入口，统一脚本路径调用；固定注入预算 400→420 字）。`tools/release.py` 彻底解绑 fall：删除 `.release-target`、默认目标、`--target/--apply-target` 与下游指令块，只做补丁应用/校验/重建产物/更新宿主/提交推送；`tools/release.cmd` 双击运行。产物根新增 `install.cmd`（CRLF）：把 `agent-governance-installer/` 复制到目标仓库根目录后双击，自动以包上一级目录为目标安装 `.agov/`、升级宿主接线并校验；`skill/scripts/install.py` 自动迁移旧 `agent/`→`.agov/`（保留自定义 knowledge、改写 AGENTS.md 旧路径、删除旧目录、迁移旧状态目录）并归一名识别历史宿主命令。规则层改名以补丁 `tools/rename-to-agov.patch` 交人工终端应用；文档同步 README、AGENTS 及模板/示例、使用说明书、SKILL、references、prompts、CHANGELOG、对外标识页 `what-is-agent-governance.html`，新增决策 D-054。
