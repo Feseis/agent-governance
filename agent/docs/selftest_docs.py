@@ -1634,6 +1634,92 @@ def _():
         raise AssertionError("预览模板脚本块数量异常")
 
 
+@case("40 new 一次写入章节与状态：--section/--status 校验、缺段占位、单次 create rev")
+def _():
+    reset_export()
+    seed()
+    code, out = run(A.cmd_new, kind="todo", title="一次写入完整待办",
+                    status="待办", section=["目标=补齐邻材编辑 UI", "验收=可增删变体并保存"],
+                    anchor="agent/docs/ai_doc.py", verify=None, no_dump=False)
+    eq(code, 0, out)
+    eq(out.strip(), "T-001", "分配编号")
+    with contextlib.closing(A.connect()) as conn:
+        doc = conn.execute("SELECT * FROM doc WHERE id='T-001'").fetchone()
+        eq(doc["status"], "待办", "初始状态")
+        eq(doc["anchor"], "agent/docs/ai_doc.py", "锚点")
+        rows = conn.execute("SELECT heading,body FROM section WHERE doc_id='T-001' ORDER BY seq").fetchall()
+        eq([(r["heading"], r["body"]) for r in rows],
+           [("目标", "补齐邻材编辑 UI"), ("验收", "可增删变体并保存")], "章节正文")
+        revs = conn.execute("SELECT op,payload FROM rev WHERE doc_id='T-001'").fetchall()
+        eq(len(revs), 1, "单次 create rev")
+        eq(json.loads(revs[0]["payload"]).get("sections"), ["目标", "验收"], "rev 记录章节")
+
+    code, out = run(A.cmd_new, kind="todo", title="缺段仍占位", status=None,
+                    section=["目标=只给目标"], anchor=None, verify=None, no_dump=True)
+    eq(code, 0, out)
+    with contextlib.closing(A.connect()) as conn:
+        rows = conn.execute("SELECT heading,body FROM section WHERE doc_id='T-002' ORDER BY seq").fetchall()
+        eq([(r["heading"], r["body"]) for r in rows],
+           [("目标", "只给目标"), ("验收", A.PLACEHOLDER)], "缺段占位")
+
+    for kwargs, label in (
+            (dict(status="非法状态"), "非法状态"),
+            (dict(status="生效"), "类型不允许状态"),
+            (dict(section=["没有等号"]), "section 缺等号"),
+            (dict(section=["目标="]), "section 空正文"),
+            (dict(section=["目标=a", "目标=b"]), "section 重复")):
+        base = dict(kind="todo", title="x", status=None, section=None, anchor=None,
+                    verify=None, no_dump=True)
+        base.update(kwargs)
+        code, out = run(A.cmd_new, **base)
+        eq(code, 2, label + " 应拒绝")
+    reset_export()
+
+
+@case("41 promote-pending 把 open proposed 转正为 T-xxx 并自动 resolve，幂等且不误转其他类型")
+def _():
+    reset_export()
+    seed()
+    state = A._pending_state_path()
+    state.mkdir(parents=True, exist_ok=True)
+    ledger = state / "pending.jsonl"
+    ledger.write_text("\n".join([
+        json.dumps({"ev": "add", "id": "P-001", "kind": "proposed",
+                    "text": "补邻材变体编辑 UI", "target": "agent/docs/ai_doc.py",
+                    "ts": "2026-12-25T10:00:00"}, ensure_ascii=False),
+        json.dumps({"ev": "add", "id": "P-002", "kind": "proposed",
+                    "text": "补一次写入参数", "target": "", "ts": "2026-12-25T10:00:01"},
+                   ensure_ascii=False),
+        json.dumps({"ev": "add", "id": "P-003", "kind": "deferred",
+                    "text": "以后再说", "target": "", "ts": "2026-12-25T10:00:02"},
+                   ensure_ascii=False),
+    ]) + "\n", encoding="utf-8")
+    code, out = run(A.cmd_promote_pending, id=[], no_dump=False)
+    eq(code, 0, out)
+    if "P-001 -> T-001" not in out or "P-002 -> T-002" not in out:
+        raise AssertionError("转正映射异常：%s" % out)
+    with contextlib.closing(A.connect()) as conn:
+        rows = conn.execute("SELECT id,title,status,anchor FROM doc WHERE kind='todo' ORDER BY id").fetchall()
+        eq([(r["id"], r["title"], r["status"], r["anchor"]) for r in rows],
+           [("T-001", "补邻材变体编辑 UI", "待办", "agent/docs/ai_doc.py"),
+            ("T-002", "补一次写入参数", "待办", None)], "转正条目")
+        body = conn.execute("SELECT body FROM section WHERE doc_id='T-001' AND heading='目标'").fetchone()["body"]
+        if "来源：挂起项 P-001" not in body or "目标路径：agent/docs/ai_doc.py" not in body:
+            raise AssertionError("转正正文缺来源/目标：%s" % body)
+    lines = [json.loads(x) for x in ledger.read_text(encoding="utf-8").splitlines() if x.strip()]
+    resolved = {x["id"]: x.get("ref") for x in lines if x["ev"] == "resolve"}
+    eq(resolved, {"P-001": "T-001", "P-002": "T-002"}, "自动 resolve 引用")
+    code, out = run(A.cmd_promote_pending, id=[], no_dump=True)
+    eq(code, 0, out)
+    if "没有待转正" not in out:
+        raise AssertionError("二次执行应幂等：%s" % out)
+    code, out = run(A.cmd_promote_pending, id=["P-003"], no_dump=True)
+    eq(code, 2, "非 proposed 指定应拒绝")
+    with contextlib.closing(A.connect()) as conn:
+        eq(conn.execute("SELECT COUNT(*) c FROM doc WHERE kind='todo'").fetchone()["c"], 2, "未新增重复条目")
+    reset_export()
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:

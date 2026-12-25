@@ -48,7 +48,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 3. **非常规约定与代码风格**：只写"读代码看不出来"的，代码风格给一段正例；
 4. **边界**：✅ 可做 / ⚠️ 先问 / 🚫 不做；不可逆动作先确认；
 5. **被拒了怎么办**：一句话——被 hook 拒绝就停，给出方案或提问，不得换写法绕过。
-6. **收尾判断**：模板固定写入——按内容性质做三问（与是否改代码/是否 build/是否 plan 无关，含外部教程/调研提炼的可复用技法）；先查目标库 `00-索引.md`；遗留项/后续动作（占位入口、延后取舍、已知限制、框架缺陷、用户说以后做、被 plan 拒的检查）用挂起账本 `pending.py` 或 todo 记录，发现即记、不得只写进决策后果/回复；plan 可用 `pending.py add/list` 登记，build 开头/交付前 drain（转 T-xxx/D-/知识库或带理由 drop）；回执固定四行（docs/knowledge/todo/审查/场景，无则写无，plan 写待写入，todo 可写 P-xxx 挂起项），禁止只写「无需沉淀」；详见 `references/03-文档资产.md`。
+6. **收尾判断**：模板固定写入——按内容性质做三问（与是否改代码/是否 build/是否 plan 无关，含外部教程/调研提炼的可复用技法）；先查目标库 `00-索引.md`；遗留项/后续动作（占位入口、延后取舍、已知限制、框架缺陷、用户说以后做、被 plan 拒的检查）发现即记、不得只写进决策后果/回复：plan 用挂起账本 `pending.py add --kind proposed`（旧 `todo` 兼容），build 直接 `ai_doc.py new --kind todo --section 目标=... --section 验收=...`（可加 `--status`）或 `ai_doc.py promote-pending` 把 proposed 转 T-xxx 并自动 `resolve --ref`（ref 必填）；pending 只留本轮未闭环项（blocked-check/本轮占位/defect），build 不新增 proposed；回执固定四行（docs/knowledge/todo/审查/场景，无则写无，plan 写待写入，build 的 todo 写 T-xxx），禁止只写「无需沉淀」；详见 `references/03-文档资产.md`。
 7. **复述对齐**：模板固定写入——接到需求先复述理解与边界，确认后再动手；`verify.py` 以建议项检查 AGENTS.md 是否包含该规则。
 8. **根因/重构原则**：模板固定写入——改动先写「结构判定：根因/同类结构影响面/落点与不重构理由/边界矩阵」；触发条件为新增或修改字段、增删分支/档位/兜底、误拒漏拒、跨文件协议；能从结构或机制解决就整体重构并覆盖可预见边界，不做逐条补救式修改；问答工具确认不等于授权。语义无法由 hook 机械判定，由 `mode.py` 按消息分层注入：plan 基础契约每轮，改动类消息加结构判定四格与边界矩阵、检索类消息加外搜提醒、build 轮恒全量（默认参数全量兜底），并纳入 selftest/一致性守卫。
 

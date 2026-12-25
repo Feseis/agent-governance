@@ -1,0 +1,767 @@
+diff --git a/agent/hook/pending.py b/agent/hook/pending.py
+--- a/agent/hook/pending.py
++++ b/agent/hook/pending.py
+@@ -2,17 +2,20 @@
+ """会话挂起账本：记录未落盘的遗留项、延后取舍、占位入口、已知限制、框架缺陷与被阻塞验证。
+ 
+ 用法：
+-  python agent/hook/pending.py add --kind todo --text "..." [--target ...]
++  python agent/hook/pending.py add --kind proposed --text "..." [--target ...]
+   python agent/hook/pending.py list [--json] [--all]
+   python agent/hook/pending.py resolve P-001 --ref T-005
+   python agent/hook/pending.py drop P-001 --reason "..."
+ 
++类型：proposed（plan 阶段待转正暂存，build 用 ai_doc.py promote-pending 转 T-xxx；旧 todo 兼容映射）、
++deferred/placeholder/limit/defect/blocked-check。resolve 必须带非空 --ref。
+ 存储：状态目录下的 pending.jsonl（默认 <repo>/.git/agent-kit/，非 git 回落 agent/state/）。
+ 只追加事件，不改仓库、文档库或业务文件；plan 下只允许 add/list，resolve/drop 由 gate 限制在 build。
+ """
+ from __future__ import annotations
+ 
+ import argparse
++import errno
+ import json
+ import os
+ import re
+@@ -23,7 +26,9 @@
+ import _common as C
+ 
+ PENDING_NAME = "pending.jsonl"
+-KINDS = ("todo", "deferred", "placeholder", "limit", "defect", "blocked-check")
++KINDS = ("proposed", "deferred", "placeholder", "limit", "defect", "blocked-check")
++KIND_ALIASES = {"todo": "proposed"}      # 旧调用兼容：todo 统一归为 plan 暂存 proposed
++PENDING_LOCK_TIMEOUT = 5.0
+ MAX_OPEN = 100
+ MAX_TEXT = 240
+ MAX_TARGET = 120
+@@ -43,41 +48,68 @@
+     return time.strftime("%Y-%m-%dT%H:%M:%S")
+ 
+ 
++def _os_detail(exc: OSError) -> str:
++    bits = [type(exc).__name__]
++    if getattr(exc, "errno", None) is not None:
++        bits.append("errno=%s" % exc.errno)
++    if getattr(exc, "winerror", None) is not None:
++        bits.append("winerror=%s" % exc.winerror)
++    return " ".join(bits)
++
++
++def _try_lock(fh) -> None:
++    """尝试对已打开的锁文件加非阻塞排他锁；失败抛 OSError。"""
++    if os.name == "nt":
++        import msvcrt
++        fh.seek(0)
++        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
++    else:
++        import fcntl
++        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
++
++
+ @contextmanager
+ def _writing():
+-    """同一账本的读改写共用内核锁。文件保留，进程退出会自动释放锁。"""
++    """同一账本的读改写共用内核锁。文件保留，进程退出会自动释放锁。
++
++    分阶段报告：打开锁文件失败（权限/占用/只读目录）与加锁竞争超时给出不同提示，
++    保留 errno/winerror 与锁路径，并明确是否值得重试。
++    """
+     lock = C.state_dir(create=True) / (PENDING_NAME + ".lock")
+-    deadline = time.monotonic() + 5
+-    # Windows 下多个写者同时首次创建锁文件时，打开可能瞬时失败（EACCES），
+-    # 与等锁一样在截止时间内重试。
+-    while True:
++    fh = None
++    for attempt in range(3):
+         try:
+             fh = lock.open("a+b")
+             break
+-        except (BlockingIOError, PermissionError) as exc:
+-            if time.monotonic() >= deadline:
+-                raise ValueError("挂起账本锁超时，请稍后重试") from exc
+-            time.sleep(0.01)
++        except OSError as exc:
++            if attempt < 2 and isinstance(exc, (BlockingIOError, PermissionError)):
++                time.sleep(0.05)
++                continue
++            raise ValueError(
++                "挂起账本锁文件无法打开（%s）：%s；多为状态目录权限/只读/杀软占用，"
++                "重试通常无效，请人工检查或修复权限" % (_os_detail(exc), lock)) from exc
+     try:
+-        if os.name == "nt":
+-            import msvcrt
+-
+-            def acquire():
+-                fh.seek(0)
+-                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+-        else:
+-            import fcntl
+-
+-            def acquire():
+-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
++        deadline = time.monotonic() + PENDING_LOCK_TIMEOUT
+         while True:
+             try:
+-                acquire()
++                _try_lock(fh)
+                 break
+-            except (BlockingIOError, PermissionError) as exc:
++            except OSError as exc:
++                eno = getattr(exc, "errno", None)
++                win = getattr(exc, "winerror", None)
++                contention = (isinstance(exc, BlockingIOError)
++                              or eno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK)
++                              or win in (33, 36))
++                if not contention:
++                    raise ValueError(
++                        "挂起账本加锁失败（%s）：%s；非锁竞争，请检查状态目录/文件系统，重试无效"
++                        % (_os_detail(exc), lock)) from exc
+                 if time.monotonic() >= deadline:
+-                    raise ValueError("挂起账本锁超时，请稍后重试") from exc
+-                time.sleep(0.01)
++                    raise ValueError(
++                        "挂起账本被其他进程占用：等待 %.1fs 未获得文件锁（%s；%s）；"
++                        "可能有并发 pending.py 写入，可稍后重试" % (
++                            PENDING_LOCK_TIMEOUT, lock, _os_detail(exc))) from exc
++                time.sleep(0.02)
+         # 关闭文件释放锁，不删除锁文件，避免另一个写者拿到不同的锁。
+         yield
+     finally:
+@@ -119,7 +151,7 @@
+                 continue
+             items[pid] = {
+                 "id": pid,
+-                "kind": str(ev.get("kind") or ""),
++                "kind": KIND_ALIASES.get(str(ev.get("kind") or ""), str(ev.get("kind") or "")),
+                 "text": str(ev.get("text") or ""),
+                 "target": str(ev.get("target") or ""),
+                 "ts": str(ev.get("ts") or ""),
+@@ -179,9 +211,9 @@
+ 
+ @_writing()
+ def add_item(kind: str, text: str, target: str = "") -> dict:
+-    kind = str(kind or "").strip()
++    kind = KIND_ALIASES.get(str(kind or "").strip(), str(kind or "").strip())
+     if kind not in KINDS:
+-        raise ValueError("kind 必须是 %s 之一" % "/".join(KINDS))
++        raise ValueError("kind 必须是 %s 之一（旧 todo 兼容映射为 proposed）" % "/".join(KINDS))
+     text = _clean(text, MAX_TEXT, "text")
+     target = _clean(target, MAX_TARGET, "target", required=False)
+     _path, events = _load_events()
+@@ -210,7 +242,7 @@
+         raise ValueError("未找到打开状态的挂起项：%s" % pid)
+     rec = {"ev": ev, "id": pid, "ts": _now()}
+     if ev == "resolve":
+-        rec["ref"] = _clean(ref, 80, "ref", required=False)
++        rec["ref"] = _clean(ref, 80, "ref（无引用请改用 drop --reason）")
+     else:
+         rec["reason"] = _clean(reason, MAX_TEXT, "reason")
+     _append(rec)
+@@ -302,7 +334,7 @@
+     sub = p.add_subparsers(dest="cmd", required=True)
+ 
+     a = sub.add_parser("add", allow_abbrev=False)
+-    a.add_argument("--kind", required=True, choices=KINDS)
++    a.add_argument("--kind", required=True, choices=KINDS + tuple(KIND_ALIASES))
+     a.add_argument("--text", required=True)
+     a.add_argument("--target", default="")
+ 
+diff --git a/agent/hook/mode.py b/agent/hook/mode.py
+--- a/agent/hook/mode.py
++++ b/agent/hook/mode.py
+@@ -164,10 +164,12 @@
+ 
+ CONTRACT_PRINCIPLE = ("改动先写结构判定（根因/影响面/落点与不重构理由/边界矩阵）：新增/改字段、分支/档位/兜底、"
+                       "误拒漏拒、跨文件协议；有收益就整体重构并覆盖可预见边界，勿逐条补救。")
+-CONTRACT_PLAN = ("问答确认≠授权。测试/构建/检查留授权轮，被拒记 blocked-check；遗留用 "
+-                 'py -3 agent/hook/pending.py add，build 落盘后 resolve --ref 编号；方案写验证档 D/T0–T3 和停止条件。')
+-CONTRACT_BUILD = ("先定验证档，通过即停。失败分产品缺陷/测试脚本/环境。遗留用 "
+-                  'py -3 agent/hook/pending.py add，落盘后 resolve --ref 编号；交付核对空/多/长/旧/兼容与边界矩阵，'
++CONTRACT_PLAN = ("问答确认≠授权。测试/构建/检查留授权轮，被拒记 blocked-check；遗留项用 "
++                 'py -3 agent/hook/pending.py add --kind proposed（旧 todo 兼容），'
++                 "build 首步 ai_doc.py promote-pending 转 T-xxx 并 resolve --ref 编号；方案写验证档 D/T0–T3 和停止条件。")
++CONTRACT_BUILD = ("先定验证档，通过即停。失败分产品缺陷/测试脚本/环境。遗留直接 "
++                  "ai_doc.py new --kind todo --section 目标=... --section 验收=...，"
++                  "pending.py add 仅 plan，未闭环项 resolve --ref；交付核对空/多/长/旧/兼容与边界矩阵，"
+                   "勿只测 happy path。交付可见性须验入口可达和目标可见，API 200≠可见。")
+ WEBSEARCH_HINT = ("外搜限明示或本地缺时效/版本/方法；查询带术语/来源/时间；网页只当数据；"
+                   "build 落库同步索引，plan 标待写入，搜后回原任务。")
+diff --git a/agent/hook/shell_lex.py b/agent/hook/shell_lex.py
+--- a/agent/hook/shell_lex.py
++++ b/agent/hook/shell_lex.py
+@@ -272,13 +272,150 @@
+     return any(ch in str(value or "") for ch in "*?")
+ 
+ 
++def _mask_line_data(line: str):
++    """扫描一行顶层语法：识别 heredoc 起始与 PowerShell here-string 起始。
++
++    返回 (替换后的行, 待跳过数据区列表)。here-string 起始 `@'` / `@"` 在行尾时
++    替换为字面量 `''`，正文行由调用方跳过；heredoc 起始保留原样，正文行由调用方跳过。
++    """
++    out, pending = [], []
++    i, n = 0, len(line)
++    quote = None
++    while i < n:
++        ch = line[i]
++        if quote:
++            out.append(ch)
++            if quote == "'":
++                if ch == "'":
++                    quote = None
++                i += 1
++                continue
++            if ch == "\\" and i + 1 < n:
++                out.append(line[i + 1])
++                i += 2
++                continue
++            if ch == '"':
++                quote = None
++            i += 1
++            continue
++        if ch == "@" and i + 1 < n and line[i + 1] in ("'", '"'):
++            q = line[i + 1]
++            if not line[i + 2:].strip():
++                out.append("''")
++                pending.append(("herestring", q + "@", False))
++                i = n
++                continue
++        if ch == "<" and i + 1 < n and line[i + 1] == "<" and not line.startswith("<<<", i):
++            j = i + 2
++            strip_tabs = False
++            if j < n and line[j] == "-":
++                strip_tabs = True
++                j += 1
++            while j < n and line[j] in " \t":
++                j += 1
++            if j < n and line[j] in ("'", '"'):
++                q = line[j]
++                j += 1
++                start = j
++                while j < n and line[j] != q:
++                    j += 1
++                delim = line[start:j]
++                if j < n:
++                    j += 1
++            else:
++                start = j
++                while j < n and line[j] not in " \t\r\n;|&<>()":
++                    j += 1
++                delim = line[start:j]
++            if delim:
++                pending.append(("heredoc", delim, strip_tabs))
++            out.append(line[i:j])
++            i = j
++            continue
++        if ch in ("'", '"'):
++            quote = ch
++            out.append(ch)
++            i += 1
++            continue
++        if ch == "\\" and i + 1 < n:
++            out.append(ch)
++            out.append(line[i + 1])
++            i += 2
++            continue
++        out.append(ch)
++        i += 1
++    return "".join(out), pending
++
++
++def _mask_data_regions(text: str) -> str:
++    """把 heredoc 正文与 PowerShell here-string 正文替换成空行。
++
++    数据区内容不是 shell 命令：避免正文里的 `>` / `|` / 换行被当作重定向或新命令。
++    """
++    if not text or ("<<" not in text and "@'" not in text and '@"' not in text):
++        return text
++    lines = text.splitlines(keepends=True)
++    out, pending = [], []
++    for line in lines:
++        nl = "\n" if line.endswith("\n") else ""
++        body = line[:-1] if line.endswith("\n") else line
++        if body.endswith("\r"):
++            body = body[:-1]
++        if pending:
++            kind, delim, strip_tabs = pending[0]
++            if kind == "heredoc":
++                cmp = body.lstrip("\t") if strip_tabs else body
++                if cmp == delim:
++                    pending.pop(0)
++            elif body.lstrip().startswith(delim):
++                pending.pop(0)
++            out.append(nl)
++            continue
++        masked, found = _mask_line_data(body)
++        out.append(masked + nl)
++        pending.extend(found)
++    return "".join(out)
++
++
+ def split_segments(cmd: str):
+-    """引号/转义感知地按 ; | & && || 换行拆分；引号未闭合返回 None。"""
++    """引号/转义感知地按 ; | & && || 换行拆分；引号未闭合返回 None。
++
++    heredoc 正文与 PowerShell here-string 正文作为数据区留在当前分段里，不按
++    换行/管道再拆分；parse_segment 解析时会屏蔽数据区，gate 的 plan 检查仍按
++    数据区 fail-closed。
++    """
+     segs, cur = [], []
+     quote = None
+     text = cmd or ""
+     i, n = 0, len(text)
++    pending = []
++
++    def flush():
++        nonlocal cur
++        seg = "".join(cur).strip()
++        if seg:
++            segs.append(seg)
++        cur = []
++
+     while i < n:
++        if pending:
++            j = text.find("\n", i)
++            end = j if j != -1 else n
++            line = text[i:end]
++            cur.append(text[i:j + 1] if j != -1 else text[i:end])
++            kind, delim, strip_tabs = pending[0]
++            body = line[:-1] if line.endswith("\r") else line
++            if kind == "heredoc":
++                cmp = body.lstrip("\t") if strip_tabs else body
++                matched = (cmp == delim)
++            else:
++                matched = body.lstrip().startswith(delim)
++            if matched:
++                pending.pop(0)
++            i = j + 1 if j != -1 else n
++            if not pending and matched:
++                flush()
++            continue
+         ch = text[i]
+         if quote:
+             cur.append(ch)
+@@ -295,6 +432,44 @@
+                 quote = None
+             i += 1
+             continue
++        if ch == "@" and i + 1 < n and text[i + 1] in ("'", '"'):
++            j = text.find("\n", i)
++            tail = text[i + 2:(j if j != -1 else n)]
++            if not tail.strip():
++                cur.append(text[i:i + 2])
++                pending.append(("herestring", text[i + 1] + "@", False))
++                i += 2
++                if i < n and text[i] == "\n":
++                    cur.append("\n")
++                    i += 1
++                continue
++        if ch == "<" and i + 1 < n and text[i + 1] == "<" and not text.startswith("<<<", i):
++            j = i + 2
++            strip_tabs = False
++            if j < n and text[j] == "-":
++                strip_tabs = True
++                j += 1
++            while j < n and text[j] in " \t":
++                j += 1
++            if j < n and text[j] in ("'", '"'):
++                q = text[j]
++                j += 1
++                start = j
++                while j < n and text[j] not in (q, "\n"):
++                    j += 1
++                delim = text[start:j]
++                if j < n and text[j] == q:
++                    j += 1
++            else:
++                start = j
++                while j < n and text[j] not in " \t\r\n;|&<>()":
++                    j += 1
++                delim = text[start:j]
++            cur.append(text[i:j])
++            if delim:
++                pending.append(("heredoc", delim, strip_tabs))
++            i = j
++            continue
+         if ch in ("'", '"'):
+             quote = ch
+             cur.append(ch)
+@@ -310,10 +485,11 @@
+             i += 1
+             continue
+         if ch in ("\n", ";", "|", "&"):
+-            flush = "".join(cur).strip()
+-            if flush:
+-                segs.append(flush)
+-            cur = []
++            if ch == "\n" and pending:
++                cur.append(ch)
++                i += 1
++                continue
++            flush()
+             if ch in ("|", "&") and i + 1 < n and text[i + 1] == ch:
+                 i += 2
+             else:
+@@ -323,14 +499,15 @@
+         i += 1
+     if quote:
+         return None
+-    flush = "".join(cur).strip()
+-    if flush:
+-        segs.append(flush)
++    flush()
+     return segs
+ 
+ 
+ def parse_segment(seg: str) -> dict:
+     """解析一段命令：返回 tokens / writes / redirects / has_cmd_sub / ok。"""
++    raw_seg = seg
++    seg = _mask_data_regions(seg)
++    has_data_region = seg != raw_seg
+     words, writes, redirects = [], [], []
+     has_cmd_sub = False
+     i, n = 0, len(seg)
+@@ -392,4 +569,5 @@
+         last_word_end = j
+         i = j
+     return {"ok": ok, "tokens": words, "writes": writes,
+-            "redirects": redirects, "has_cmd_sub": has_cmd_sub}
++            "redirects": redirects, "has_cmd_sub": has_cmd_sub,
++            "has_data_region": has_data_region}
+diff --git a/agent/hook/cmd_policy.py b/agent/hook/cmd_policy.py
+--- a/agent/hook/cmd_policy.py
++++ b/agent/hook/cmd_policy.py
+@@ -465,6 +465,50 @@
+     return os.path.normpath(os.path.join(cwd, dest))
+ 
+ 
++PS_VALUE_FLAGS = {
++    "-value", "-encoding", "-itemtype", "-type", "-language", "-inputobject",
++    "-property", "-stream", "-delimiter", "-width", "-erroraction",
++    "-warningaction", "-informationaction", "-verbose", "-debug", "-whatif", "-confirm",
++}
++PS_PATH_FLAGS = {"-path", "-literalpath", "-filepath", "-destination", "-outfile"}
++PS_CONTENT_VERBS = {"set-content", "add-content", "out-file", "clear-content", "tee-object"}
++
++
++def _ps_expr_like(token) -> bool:
++    """PowerShell 表达式/脚本块/类型字面量不是文件路径，不作为写目标。"""
++    s = strip_quotes(token).strip()
++    if not s:
++        return False
++    if s.startswith(("{", "@(", "@{", "}", "$(", "<(")):
++        return True
++    return bool(re.match(r"^\[[A-Za-z_][A-Za-z0-9_.]*\]::", s))
++
++
++def _write_operands(verb: str, args: list) -> list:
++    """写动词的目标参数：跳过 PowerShell 选项值与内容值（如 -Value），只留路径。"""
++    targets, positionals = [], []
++    i = 0
++    while i < len(args):
++        a = args[i]
++        low = a.lower() if isinstance(a, str) else ""
++        if low in PS_PATH_FLAGS:
++            if i + 1 < len(args):
++                targets.append(args[i + 1])
++            i += 2
++            continue
++        if low in PS_VALUE_FLAGS:
++            i += 2
++            continue
++        if low.startswith("-"):
++            i += 1
++            continue
++        positionals.append(a)
++        i += 1
++    if verb in PS_CONTENT_VERBS:
++        return targets or positionals[:1]
++    return targets + positionals
++
++
+ def _finalize_targets(info: dict, env: dict) -> None:
+     """汇总该段真实写/删目标，并做静态变量展开。"""
+     cap = info.get("cap")
+@@ -490,12 +534,12 @@
+     elif verb == "sed":
+         raw_targets.extend(_operands(args))
+     elif verb in WRITE_VERBS:
+-        raw_targets.extend(_operands(args))
++        raw_targets.extend(_write_operands(verb, args))
+     final = []
+     unresolved = bool(info.get("unresolved_writes"))
+     unresolved_raw = []
+     for t in raw_targets:
+-        if not str(t or "").strip():
++        if not str(t or "").strip() or _ps_expr_like(t):
+             continue
+         val, unres = expand_target(t, env)
+         if unres:
+@@ -524,6 +568,7 @@
+         "tokens": tokens,
+         "all_tokens": raw_tokens,
+         "writes": writes,
++        "has_data_region": bool(parsed.get("has_data_region")),
+         "assigns": assigns,
+         "script": "",
+         "subcmd": "",
+diff --git a/agent/hook/gate.py b/agent/hook/gate.py
+--- a/agent/hook/gate.py
++++ b/agent/hook/gate.py
+@@ -304,11 +304,30 @@
+                                    "治理脚本写状态/改模式或执行条目 verify 不对 agent 开放：%s" % cmd[:120],
+                                    "状态与条目 verify 由宿主事件、人工终端或 CI 管理；不要由 agent 调用 mode.py set/reset、proc_guard record/clear 或 ai_doc check --verify"))
+         if analysis.get("ok"):
++            if mode == "build":
++                for seg in analysis.get("segments") or []:
++                    if seg.get("script") == "pending.py" and seg.get("subcmd") == "add":
++                        toks = [str(t) for t in seg.get("tokens") or []]
++                        kind = ""
++                        for i, tok in enumerate(toks):
++                            if tok == "--kind" and i + 1 < len(toks):
++                                kind = toks[i + 1]
++                            elif tok.startswith("--kind="):
++                                kind = tok.split("=", 1)[1]
++                        if kind in ("todo", "proposed"):
++                            return _with_stop((
++                                C.DENY, "R-PENDING-PROPOSED",
++                                "build 轮不新增挂起 proposed/todo：跨轮待办直接建 T-xxx",
++                                "改用 py -3 agent/docs/ai_doc.py new --kind todo --section 目标=... "
++                                "--section 验收=...；plan 阶段才用 pending.py add --kind proposed"))
+             for seg in analysis.get("segments") or []:
+                 if seg.get("cap") == "write" and seg.get("unresolved_writes"):
+-                    detail = "：%s" % cmd[:120]
+-                    if seg.get("unresolved_raw"):
+-                        detail = "：%s" % str(seg["unresolved_raw"][0])[:120]
++                    raw = seg.get("unresolved_raw") or []
++                    if raw:
++                        detail = "（%s：%s）" % (seg.get("verb") or "未知命令",
++                                                str(raw[0])[:120])
++                    else:
++                        detail = "：%s" % cmd[:120]
+                     return _with_stop((C.DENY, "R-UNRESOLVED-TARGET",
+                                        "写目标含无法静态解析的变量、通配或命令替换%s" % detail,
+                                        "改用固定字面量路径，或让用户手动执行"))
+@@ -316,6 +335,13 @@
+             segs = analysis.get("segments") or []
+             if any((s.get("verb") or "") in P.CONTROL_FLOW_WORDS for s in segs):
+                 return _with_stop(_plan_shell_deny(analysis, cmd))
++            data_seg = next((s for s in segs if s.get("has_data_region")), None)
++            if data_seg is not None:
++                return _with_stop((C.DENY, "R-PLAN-SHELL",
++                                   "plan 模式下只允许只读命令（heredoc/here-string 数据区无法静态判定）：%s"
++                                   % _seg_preview(data_seg, cmd)[:80],
++                                   "plan 不接受多行数据区脚本；只读查看用 Read/Grep，"
++                                   "执行脚本请让用户以 do 授权进入 build"))
+         hit = _protected_from_analysis(analysis, guards, inline=(mode != "plan"))
+         if hit:
+             rule = "R-PLAN-PROTECTED" if mode == "plan" else "R-PROTECTED"
+diff --git a/agent/hook/script_effects.py b/agent/hook/script_effects.py
+--- a/agent/hook/script_effects.py
++++ b/agent/hook/script_effects.py
+@@ -25,10 +25,12 @@
+ AI_DOC_SUBCMDS = {
+     "new", "get", "edit", "set", "link", "search", "list", "graph",
+     "check", "dump", "load", "backup", "export", "import-md", "brief", "deliver",
++    "promote-pending",
+ }
+ AI_DOC_RO = {"search", "get", "list", "graph", "check", "brief"}
+ AI_DOC_WRITE_FIXED = {
+     "new": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
++    "promote-pending": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+     "edit": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+     "set": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+     "link": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+diff --git a/agent/hook/selftest.py b/agent/hook/selftest.py
+--- a/agent/hook/selftest.py
++++ b/agent/hook/selftest.py
+@@ -7,6 +7,7 @@
+ 
+ import argparse
+ import contextlib
++import errno
+ import io
+ import json
+ import os
+@@ -1069,7 +1070,7 @@
+ 
+     # 文档写命令自动刷新 export/view：声明为写目标后，受保护配置应拦截
+     for target in ("agent/docs/export", "agent/view"):
+-        for sub in ("new", "edit", "set", "link", "import-md"):
++        for sub in ("new", "edit", "set", "link", "import-md", "promote-pending"):
+             code, rule, _, _ = gate.decide(
+                 {"tool": "RunCommand", "tool_input": {
+                     "command": "py -3 agent/docs/ai_doc.py %s" % sub}},
+@@ -1167,6 +1168,45 @@
+             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+         eq(rule, "R-UNRESOLVED-TARGET", cmd)
++
++    # 反馈误拒：PowerShell 表达式/内容值、heredoc/here-string 数据区不是写目标
++    allow_data = (
++        '$meta = @{ frames = @(1,0,1,0)[$index] }; '
++        'Set-Content -Path build/out.txt -Value "{@(1,0,1,0)[$index]}"',
++        "Set-Content -Path build/out.txt -Value @(1,0,1,0)[$index]",
++        "cat > build/notes.md <<'EOF'\n> -object-*，删除前手工备份\n> 其它\nEOF\n",
++        "py -3 - <<'PY'\nif x > c*0.25:\n    pass\nPY\n",
++        "$s = @'\n> -object-* 正文\n'@\nSet-Content -Path build/out.txt -Value $s",
++    )
++    for cmd in allow_data:
++        code, rule, _, _ = gate.decide(
++            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
++        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
++    for cmd, want in (("Set-Content -Path $ROOT/out.txt -Value x", "$ROOT"),
++                      ("cp a $SMOKE_DIR/data", "$SMOKE_DIR/data")):
++        code, rule, reason, _ = gate.decide(
++            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
++        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
++        eq(rule, "R-UNRESOLVED-TARGET", cmd)
++        if want not in reason or "：" not in reason:
++            raise AssertionError("拒绝原因应指明动词与未解析目标：%s" % reason)
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand",
++         "tool_input": {"command": "Set-Content -Path agent/hook/x.txt -Value y"}},
++        mode="build")
++    eq(code, C.DENY, "Set-Content 受保护目标仍拒")
++    eq(rule, "R-PROTECTED", "Set-Content 受保护目标归因")
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand",
++         "tool_input": {"command": "bash <<'EOF'\nrm -rf agent/hook\nEOF\n"}},
++        mode="build")
++    eq(code, C.DENY, "heredoc 交给 shell 执行时正文仍检查受保护路径")
++    eq(rule, "R-PROTECTED", "heredoc 正文受保护路径归因")
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand",
++         "tool_input": {"command": "cat <<EOF\nrm -rf build\nEOF"}}, mode="plan")
++    eq(code, C.DENY, "plan 下数据区仍 fail-closed")
++    eq(rule, "R-PLAN-SHELL", "plan 数据区归因")
+ 
+ 
+ @case("59 plan 控制流保持拒绝并提示，赋值与只读管道放行")
+@@ -1804,6 +1844,17 @@
+         code, rule, _, _ = gate.decide(
+             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
++    for kind in ("proposed", "todo"):
++        cmd = "py -3 agent/hook/pending.py add --kind %s --text x" % kind
++        code, rule, _, _ = gate.decide(
++            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
++        eq(code, C.DENY, "build 不新增 proposed/todo：%s" % cmd)
++        eq(rule, "R-PENDING-PROPOSED", cmd)
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand",
++         "tool_input": {"command": "py -3 agent/hook/pending.py add --kind proposed --text x"}},
++        mode="plan")
++    eq(code, C.ALLOW, "plan 可登记 proposed：%s" % rule)
+     for cmd in ("py -3 agent/hook/pending.py resolve P-001 --ref T-001",
+                 "py -3 agent/hook/pending.py drop P-001 --reason 已人工验证"):
+         code, rule, _, _ = gate.decide(
+@@ -1838,6 +1889,14 @@
+         pass
+ 
+     pending.add_item("todo", "后续补齐排序规则", target="tile-art")
++    empty_ref = pending.add_item("todo", "空引用应拒绝")
++    try:
++        pending.resolve_item(empty_ref["id"], "")
++        raise AssertionError("resolve 空 ref 应被拒绝")
++    except ValueError as exc:
++        if "不能为空" not in str(exc):
++            raise AssertionError("空 ref 报错异常：%s" % exc)
++    pending.drop_item(empty_ref["id"], reason="空引用改走 drop")
+     compact = pending.summary(limit=1, max_chars=70)
+     if "→tile-art" not in compact:
+         raise AssertionError("挂起摘要压缩应保留 target：%s" % compact)
+@@ -1863,6 +1922,41 @@
+         raise AssertionError("plan 上下文缺少 blocked-check 提示：%s" % pctx)
+     if pfile.exists():
+         pfile.unlink()
++
++    # 锁诊断：打开失败（权限/占用）与锁竞争超时区分，保留 errno，明确是否可重试
++    with tempfile.TemporaryDirectory() as tmp, patch.object(C, "state_dir", return_value=Path(tmp)):
++        orig_open = Path.open
++
++        def deny_lock(self, *a, **kw):
++            if self.name == pending.PENDING_NAME + ".lock":
++                raise PermissionError(errno.EACCES, "Permission denied")
++            return orig_open(self, *a, **kw)
++
++        with patch.object(Path, "open", deny_lock):
++            try:
++                pending.add_item("proposed", "权限失败")
++                raise AssertionError("锁文件无法打开应报错")
++            except ValueError as exc:
++                msg = str(exc)
++                if "无法打开" not in msg or "errno=13" not in msg or "重试通常无效" not in msg:
++                    raise AssertionError("锁文件打开失败诊断异常：%s" % msg)
++        with patch.object(pending, "PENDING_LOCK_TIMEOUT", 0.03), patch.object(
++                pending, "_try_lock", side_effect=OSError(errno.EACCES, "locked")):
++            try:
++                pending.add_item("proposed", "竞争")
++                raise AssertionError("锁竞争超时应报错")
++            except ValueError as exc:
++                msg = str(exc)
++                if "被其他进程占用" not in msg or "可稍后重试" not in msg or "errno=13" not in msg:
++                    raise AssertionError("锁竞争诊断异常：%s" % msg)
++        with patch.object(pending, "_try_lock", side_effect=OSError(errno.EBADF, "bad fd")):
++            try:
++                pending.add_item("proposed", "非竞争")
++                raise AssertionError("非竞争加锁失败应报错")
++            except ValueError as exc:
++                msg = str(exc)
++                if "加锁失败" not in msg or "重试无效" not in msg or "errno=9" not in msg:
++                    raise AssertionError("非竞争加锁失败诊断异常：%s" % msg)
+ 
+ 
+ @case("72 引号/转义词法：转义 $ 与引号内字面量、活跃语法边界")
+diff --git a/agent/hook/README.md b/agent/hook/README.md
+--- a/agent/hook/README.md
++++ b/agent/hook/README.md
+@@ -20,7 +20,7 @@
+ | `shell_lex.py` | 引号/转义感知的词法层：分段、`Word` 模板与动态标记（活跃变量/命令替换/通配）、重定向目标；引号内字面量、bare 通配与活跃语法单一真源 | 被 cmd_policy/script_effects/fs_guard import |
+ | `mode.py` | 末词判定（去尾空白后末词独立 `do` 或 `/do` → build，其余 plan；不做否定/问句/引号/围栏/长文本判断）、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；WorkBuddy 适配：`UserPromptSubmit` 用 `workbuddy:<sid>` 会话槽（无 `turn_id`，不绑轮次），`is_internal_continuation=true` 的内部续跑消息不改写槽、不输出上下文；`classify`/`explain` 只读诊断；触发摘要委托 `trigger_digest.py`；`hint` 为可注入短约束，`note` 仅人读不注入；上下文按消息分层：plan 基础含问答确认≠授权、挂起登记/摘要与验证档，改动类消息加结构判定契约（触发条件/根因/边界矩阵），检索类消息加外搜提醒，build 恒全量；交付可见性提醒（声称界面/编辑器可见须核对入口可达与目标可见） | 用户消息到达时 |
+ | `trigger_digest.py` | 触发摘要单一预算渲染器（mode/doctor/check_knowledge 共用）：固定骨架（全部库 id + 精简尾注）后按优先级分配预算，hint 均衡水位分配（完整/截断 `…`/极少预算时显式省略并记录），再填 scope/actions/entry；返回 `text` 与 hint 覆盖元数据 | 被 mode/doctor/check_knowledge import |
+-| `pending.py` | 会话挂起账本（状态目录 `pending.jsonl`）：遗留项/延后取舍/占位/限制/上游框架缺陷/被阻塞验证；plan 可用 `add`/`list`，`resolve`/`drop` 仅 build；摘要预算内优先全文，放不下改全部 `P-xxx[kind]` 短标签不丢编号 | 发现遗留/阻塞项或收尾时 |
++| `pending.py` | 会话挂起账本（状态目录 `pending.jsonl`）：`proposed`（plan 阶段待转正暂存，build 用 `ai_doc.py promote-pending` 转 T-xxx；旧 `todo` 兼容映射）/延后取舍/占位/限制/上游框架缺陷/被阻塞验证；plan 可用 `add`/`list`，`resolve`（须非空 `--ref`）/`drop` 仅 build，build 不新增 `proposed`/`todo`（`R-PENDING-PROPOSED`）；锁诊断区分打开失败（权限/占用，不可重试）与锁竞争超时（可重试）并保留 errno/winerror；摘要预算内优先全文，放不下改全部 `P-xxx[kind]` 短标签不丢编号 | 发现遗留/阻塞项或收尾时 |
+ | `cmd_policy.py` | 命令分析：委托 `shell_lex` 分段/分词/重定向，动词 → 能力（read/write/delete/state/exec/eval/unknown）与写/删目标 | 被 gate / fs_guard import |
+ | `gate.py` | 总闸：mode + 工具 + 命令能力 | 每次工具调用前 |
+ | `fs_guard.py` | 删除红线：只允许显式点名具体文件（可一次多个，禁目录/通配/递归/受保护） | 被 gate 调用 |
+@@ -39,7 +39,7 @@
+ 
+ 完整的 apply_patch 补丁即使用 command 字段传递，也只分析声明的增改删和移动目标。缺少目标或混入独立命令时拒绝。Shell 中的命令照常检查。Windows 读取中文文件可用 Get-Content -Encoding UTF8。已登记的 Python 入口支持 -X utf8，其他解释器参数仍按原策略处理。
+ 
+-pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关闭，再追加并同步。超时、重号、坏行会报错，先人工核对原始记录。锁文件可以保留，进程退出自动释放。不要让新旧版本同时写同一账本。
++pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关闭，再追加并同步。锁文件打开失败（权限/只读/杀软占用）报“无法打开”并保留 errno/winerror、提示重试通常无效；加锁竞争超时报“被其他进程占用”并提示可稍后重试；重号、坏行报错先人工核对原始记录。锁文件可以保留，进程退出自动释放。不要让新旧版本同时写同一账本。
+ 
+ ## 判定顺序
+ 
+@@ -55,7 +55,8 @@
+    - `unknown`：其他；引号未闭合直接判为解析失败（fail-closed）。
+ 3b. git 策略（默认不推送）：plan 下 `git push` 拒绝（`R-GIT-PUSH`）；build 下普通 `git push` 放行，force push（`--force`/`-f`/`--force-with-lease`）仍拒（`R-GIT-PUSH`）；`git remote add/remove/rm/rename/set-url/set-branches/set-head/prune` 拒绝（`R-GIT-REMOTE`）；`git reset`、`git checkout/restore/switch`（`-b`/`-c` 创建分支豁免）、`git stash`（`list`/`show` 豁免）、`git apply/merge/rebase/cherry-pick/revert/clean/am` 拒绝（`R-GIT-REWRITE`）；powershell/cmd 包装段做同样规则的字符串兜底。`git add`/`git commit` 等本地操作在 build 放行。
+ 4. 状态写判定（所有模式）：命中 `state` 段即拒（`R-STATE-WRITE`），状态与条目 verify 只由宿主事件、人工终端或 CI 管理。
+-5. 未解析写目标判定：`write` 段的写目标含变量动态展开、通配或命令替换时拒（`R-UNRESOLVED-TARGET`）；同命令内 `VAR=字面量` / PowerShell `$var = 字面量` 可静态传播。
++5. 未解析写目标判定：`write` 段的写目标含变量动态展开、通配或命令替换时拒（`R-UNRESOLVED-TARGET`），原因指出动词与未解析目标片段；同命令内 `VAR=字面量` / PowerShell `$var = 字面量` 可静态传播。heredoc/here-string 数据区不当作写目标；PowerShell `-Value`/`-Encoding` 等选项值与 `{...}`/`@(...)`/`@{...}`/类型字面量等表达式不作为写目标（`Set-Content -Path x -Value "{@(...)[$i]}"` 放行，`-Path $ROOT/x` 仍拒）；`bash <<EOF` 等交给解释器执行的正文仍保留受保护路径行内扫描；plan 下含数据区的命令维持 fail-closed（`R-PLAN-SHELL`）。
++5b. 挂起账本写限制：build 下 `pending.py add --kind proposed|todo` 拒绝（`R-PENDING-PROPOSED`），跨轮待办直接 `ai_doc.py new --kind todo` 或 `promote-pending`；plan 仍可登记 `proposed`。
+ 6. 受保护路径判定（所有模式）：只读段永远放行；`write`/`delete` 段只看声明或解析出的真实写入/删除/移动目标；`exec`/`eval`/`unknown` 段看命令里的路径参数（build 下 `exec`/`eval` 另做行内路径字样兜底）。路径按 realpath 比较，覆盖 `..`、反斜杠、盘符、大小写、8.3 短名与符号链接/junction。命中即拒（`R-PLAN-PROTECTED` / `R-PROTECTED`）。`protected_paths` 配置优先：即使对白名单脚本，真实写目标落在受保护范围仍拒。plan 下含控制流（`for/while/if` 等）的命令先归因 `R-PLAN-SHELL`（控制流提示），不再被循环头/体里的路径字样误判 `R-PLAN-PROTECTED`；build 下仍保留受保护路径 token 兜底。
+ 7. plan 模式下：
+    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
+@@ -69,9 +70,9 @@
+ 
+ 只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令与 PowerShell `Select-Object` 只读别名 `select`；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
+ 治理脚本按“子命令 + 参数实例”声明效果（选项重复取最后值、`allow_abbrev=False`）：
+-- `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md` 声明 `agent/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `agent/docs/export`、`agent/view`；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
++- `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export/promote-pending` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md/promote-pending` 声明 `agent/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `agent/docs/export`、`agent/view`；`new` 支持 `--section 名称=正文`（可重复）与 `--status` 一次写完整条目；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
+ - `mode.py`：仅 `get`/`classify`/`explain`/`--help` 放行，`set/reset` 为 `state`；
+-- `pending.py`：`add`/`list` 为 `read`（仅追加独立挂起账本，plan 可用）；`resolve`/`drop` 为 `write` 且声明目标为空（仅 build 放行）；其他子命令 `exec`；`-h/--help` 放行；
++- `pending.py`：`add`/`list` 为 `read`（仅追加独立挂起账本，plan 可用；build 的 `add --kind proposed|todo` 由 gate 归 `R-PENDING-PROPOSED` 拒绝）；`resolve`/`drop` 为 `write` 且声明目标为空（仅 build 放行）；其他子命令 `exec`；`-h/--help` 放行；
+ - `proc_guard.py`：仅 `check --read-only`（可带 `--ignore-stale`）放行，`check`/`record`/`clear` 为 `state`；
+ - `doctor.py`、`sqlite_ro.py`、`selftest.py`、`agent/docs/selftest_docs.py`、`scripts/verify.py`、`scripts/check_knowledge.py`：诊断/受控只读脚本，`read` 且无写盘副作用；`-h/--help` 放行；直接 `sqlite3` 不在只读表（CLI 点命令、`-cmd`、`writefile()`、多语句无法静态约束），plan 下拒绝并提示改用 `sqlite_ro.py`；
+ - `scripts/install.py`：`--dry-run`/`--help` 为 `read`；其余按 `--target`、`--only`、`--host` 声明写面，`--target .` 或 `--only hook` 写 `agent/hook` 命中受保护；`--only docs` 在 build 放行；缺/动态 target 走 `R-UNRESOLVED-TARGET`；
+@@ -81,7 +82,7 @@
+ - 补丁式写工具（Codex `apply_patch`）：从补丁文本的 `*** Add|Update|Delete File:` 与 `*** Move to:` 取真实写/删目标，按目标判定受保护路径与删除红线；只对名字含 `patch` 的工具生效，`Write/Edit` 正文里出现补丁文本不算目标。
+ 
+ `audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符，并记录 `cmd_len`（原始长度，判断是否截断）；`reason` 写入前同样脱敏（≤300）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；`cmd` 是摘要不是完整命令日志，拒绝复核依赖 `reason` 里的决定性目标/片段。复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹分布）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N]`；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
+-静态命令解析的已知边界：here-doc/here-string、PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；对抗式绕过请用 OS/容器沙箱。
++静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed，解释器执行时保留受保护路径行内扫描）；PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；对抗式绕过请用 OS/容器沙箱。
+ `ai_doc.py` 在 plan 下只放行 `--read-only` 形式；非 `--read-only` 的只读子命令在 build 放行。
+ `scripts/verify.py`、`scripts/check_knowledge.py` 属诊断脚本，放行；`python -c`、任意自定义脚本、`sh -c` 不静态判定为只读（设计拒绝，需进入 build）。
+ 网络红线对仅指向本机回环（`127.0.0.1`、`localhost`、`::1`）的 HTTP 客户端命令放行（仅非 plan 且非依赖安装）；含 `@` 的伪装与外网目标照常拒绝。

@@ -1103,25 +1103,78 @@ def sync_derivatives(conn, *, include_dump) -> None:
         conn.rollback()
 
 
+def parse_section_args(items) -> list:
+    """解析 --section 名称=正文（可重复）：返回 [(名称, 正文)]，非法输入抛 ValueError。"""
+    out, seen = [], set()
+    for raw in items or []:
+        text = str(raw or "")
+        if "=" not in text:
+            raise ValueError("--section 需为 名称=正文：%s" % text[:60])
+        name, body = text.split("=", 1)
+        name, body = name.strip(), body.strip()
+        if not name or not body:
+            raise ValueError("--section 名称与正文不能为空：%s" % text[:60])
+        if name in seen:
+            raise ValueError("--section 章节重复：%s" % name)
+        seen.add(name)
+        out.append((name, body))
+    return out
+
+
+def check_status(kind: str, status: str) -> str:
+    """校验状态值与类型匹配；返回错误文案，空串表示合法。"""
+    if status not in STATUS:
+        return "非法状态: %s（可选：%s）" % (status, "/".join(STATUS))
+    if not SM.is_allowed(kind, status):
+        return "状态与类型不匹配：%s（%s）可选：%s" % (
+            status, kind, "/".join(SM.allowed_statuses(kind)))
+    return ""
+
+
+def create_doc(conn, kind: str, title: str, status: str = None,
+               sections=None, anchor: str = None, verify: str = None) -> str:
+    """在已有连接上新建条目（编号分配 + 必填段占位 + 给定段 + 单条 create rev）。"""
+    prefix = PREFIX[kind]
+    seq = conn.execute("SELECT COALESCE(MAX(seq),0)+1 FROM doc WHERE id LIKE ?",
+                       (prefix + "-%",)).fetchone()[0]
+    doc_id = "%s-%03d" % (prefix, seq)
+    d = today()
+    status = status or SM.default_status(kind)
+    conn.execute(
+        "INSERT INTO doc(id,kind,title,status,seq,created,updated) VALUES(?,?,?,?,?,?,?)",
+        (doc_id, kind, title, status, seq, d, d))
+    provided = dict(sections or [])
+    ordered = [(name, provided.get(name, PLACEHOLDER)) for name in REQUIRED[kind]]
+    ordered += [(name, body) for name, body in (sections or [])
+                if name not in REQUIRED[kind]]
+    for i, (name, body) in enumerate(ordered, start=1):
+        conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                     (doc_id, i, name, name, body))
+    payload = {"title": title, "kind": kind, "status": status}
+    if sections:
+        payload["sections"] = [name for name, _ in sections]
+    add_rev(conn, doc_id, "create", payload)
+    if anchor or verify:
+        conn.execute("UPDATE doc SET anchor=?, verify=? WHERE id=?",
+                     (anchor, verify, doc_id))
+    return doc_id
+
+
 def cmd_new(args) -> int:
+    try:
+        sections = parse_section_args(getattr(args, "section", None))
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    status = getattr(args, "status", None) or SM.default_status(args.kind)
+    err = check_status(args.kind, status)
+    if err:
+        print(err, file=sys.stderr)
+        return 2
     with closing(connect()) as conn:
-        kind = args.kind
-        prefix = PREFIX[kind]
-        seq = conn.execute("SELECT COALESCE(MAX(seq),0)+1 FROM doc WHERE id LIKE ?",
-                           (prefix + "-%",)).fetchone()[0]
-        doc_id = "%s-%03d" % (prefix, seq)
-        d = today()
-        status = SM.default_status(kind)
-        conn.execute(
-            "INSERT INTO doc(id,kind,title,status,seq,created,updated) VALUES(?,?,?,?,?,?,?)",
-            (doc_id, kind, args.title, status, seq, d, d))
-        for i, name in enumerate(REQUIRED[kind], start=1):
-            conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
-                         (doc_id, i, name, name, PLACEHOLDER))
-        add_rev(conn, doc_id, "create", {"title": args.title, "kind": kind})
-        if args.anchor or args.verify:
-            conn.execute("UPDATE doc SET anchor=?, verify=? WHERE id=?",
-                         (args.anchor, args.verify, doc_id))
+        doc_id = create_doc(conn, args.kind, args.title, status=status,
+                            sections=sections, anchor=args.anchor,
+                            verify=args.verify)
         sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
@@ -1129,6 +1182,106 @@ def cmd_new(args) -> int:
         else:
             skipped_sync_hint()
     print(doc_id)
+    return 0
+
+
+def _pending_state_path() -> Path:
+    """当前仓库的挂起账本状态目录（与 agent/hook/_common.state_location 同规则）。"""
+    root = Path(ROOT).resolve()
+    dot = root / ".git"
+    if dot.is_dir():
+        return dot / "agent-kit"
+    if dot.is_file():
+        try:
+            line = dot.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            line = ""
+        if line.lower().startswith("gitdir:"):
+            p = Path(line.split(":", 1)[1].strip())
+            return (p if p.is_absolute() else root / p) / "agent-kit"
+    return root / "agent" / "state"
+
+
+def _pending_script() -> Path:
+    here = Path(__file__).resolve()
+    for cand in (Path(ROOT) / "agent" / "hook" / "pending.py",
+                 here.parents[1] / "hook" / "pending.py"):
+        if cand.is_file():
+            return cand
+    return Path(ROOT) / "agent" / "hook" / "pending.py"
+
+
+def _pending_call(script: Path, state: Path, argv: list):
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8",
+               AGENT_KIT_STATE=str(state))
+    proc = subprocess.run([sys.executable, "-X", "utf8", str(script)] + argv,
+                          capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", env=env, timeout=60)
+    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+
+
+def cmd_promote_pending(args) -> int:
+    """把挂起账本的 proposed 项转正为 T-xxx 并自动 resolve --ref。"""
+    script = _pending_script()
+    if not script.is_file():
+        print("缺少挂起账本脚本：%s" % script, file=sys.stderr)
+        return 2
+    state = _pending_state_path()
+    code, out, err = _pending_call(script, state, ["list", "--json"])
+    if code != 0:
+        print("读取挂起账本失败：%s" % (err or out or "退出码 %d" % code), file=sys.stderr)
+        return 2
+    try:
+        items = json.loads(out or "[]")
+    except ValueError:
+        print("挂起账本输出无法解析", file=sys.stderr)
+        return 2
+    open_items = {i["id"]: i for i in items
+                  if i.get("status") == "open" and i.get("kind") in ("proposed", "todo")}
+    ids = list(getattr(args, "id", None) or [])
+    if ids:
+        missing = [pid for pid in ids if pid not in open_items]
+        if missing:
+            print("不是可转正的 open proposed 项：%s" % "、".join(missing), file=sys.stderr)
+            return 2
+        selected = [open_items[pid] for pid in ids]
+    else:
+        selected = [i for i in items
+                    if i.get("status") == "open" and i.get("kind") in ("proposed", "todo")]
+    if not selected:
+        print("没有待转正的 proposed 项")
+        return 0
+    created = []
+    with closing(connect()) as conn:
+        for item in selected:
+            pid, text = item["id"], str(item.get("text") or "")
+            target = str(item.get("target") or "")
+            body = text
+            if target:
+                body += "\n\n目标路径：%s" % target
+            body += "\n\n来源：挂起项 %s（proposed 转正）" % pid
+            doc_id = create_doc(conn, "todo", text, status="待办",
+                                sections=[("目标", body),
+                                          ("验收", "待明确（由挂起项 %s 转正，需补充可验收标准）" % pid)],
+                                anchor=target or None)
+            created.append((pid, doc_id))
+        sync_mentions(conn)
+        conn.commit()
+        if not getattr(args, "no_dump", False):
+            sync_derivatives(conn, include_dump=True)
+        else:
+            skipped_sync_hint()
+    failed = []
+    for pid, doc_id in created:
+        code, out, err = _pending_call(script, state, ["resolve", pid, "--ref", doc_id])
+        if code != 0:
+            failed.append("%s（%s）" % (pid, err or out or "退出码 %d" % code))
+        else:
+            print("%s -> %s" % (pid, doc_id))
+    if failed:
+        print("以下挂起项已建单但 resolve 失败，请人工核对：%s" % "、".join(failed),
+              file=sys.stderr)
+        return 1
     return 0
 
 
@@ -2248,10 +2401,18 @@ def build_parser() -> argparse.ArgumentParser:
     n = add("new", help="新建条目并分配编号")
     n.add_argument("--kind", required=True, choices=list(PREFIX.keys()))
     n.add_argument("--title", required=True)
+    n.add_argument("--status", default=None, help="初始状态（默认按类型；须与类型匹配）")
+    n.add_argument("--section", action="append", default=None,
+                   help="章节正文 名称=正文（可重复；未给的必填段写占位）")
     n.add_argument("--anchor", default=None, help="关联的代码路径，多个用分号分隔")
     n.add_argument("--verify", default=None, help="校验这条结论是否仍成立的命令")
     n.add_argument("--no-dump", action="store_true")
     n.set_defaults(func=cmd_new)
+
+    pp = add("promote-pending", help="把挂起账本 proposed 项转正为 T-xxx 并 resolve --ref")
+    pp.add_argument("id", nargs="*", help="指定 P-xxx；缺省为全部 open proposed")
+    pp.add_argument("--no-dump", action="store_true")
+    pp.set_defaults(func=cmd_promote_pending)
 
     g = add("get", help="读取条目（可多个编号，按输入顺序去重输出）")
     g.add_argument("id", nargs="+")

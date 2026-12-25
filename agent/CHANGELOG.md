@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（fall/Codex 反馈：PowerShell 与 heredoc 数据区解析、pending proposed 转正与锁诊断、ai_doc new 一次写入）
+
+- 改动：规则层补丁 `tools/hook-ps-pending.patch`（人工终端 `git apply tools/hook-ps-pending.patch` 后运行 `py -3 tools/release.py`）：`shell_lex.py` 识别 heredoc 与 PowerShell here-string 数据区并留在分段原文，`parse_segment` 解析时屏蔽数据区（plan 含数据区仍 fail-closed，解释器执行的正文保留受保护路径行内扫描）；`cmd_policy.py` 写动词只取真实路径参数（跳过 `-Value`/`-Encoding` 等选项值与表达式字面量），`gate.py` 的 `R-UNRESOLVED-TARGET` 原因指出动词与未解析片段，build 下 `pending.py add --kind proposed|todo` 拒绝（`R-PENDING-PROPOSED`）；`pending.py` 锁诊断区分锁文件打开失败（权限/占用，不可重试）与锁竞争超时（可重试）并保留 errno/winerror，`todo` 改 `proposed`（旧 `todo` 兼容映射），`resolve --ref` 必填；`mode.py` 更新 plan/build 契约文案；`script_effects.py` 登记 `promote-pending`；`selftest.py` 用例数保持 107（扩展 57/58/71）。文档侧：`ai_doc.py` 的 `new` 新增可重复 `--section 名称=正文` 与 `--status` 一次写完整条目，新增 `promote-pending` 把 open proposed 转 T-xxx 并自动 resolve（幂等）；`selftest_docs.py` 新增 40/41（39→41）。同步 `AGENTS.md`、模板、`SKILL.md`、`references/01`/`03`/`04`、`docs/使用说明书.md`、`agent/hook/README.md`；新增决策 D-048。
+- 升级：源仓库人工终端执行 `git apply tools/hook-ps-pending.patch` 后运行 `py -3 tools/release.py`；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 与 `--only docs --force --host none` 同步；已有旧 `todo` 挂起项自动按 `proposed` 读取，可用 `ai_doc.py promote-pending` 转正。
+- 验证：临时副本应用补丁后 `selftest.py` 107/107、`selftest_docs.py` 41/41、`check_consistency.py`；源仓库 `compileall`、`selftest.py` 107/107（补丁前基线）、`selftest_docs.py` 41/41、`ai_doc.py check`、`check_consistency.py`、`tools/ci.py`。
+
 ## 2026-12-25（do 极简为末词开关、plan 只读白名单补 check_consistency、删除发布提醒）
 
 - 改动：规则层补丁 `tools/mode-minimal.patch`（人工终端 `git apply tools/mode-minimal.patch` 后运行 `py -3 tools/release.py`）：`mode.py` 删除否定/问句/引号/围栏/长文本五层守卫与 7 个原因码，`classify_detail` 只认末词独立 `do` 或 `/do`（漏拒边界：`不要 do`、`what should I do`、代码块末 do 变 build）；删除 `_release_reminder`/`RELEASE_REMINDER_FMT` 与 `render_context` 的 release 参数；`script_effects.py` 将 `tools/check_consistency.py` 纳入只读白名单（`tools/ci.py` 仍拒）；`selftest.py` 用例 3/35/41/102/105/106 同步极简语义并新增白名单断言，用例数保持 107；`agent/hook/README.md` 同步。文档同步 `docs/使用说明书.md`、`skill/references/01`/`03`/`04`；D-044 已废弃并由 D-047 取代；待办分流：T-010/011/013/016 转搁置，T-026/027/028/030 保留，T-029 重开 P-048/P-049 为 P-062/P-063；P-058/P-060/P-061 关闭，P-064 跟踪剩余 P2-P4。
