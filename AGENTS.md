@@ -16,7 +16,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 |---|---|---|
 | 编译 | `py -3 -m compileall -q agent tools skill/scripts` | 工作目录 仓库根目录 |
 | 规则层自测 | `py -3 agent/hook/selftest.py` | 期望 107/107 通过 |
-| 文档回归 | `py -3 agent/docs/selftest_docs.py` | 期望 37/37 通过 |
+| 文档回归 | `py -3 agent/docs/selftest_docs.py` | 期望 39/39 通过 |
 | 全量校验 | `py -3 tools/ci.py` | 自检 + AGENTS 形态 + 打包哈希 + 临时安装验证 |
 | 打包 | `py -3 tools/package.py --to ..\agent-kit-skill` | ci.py 全过后自动重建产物 |
 | 人工发布收尾 | `py -3 tools/release.py` | 人工终端：应用清单补丁→三项校验→重建产物核对 SNAPSHOT→全宿主更新校验 timeout→自动提交（`--no-commit` 跳过） |
@@ -41,7 +41,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 
 - 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`agent/hook`、`agent/state`）对 agent 只读，修改走人工维护流程——**源仓库自举与升级同样走人工终端**：改 `agent/hook` 由人工终端应用补丁（agent 准备的补丁登记 `tools/pending-patches.txt`，`tools/release.py` 一次完成应用/校验/重建产物/可选重装；历史脚本 `tools/apply_hook_patch.py`）或人工编辑，`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 只做 `--only docs` 与文档数据。
 - 发布产物单向生成：先改源仓库，每次更新完成且 `tools/ci.py` 全过后自动运行 `tools/package.py --to ..\agent-kit-skill` 重建产物并核对 `SNAPSHOT`（无需另轮确认），不反向同步；fall 按 `agent/CHANGELOG.md` 的更新提示自行同步验证，规则见 `docs/使用说明书.md` §7.4。
-- 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 107；文档回归 37）。
+- 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 107；文档回归 39）。
 - 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么/升级动作/验证命令），随打包同步到产物与目标仓库 `agent/CHANGELOG.md`；改能力/命令/模式注入/收尾协议时同步修订下游反馈提示词 `prompts/06-反馈.md`。
 
 ## 场景入口
@@ -69,7 +69,7 @@ def leak_words(text: str, words: tuple) -> list:
 
 ## 验证
 
-- 改规则层跑 `py -3 agent/hook/selftest.py`（107/107）；改文档工具或规则跑 `py -3 agent/docs/selftest_docs.py`（37/37）；改 `agent/docs` 跑 `ai_doc.py check`（`--verify` 人工终端/CI），提交前同步 `dump` 与 `export`；改知识库跑 `check_knowledge.py --target . --strict`；失败不得声称完成。
+- 改规则层跑 `py -3 agent/hook/selftest.py`（107/107）；改文档工具或规则跑 `py -3 agent/docs/selftest_docs.py`（39/39）；改 `agent/docs` 跑 `ai_doc.py check`（`--verify` 人工终端/CI），提交前同步 `dump` 与 `export`；改知识库跑 `check_knowledge.py --target . --strict`；失败不得声称完成。
 - 验证档：D 仅文档/知识库跑对应校验；T0 编译/构建+受影响测试；T1 最小脚本覆盖成功路径+2–3 边界（隔离实例 ≤1）；T2 轻量 UI 冒烟 ≤1 次（交付可见性：声明界面/编辑器可见时至少验入口可达与目标可见，API 200/后端校验≠可见）；T3 跨模块协议/核心状态机/高风险迁移。按风险分层、同档通过即停；失败先分产品缺陷/测试脚本/环境；不因代码看似质量高降档；交付说明须声明检查覆盖范围与未覆盖项；交付后默认视为验收通过。
 - 收尾沉淀：事实/决策/规范→`agent/docs`；可复用经验→`agent/knowledge/<库>/` 并同步 `00-索引.md`；遗留项/后续动作（含框架缺陷、blocked-check）发现即记挂起账本 `pending.py add`（build 可 `ai_doc.py new --kind todo`）；无则写「无」，plan 写「待写入 <目标>（需 do 授权）」。
 - 收尾回执四行（禁只写无需沉淀）：docs、knowledge、todo、审查/场景各写「无」或编号与状态（已落盘|待写入）；plan 只读标待写入；未建章节或未分编号写主题，落盘后回填；涉及受保护路径时 todo 行列一条人工终端命令；每次更新交付末尾固定给「【需要你输入的指令】」代码块（可直接复制；无则写「无需人工终端指令」）。

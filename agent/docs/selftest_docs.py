@@ -870,7 +870,8 @@ def _():
     if (export_dir / A.VIEW_JSON).read_bytes() != (view_dir / "docs" / "docs.json").read_bytes():
         raise AssertionError("旧入口与新主入口的 docs.json 应一致")
     html = (view_dir / A.VIEW_HTML).read_text(encoding="utf-8")
-    for marker in ("knowledgeSectionHit", "docSectionHit", "highlightInto", "catalogState", "已被替代"):
+    for marker in ("knowledgeSectionHit", "searchDocs", "highlightArticle", "highlightInto",
+                   "catalogState", "已被替代"):
         if marker not in html:
             raise AssertionError("预览页缺少交互能力：%s" % marker)
 
@@ -1566,6 +1567,71 @@ def _():
     if "正文" not in out:
         raise AssertionError("单编号字符串 id 兼容异常：%s" % out)
     reset_export()
+
+
+@case("38 预览数据含 meta/pending，v1 兼容且快照随挂起项变化、损坏降级")
+def _():
+    reset_export()
+    seed(title="改键界面与按键映射持久化", kind="todo", status="待办",
+         updated="2026-12-20")
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE section SET heading='待处理（按优先级）', body=? WHERE doc_id='D-001' AND seq=2",
+                     ("1. **自定义映射构造入口**：接入 GameScreen\n2. **持久化**：保存到本地\n",))
+        conn.commit()
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            state = repo / ".git" / "agent-kit"
+            state.mkdir(parents=True)
+            ledger = state / "pending.jsonl"
+            ledger.write_text("\n".join([
+                json.dumps({"ev": "add", "id": "P-001", "kind": "todo",
+                            "text": "改键界面未做", "target": "D-001"}, ensure_ascii=False),
+                json.dumps({"ev": "add", "id": "P-002", "kind": "deferred",
+                            "text": "已解决项", "target": ""}, ensure_ascii=False),
+                json.dumps({"ev": "resolve", "id": "P-002", "ref": "D-001"}, ensure_ascii=False),
+            ]) + "\n", encoding="utf-8")
+            with patch.object(A, "ROOT", repo):
+                bundle = A.view_bundle(conn)
+                eq(bundle["documentation"]["schema_version"], 1, "docs.json schema_version")
+                eq(bundle["meta"]["project"], repo.name, "项目名")
+                eq(bundle["meta"]["data_as_of"], "2026-12-20", "数据截至")
+                eq(bundle["meta"]["docs"], 1, "文档数")
+                eq(bundle["meta"]["search"]["id_exact"], A.SEARCH_ID_EXACT, "检索规格")
+                eq([item["id"] for item in bundle["pending"]["items"]], ["P-001"], "仅 open 挂起项")
+                eq(bundle["pending"]["error"], "", "挂起账本无错误")
+                again = A.view_bundle(conn)
+                eq(again["snapshot"], bundle["snapshot"], "同一输入快照确定")
+                ledger.write_text(ledger.read_text(encoding="utf-8") + json.dumps(
+                    {"ev": "add", "id": "P-003", "kind": "todo", "text": "新增", "target": ""},
+                    ensure_ascii=False) + "\n", encoding="utf-8")
+                changed = A.view_bundle(conn)
+                if changed["snapshot"] == bundle["snapshot"]:
+                    raise AssertionError("挂起项变化应改变快照")
+                eq(len(changed["pending"]["items"]), 2, "新增挂起项")
+                ledger.write_text("{broken\n", encoding="utf-8")
+                broken = A.view_bundle(conn)
+                eq(broken["pending"]["items"], [], "损坏账本不抛异常")
+                if "损坏" not in broken["pending"]["error"]:
+                    raise AssertionError("损坏账本应带错误：%r" % broken["pending"])
+    reset_export()
+
+
+@case("39 预览模板覆盖待办全量、加权检索、锚点导航与离线约束")
+def _():
+    template = A.PREVIEW_TEMPLATE.read_text(encoding="utf-8")
+    for marker in ("data.pending", "meta.data_as_of", "SEARCH_ID_EXACT", "cjkBigrams",
+                   "searchDocs", "searchKnowledge", "searchPage", "todo-grid", "next-step",
+                   "stagnant", "anchor-btn", "setTimeout(update, 160)", "scrollTo",
+                   "sessionStorage", "history.replaceState", "knowledgeSectionHit",
+                   "pending-list", "00-索引.md", "highlightArticle", "ArrowDown", "Escape"):
+        if marker not in template:
+            raise AssertionError("预览模板缺少能力标记：%s" % marker)
+    if "http://" in template or "https://" in template or "<link" in template:
+        raise AssertionError("预览模板不应引用外部资源")
+    if A.DATA_PLACEHOLDER not in template:
+        raise AssertionError("预览模板缺少数据占位符")
+    if template.count("<script") != 2 or template.count("</script>") != 2:
+        raise AssertionError("预览模板脚本块数量异常")
 
 
 def main() -> int:

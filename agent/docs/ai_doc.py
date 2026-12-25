@@ -105,6 +105,14 @@ VIEW_JSON = "docs.json"
 VIEW_HTML = "index.html"
 VIEW_SCHEMA_VERSION = 1
 DATA_PLACEHOLDER = "__AGENT_DOCS_DATA_JSON__"
+SEARCH_WEIGHTS = (14, 8, 4, 1)
+SEARCH_ID_EXACT = 1000
+SEARCH_SPEC = {
+    "id_exact": SEARCH_ID_EXACT,
+    "weights": {"id": SEARCH_WEIGHTS[0], "title": SEARCH_WEIGHTS[1],
+                "headings": SEARCH_WEIGHTS[2], "body": SEARCH_WEIGHTS[3]},
+    "partial": True,
+}
 PREVIEW_TEMPLATE = Path(__file__).resolve().parent / "preview_template.html"
 PUBLISH_RECORD = ".snapshot.json"
 DELIVERY_STAGES = {"preview": "已出样", "isolated": "已隔离保存", "saved": "正式已保存"}
@@ -850,7 +858,7 @@ def search_view_data(data, query, words, kind=None, status=None, include_archive
         headings = " ".join((s.get("heading") or s.get("kind") or "") for s in candidates).casefold()
         bodies = " ".join(s.get("body") or "" for s in candidates).casefold()
         fields = (ident, doc["title"].casefold(), headings, bodies)
-        weights = (14, 8, 4, 1)
+        weights = SEARCH_WEIGHTS
 
         def word_hit(word):
             exact = max((weight for field, weight in zip(fields, weights) if word in field),
@@ -868,7 +876,7 @@ def search_view_data(data, query, words, kind=None, status=None, include_archive
             continue
         score = sum(matches)
         if query.strip().casefold() == ident:
-            score += 1000
+            score += SEARCH_ID_EXACT
 
         def section_score(section):
             heading = (section.get("heading") or section.get("kind") or "").casefold()
@@ -925,9 +933,20 @@ def view_bundle(conn) -> dict:
     knowledge = R.knowledge_data(ROOT)
     context = preview_context(render_index(data["docs"]))
     examples = preview_examples(data)
+    pending_items, pending_error = read_pending(ROOT)
+    pending = {"items": pending_items, "error": pending_error}
+    meta = {
+        "project": ROOT.name,
+        "data_as_of": max((doc.get("updated") or "" for doc in data["docs"]), default=""),
+        "docs": len(data["docs"]),
+        "active": data["stats"].get("active"),
+        "historical": data["stats"].get("historical"),
+        "search": SEARCH_SPEC,
+    }
     snapshot = hashlib.sha256(
-        embed_json([data, knowledge, context, examples]).encode("utf-8")).hexdigest()[:12]
-    return {"snapshot": snapshot, "documentation": data, "knowledge": knowledge,
+        embed_json([data, knowledge, context, examples, pending, meta]).encode("utf-8")).hexdigest()[:12]
+    return {"snapshot": snapshot, "meta": meta, "pending": pending,
+            "documentation": data, "knowledge": knowledge,
             "context": context, "examples": examples}
 
 
