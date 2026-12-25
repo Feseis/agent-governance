@@ -40,6 +40,7 @@ agent-kit：给仓库提供「授权闸门 + 文档资产 + 短索引」三层 a
 
 ## 非常规约定
 
+- 联网默认允许资料访问（HTTP 查询/API，plan/build 均可用），依赖安装/拉取仍需下载授权；`Agent` 等子代理默认放行并继承当前会话 plan/build 模式；受保护路径（`agent/hook`、`agent/state`）仍只读，升级由人工终端双击 `tools/release.cmd`（或运行 `tools/release.py`）应用补丁并同步。
 - 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`agent/hook`、`agent/state`）对 agent 只读，修改走人工维护流程——**源仓库自举与升级同样走人工终端**：改 `agent/hook` 由人工终端把补丁放 `tools/*.patch` 后运行 `tools/release.py`（自动应用并清理，校验/重建产物/更新宿主/提交源仓库与产物仓库/输出 fall 安装指令）或人工编辑，`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 只做 `--only docs` 与文档数据。
 - 发布产物单向生成：先改源仓库，每次更新完成且 `tools/ci.py` 全过后自动运行 `tools/package.py --to ..\agent-kit-skill --commit` 重建产物、核对 `SNAPSHOT` 并提交/推送产物仓库（无需另轮确认），不反向同步；fall 按 `agent/CHANGELOG.md` 的更新提示自行同步验证，规则见 `docs/使用说明书.md` §7.4。
 - 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 107；文档回归 39）。

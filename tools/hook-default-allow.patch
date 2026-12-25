@@ -1,0 +1,891 @@
+--- a/agent/hook/README.md
++++ b/agent/hook/README.md
+@@ -60,10 +60,10 @@
+ 6. 受保护路径判定（所有模式）：只读段永远放行；`write`/`delete` 段只看声明或解析出的真实写入/删除/移动目标；`exec`/`eval`/`unknown` 段看命令里的路径参数（build 下 `exec`/`eval` 另做行内路径字样兜底）。路径按 realpath 比较，覆盖 `..`、反斜杠、盘符、大小写、8.3 短名与符号链接/junction。命中即拒（`R-PLAN-PROTECTED` / `R-PROTECTED`）。`protected_paths` 配置优先：即使对白名单脚本，真实写目标落在受保护范围仍拒。plan 下含控制流（`for/while/if` 等）的命令先归因 `R-PLAN-SHELL`（控制流提示），不再被循环头/体里的路径字样误判 `R-PLAN-PROTECTED`；build 下仍保留受保护路径 token 兜底。
+ 7. plan 模式下：
+    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
+-   - 已知写命令（gradle/git 写/pip/curl 等）→ 拒绝（`R-PLAN-CMD`）；
++   - 已知写/安装命令（gradle 构建、git 写、pip/npm 等依赖安装）→ 拒绝（`R-PLAN-CMD`）；
+    - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only`，控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；PowerShell 管道别名 `select`（`select Name` / `select -Last 22` / `select -First 10`）仅当参数为只读属性名或 Select-Object 参数时归一为 `select-object` 只读，POSIX `select x in ...; do ... done` 仍按控制流拒绝；拒绝原因附命中分段（控制流段或首个非只读段，截断 120 字符）；
+-   - 未知工具 → 拒绝（`R-PLAN-UNKNOWN`）。
+-8. 删除红线、网络红线（与模式无关）。
++   - `Agent`/`DeferExecuteTool`/`SendMessage`/`TeamCreate` 等委托类默认放行（plan/build 都可用），子代理内部工具沿用同一会话模式；`mcp__*` 等未知工具仍拒绝（`R-PLAN-UNKNOWN`）。
++8. 删除红线；联网只限制依赖安装/拉取（`pip/npm/apt/git clone|fetch|pull` 等未授权仍拒 `R-NET-NOAUTH`）；HTTP 访问资料（curl/iwr/irm/WebFetch 等）默认放行，写盘/上传按普通写操作处理。
+ 9. 登记长时进程，放行。
+ 
+ 所有拒绝的 hint 末尾附统一动作：被拒即停，不拆命令、不换工具/语言重试，说明原因与方案，仅需写入或执行时申请 `do`。
+@@ -81,11 +81,11 @@
+ - POSIX shell / cmd 包装器（Codex 常见 `bash -lc "…"`、`sh -c …`、`cmd /c …`）：同样解包后交回 `analyze()`，仅内层全只读才判 `read`；脚本文件、`-s`、裸解释器、`cmd /k` 与嵌套包装器维持 `exec`。不解包会让 plan 下所有只读命令被拒，闸门等于失效。
+ - 补丁式写工具（Codex `apply_patch`）：从补丁文本的 `*** Add|Update|Delete File:` 与 `*** Move to:` 取真实写/删目标，按目标判定受保护路径与删除红线；只对名字含 `patch` 的工具生效，`Write/Edit` 正文里出现补丁文本不算目标。
+ 
+-`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符，并记录 `cmd_len`（原始长度，判断是否截断）；`reason` 写入前同样脱敏（≤300）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；`cmd` 是摘要不是完整命令日志，拒绝复核依赖 `reason` 里的决定性目标/片段。复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹/日期/指纹×规则分布，读 `audit.1.jsonl`+`audit.jsonl` 两代）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N] [--group]`（`--group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果）；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
++`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符；feedback 的 `policy` 事件另存 `reason`、`hint`、`tool_kind`、`cmd_full` 与 `cmd_len`（`cmd_digest` 兼容保留）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹/日期/指纹×规则分布，读 `audit.1.jsonl`+`audit.jsonl` 两代）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N] [--group]`（`--group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果）；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
+ 静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed，解释器执行时保留受保护路径行内扫描）；PowerShell `ForEach-Object` 脚本块仅在块内命令全部只读时放行（跨管道断开的 `{... | ...}` 先合并再判定），其他 PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；`xargs` 仅后接只读白名单命令时放行；对抗式绕过请用 OS/容器沙箱。
+ `ai_doc.py` 在 plan 下只放行 `--read-only` 形式；非 `--read-only` 的只读子命令在 build 放行。
+ `scripts/verify.py`、`scripts/check_knowledge.py` 属诊断脚本，放行；`python -c`、任意自定义脚本、`sh -c` 不静态判定为只读（设计拒绝，需进入 build）。
+-网络红线对仅指向本机回环（`127.0.0.1`、`localhost`、`::1`）的 HTTP 客户端命令放行（仅非 plan 且非依赖安装）；含 `@` 的伪装与外网目标照常拒绝。
++网络策略：资料访问（curl/wget/Invoke-WebRequest/iwr/irm 等只读请求，含外网）默认放行，plan/build 都可用（写盘 `-o`/`-OutFile`、上传/POST 按写操作判定）；依赖安装与拉取仍需 `--allow-download` 或 `allow_network`。`gh` 仅只读子命令（auth status、repo/pr/issue/release/run view|list）、`node --version`、`du`、`tasklist` 等纳入只读白名单。
+ 删除红线按分段解析：一次可点名多个具体文件；禁止目录、通配符、递归、受保护路径；重定向（如 `2>/dev/null`）与后续 `; ls dir` 不再影响删除目标判定。
+ 
+ **plan 是单向门**：`mode.py` 本身在受保护路径里，agent 在 plan 与 build 下都无法改动治理文件。出口只有两个——用户下一条以 `do`（或 `/do`）结尾的消息（`UserPromptSubmit` 重设），或人工在终端执行 `mode.py set`（会写成通配会话 `*`）。该只读约束同样适用于源仓库自举与升级：改 `agent/hook` 由人工终端 `git apply <补丁>` 后运行 `tools/release.py`，或人工编辑；`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 下只做 `--only docs` 与文档数据。
+@@ -180,8 +180,8 @@
+ | `Read` / `Grep` / `Glob` / `Write` / `Edit` / `Shell` | 是 | 按规则放行或拒绝；Shell 在审计中记作 `RunCommand` |
+ | `DeleteFile` | **否** | plan 下也可删除文件，**删除红线与 plan 写保护存在绕过缺口** |
+ | `TodoWrite` | 否 | 只改待办列表，不碰文件系统，风险低 |
+-| `Agent` | 否（外层） | 可启动子代理；子代理内部的 `Write` 等工具仍会触发 hook 并被拒 |
+-| `DeferExecuteTool` | 未测 | plan 下 gate 拒绝；build 下可委托延迟工具，需限制其文件写类 MCP |
++| `Agent` | 否（外层） | plan/build 都放行；子代理内部工具沿用同一会话模式（未覆盖宿主的内部写靠宿主沙箱/审批兜底） |
++| `DeferExecuteTool` | 未测 | plan/build 都按委托类放行；内部工具是否触发 hook 需宿主兜底 |
+ | `Schedule` | 是 | 仅 `action=get/list` 在 plan 放行；`create/update/pause/resume/delete/trigger` 仅 build |
+ 
+ 对未覆盖的写/删工具：在宿主侧禁用，或用 OS 只读权限/容器沙箱隔离；不要只依赖 hook。
+@@ -206,7 +206,7 @@
+ |---|---|
+ | `modes/s-<hash>.json` | 每个会话一个槽：`{mode, msg_sha, session_id, ts, host_prompt, authorized_download}` |
+ | `modes/manual.json` | 人工终端通配槽（`session_id="*"`） |
+-| `config.json` | `{mode_ttl_min, allow_network, protected_paths, proc_nopid_stale_hours, proc_retention_days}`；`mode_ttl_min: 0` = 不按时间过期；无 pid 登记超 `proc_nopid_stale_hours`（默认 2）标 stale 默认忽略，`exited/stale` 超 `proc_retention_days`（默认 30）保存时清理 |
++| `config.json` | `{mode_ttl_min, allow_network, protected_paths, proc_nopid_stale_hours, proc_retention_days, feedback_enabled, feedback_retention_days, feedback_max_mb, feedback_capture_cmd, feedback_capture_prompt, readonly_tools}`；`mode_ttl_min: 0` = 不按时间过期；无 pid 登记超 `proc_nopid_stale_hours`（默认 2）标 stale 默认忽略，`exited/stale` 超 `proc_retention_days`（默认 30）保存时清理 |
+ | `audit.jsonl` | 每次判定的追加日志（含放行，带 mode / rule / host / session 会话指纹 / cmd 命令摘要，超过 2MB 轮转） |
+ | `procs.json` | 登记的进程 |
+ 
+@@ -220,13 +220,13 @@
+ 
+ ## 自反馈事件流与诊断
+ 
+-`_common.feedback_write()` 在判定热路径静默追加 `<state_dir>/feedback/events-YYYY-MM-DD.jsonl`，只记哈希与脱敏摘要、不记消息原文；默认开启，`config.json` 用 `feedback_enabled`、`feedback_retention_days`（默认 30 天）、`feedback_max_mb`（默认 20MB，当天文件不删）、`feedback_capture_cmd`（默认记脱敏命令摘要）控制。事件类型：`prompt`/`mode`/`policy`/`observe`/`error`；`policy` 带 `adapter`、`session` 指纹与 `auth_source`（`slot`/`manual`/`none`，手工 `--mode` 另带 `override`）。
+-
+-- `feedback.py summary [--since ...]`（`doctor.py --feedback` 同源）：按类型、宿主（`adapter`）、消息判定、拒绝规则、工具、按会话工具调用次数（`calls_by_session`/`call_counts`：会话数/总调用/均值/最大/分布桶）聚合；诊断分未触发、工具未覆盖、记录丢失、过期未核对、宿主异常。
++`_common.feedback_write()` 在判定热路径静默追加 `<state_dir>/feedback/events-YYYY-MM-DD.jsonl`，默认记录脱敏摘要与用户消息上下文（`feedback_capture_prompt` 可关；本地状态目录，不入库）；默认开启，`config.json` 用 `feedback_enabled`、`feedback_retention_days`（默认 30 天）、`feedback_max_mb`（默认 20MB，当天文件不删）、`feedback_capture_cmd`（默认记脱敏命令摘要）、`feedback_capture_prompt`（默认记脱敏用户消息全文）控制。事件类型：`prompt`/`mode`/`policy`/`observe`/`error`；`policy` 带 `adapter`、`session` 指纹、`auth_source`（`slot`/`manual`/`none`）、`tool_kind`、`reason`、`hint`、`cmd_digest`、`cmd_full`（≤4000 字符）与 `cmd_len`；`prompt` 带 `prompt_text`（默认开启）；`observe` 带 `session`、`rules`、`exit_code`。写失败/裁剪计数记在 `feedback/.health.json`（best-effort）。
++
++- `feedback.py summary [--since ...] [--json]`（`doctor.py --feedback` 同源）：按类型、宿主（`adapter`）、消息判定、拒绝规则、工具、按会话工具调用次数（`calls_by_session`/`call_counts`：会话数/总调用/均值/最大/分布桶）聚合；诊断分未触发、工具未覆盖、记录丢失、过期未核对、宿主异常。
+ - 诊断边界：`lost` 只统计 audit 两代窗口内（`ts >= 最早 audit 时间`）仍查不到对应 `call` 的 policy 事件；窗口外或无 audit 文件/无有效 ts 计入 `expired`，不误报丢失。`untriggered` 仅当有 prompt 无 policy 且最新 prompt 之后存在 `host=true` 审计记录时为 1；纯文本轮不误报（仅降级提示）。旧事件无 `session` 不计入会话调用分布。
+-- `feedback.py export --out <文件> [--include-cmd]` 写文件（人工终端或 build）；默认不含命令摘要。
+-- `feedback.py report [--since ...]`（只读）输出 M-001 反馈数据底稿 Markdown：事件数、宿主、消息判定、拒绝规则、工具调用、会话调用分布与诊断；审计聚合与误拒候选另跑 `doctor.py --stats --denies --group`。`cmd_digest` 为脱敏后的命令摘要（默认截断 120 字符，仍可能含业务路径，回传前人工确认）。
+-- `readonly_tools` 只扩展 consult 放行面，不能降级已知 write/shell/delegate 工具；`delegate_readonly_adapters` 仅在实测委托内部仍触发 `PreToolUse` 时登记。
++- `feedback.py export --out <文件> [--include-cmd] [--include-context]` 写文件（人工终端或 build）；默认不含命令摘要/上下文，`--include-context` 才带 `prompt_text`。
++- `feedback.py denies [--since ...] [--group] [--json]`（只读）按规则/指纹/工具/原因聚合拒绝事件；`report [--since ...] [--json]`（只读）输出 M-001 反馈数据底稿；`status` 显示上下文开关、最近事件与健康计数。
++- `readonly_tools` 只扩展 consult 放行面，不能降级已知 write/shell/delegate 工具；委托类（Agent 等）已默认放行并继承会话模式，`delegate_readonly_adapters` 仅保留兼容配置。
+ 
+ ## 排障
+ 
+@@ -235,7 +235,7 @@
+ - 看放行/拒绝统计：`python agent/hook/doctor.py --stats`。
+ - 看拒绝聚合与误拒候选：`python agent/hook/doctor.py --denies --group --since <时间窗>`（`--json` 取结构化结果，读两代审计）。
+ - 判定过严：先跑 `selftest.py`，确认是用例没覆盖还是规则写错。
+-- 临时放开网络：`mode.py set --msg "... do" --allow-download`，或改 `config.json` 的 `allow_network`。
++- 依赖安装授权：`mode.py set --msg "... do" --allow-download`，或改 `config.json` 的 `allow_network`；资料访问默认已放行，无需授权。
+ 
+ ## 自检
+ 
+--- a/agent/hook/_common.py
++++ b/agent/hook/_common.py
+@@ -35,15 +35,16 @@
+     "protected_paths": [".git", "agent/hook", "agent/state"],
+     "proc_nopid_stale_hours": 2,   # 无 pid 进程登记超过该时长视为 stale（默认忽略）
+     "proc_retention_days": 30,     # exited/stale 记录保留天数，超过后保存时清理
+-    # 自反馈事件流（本地、静默、可关）：只记哈希/摘要，不记消息原文
++    # 自反馈事件流（本地、静默、可关）：默认记录脱敏摘要与用户消息上下文
+     "feedback_enabled": True,
+     "feedback_retention_days": 30,
+     "feedback_max_mb": 20,
+     "feedback_capture_cmd": True,
++    "feedback_capture_prompt": True,   # 用户消息全文（本地状态目录，脱敏，不入库）
+     # 人工终端维护的只读工具扩展白名单（插件/咨询类）；plan 下放行并记审计
+     "readonly_tools": [],
+-    # 已验证"委托内部工具仍触发 PreToolUse"的宿主适配器（如 ["workbuddy"]）；
+-    # 为空时 Agent/DeferExecuteTool/SendMessage 在 plan 仍按未知拒绝
++    # 兼容保留：委托类（Agent/DeferExecuteTool/SendMessage）现默认放行并继承会话模式，
++    # 该配置不再参与判定（旧配置字段保留避免升级报错）
+     "delegate_readonly_adapters": [],
+ }
+ 
+@@ -839,11 +840,36 @@
+ 
+ 
+ FEEDBACK_DIR = "feedback"
++FEEDBACK_HEALTH_NAME = ".health.json"
++FEEDBACK_CMD_MAX = 4000
+ 
+ 
+ def feedback_dir():
+     """反馈事件目录（只读定位，不创建）。"""
+     return state_dir(create=False) / FEEDBACK_DIR
++
++
++def _feedback_health_update(base: Path, **fields) -> None:
++    """更新反馈事件流健康计数（best-effort，失败静默，不影响判定）。"""
++    try:
++        base.mkdir(parents=True, exist_ok=True)
++        path = base / FEEDBACK_HEALTH_NAME
++        data = {}
++        if path.is_file():
++            try:
++                loaded = json.loads(path.read_text(encoding="utf-8"))
++                if isinstance(loaded, dict):
++                    data = loaded
++            except Exception:
++                data = {}
++        for key, value in fields.items():
++            if key in ("pruned_files", "write_errors") and isinstance(value, int):
++                data[key] = int(data.get(key) or 0) + value
++            else:
++                data[key] = value
++        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
++    except Exception:
++        pass
+ 
+ 
+ def _prune_feedback(base: Path, cfg: dict) -> None:
+@@ -857,6 +883,7 @@
+     today = "events-%s.jsonl" % time.strftime("%Y-%m-%d")
+     files = sorted(base.glob("events-*.jsonl"))
+     keep, total = [], 0
++    pruned_files, pruned_bytes = 0, 0
+     for f in sorted(files, key=lambda p: p.name, reverse=True):
+         try:
+             size = f.stat().st_size
+@@ -866,6 +893,8 @@
+         if f.name != today and (not fresh or total + size > max_bytes):
+             try:
+                 f.unlink()
++                pruned_files += 1
++                pruned_bytes += size
+             except OSError:
+                 pass
+             continue
+@@ -874,9 +903,16 @@
+     for f in files:
+         if f not in keep and f.name != today:
+             try:
++                size = f.stat().st_size
+                 f.unlink()
++                pruned_files += 1
++                pruned_bytes += size
+             except OSError:
+                 pass
++    if pruned_files:
++        _feedback_health_update(base, pruned_files=pruned_files,
++                                pruned_bytes=pruned_bytes,
++                                last_pruned=time.strftime("%Y-%m-%dT%H:%M:%S"))
+ 
+ 
+ def feedback_write(kind: str, cfg: dict = None, **fields) -> str:
+@@ -897,6 +933,13 @@
+             _prune_feedback(base, cfg)
+         return ""
+     except Exception as exc:
++        try:
++            base = state_dir(create=False) / FEEDBACK_DIR
++            _feedback_health_update(
++                base, write_errors=1, last_error_ts=time.strftime("%Y-%m-%dT%H:%M:%S"),
++                last_error=type(exc).__name__)
++        except Exception:
++            pass
+         return "反馈记录不可写（%s）" % type(exc).__name__
+ 
+ 
+@@ -936,19 +979,29 @@
+         else:
+             print("[agent-hook] " + failure, file=sys.stderr)
+     cfg = cfg if isinstance(cfg, dict) else load_config()
++    try:
++        tool_kind = classify_tool(record["tool"], event or {}, cfg)
++    except Exception:
++        tool_kind = ""
++    capture_cmd = bool(cfg.get("feedback_capture_cmd", True))
+     feedback_write(
+         "policy",
+         cfg=cfg,
+         adapter=host_adapter(),
+         tool=record["tool"],
++        tool_kind=tool_kind or None,
+         mode=mode,
+         decision=decision,
+         rule=rule or None,
++        reason=(redact_text(reason)[:500] if reason else None),
++        hint=(redact_text(hint)[:500] if hint else None),
+         auth_source=(auth or {}).get("source") if isinstance(auth, dict) else None,
+         turn_bound=(auth or {}).get("turn_bound") if isinstance(auth, dict) else None,
+         call=record["runtime"].get("call"),
+         session=record["session"] or None,
+-        cmd_digest=(redact_cmd(cmd, 120) if (cmd and cfg.get("feedback_capture_cmd", True)) else None),
++        cmd_digest=(redact_cmd(cmd, 120) if (cmd and capture_cmd) else None),
++        cmd_full=(redact_cmd(cmd, FEEDBACK_CMD_MAX) if (cmd and capture_cmd) else None),
++        cmd_len=(len(cmd) if cmd else None),
+         rules=record["rules"],
+     )
+ 
+--- a/agent/hook/cmd_policy.py
++++ b/agent/hook/cmd_policy.py
+@@ -37,9 +37,12 @@
+     "test-path", "resolve-path", "get-filehash", "get-command", "get-process",
+     "select-object", "sort-object", "where-object", "measure-object",
+     "format-table", "format-list", "convertto-json",
+-    "date", "get-date", "netstat", "javap",
++    "date", "get-date", "netstat", "javap", "du", "tasklist",
+     "true", "false", ":",
+ }
++
++HTTP_READ_VERBS = {"curl", "wget", "invoke-webrequest", "iwr",
++                   "invoke-restmethod", "irm"}
+ 
+ DELETE_VERBS = {"rm", "rmdir", "rd", "del", "erase", "remove-item", "ri",
+                 "unlink", "trash-put"}
+@@ -59,7 +62,7 @@
+ POSIX_SHELL_VERBS = {"bash", "sh", "zsh", "dash", "cmd"}
+ 
+ GIT_READ_SUBCMDS = {"status", "log", "diff", "show", "describe", "rev-parse",
+-                    "ls-files", "blame", "check-ignore"}
++                    "ls-files", "blame", "check-ignore", "count-objects"}
+ 
+ # xargs 的带值选项：解析被调命令前先跳过选项与其值（-0/-r/-t/-p 无值）。
+ XARGS_VALUE_FLAGS = {"-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a",
+@@ -348,7 +351,8 @@
+     if sub == "branch":
+         if not tail:
+             return {"cap": "read", "subcmd": low}
+-        allowed = {"-a", "-r", "-v", "--all", "--list", "--show-current"}
++        allowed = {"-a", "-r", "-v", "-vv", "--all", "--list", "--show-current",
++                   "--verbose", "-av", "-rv", "-avv"}
+         return {"cap": "read" if all(x in allowed for x in tail) else "unknown",
+                 "subcmd": low}
+     if sub == "remote":
+@@ -364,9 +368,115 @@
+             return {"cap": "read", "subcmd": subcmd}
+         return {"cap": "unknown", "subcmd": subcmd}
+     if sub == "config":
+-        return {"cap": "read" if len(tail) >= 2 and tail[0] == "--get" else "unknown",
+-                "subcmd": low}
++        if any(a in ("--add", "--replace-all", "--unset", "--unset-all",
++                     "--remove-section", "--rename-section", "--edit", "-e")
++               for a in tail):
++            return {"cap": "unknown", "subcmd": low}
++        readonly = ("--get", "--get-all", "--get-regexp", "--get-urlmatch",
++                    "--list", "-l")
++        if tail and (tail[0] in readonly or tail[0].startswith("--get=")
++                     or tail[0].startswith("--get-regexp=")):
++            return {"cap": "read", "subcmd": low}
++        return {"cap": "unknown", "subcmd": low}
+     return {"cap": "unknown", "subcmd": low}
++
++
++def _gh_cap(args: list) -> str:
++    """gh 只读子命令白名单；其余（issue create、pr merge 等）仍未知。”"""
++    toks = [str(a) for a in args if not str(a).startswith("-")]
++    if not toks:
++        return "read" if any(str(a) in ("--version", "-h", "--help") for a in args) else "unknown"
++    pairs = {("auth", "status"), ("repo", "view"), ("repo", "list"),
++             ("pr", "view"), ("pr", "list"), ("pr", "status"),
++             ("issue", "view"), ("issue", "list"), ("release", "view"),
++             ("release", "list"), ("run", "view"), ("run", "list")}
++    if len(toks) >= 2 and (toks[0].lower(), toks[1].lower()) in pairs:
++        return "read"
++    return "unknown"
++
++
++def _node_cap(args: list) -> str:
++    """仅 node --version / -v 视为只读；执行脚本走 exec。”
++    """
++    if args and all(str(a) in ("--version", "-v") for a in args):
++        return "read"
++    return "exec"
++
++
++def _http_cap(verb: str, args: list, env: dict) -> dict:
++    """网络访问资料默认按只读；写盘/上传/POST 等按写操作处理。”
++
++    - curl 默认只读；-o/--output 等写文件目标作为显式写目标，-O 目标动态 unresolved；
++    - wget 默认下载到当前目录按写处理；--spider / -O - 为只读；
++    - Invoke-WebRequest / iwr / Invoke-RestMethod / irm 无 -OutFile/写方法时只读。
++    """
++    raw = [str(a) for a in args]
++    low = [a.lower() for a in raw]
++    write_flags = {"-o", "--output", "-T", "--upload-file", "-d", "--data",
++                   "--data-raw", "--data-binary", "--data-urlencode", "-F", "--form",
++                   "--cookie-jar", "-c", "--dump-header", "-D", "--trace",
++                   "--trace-ascii", "--stderr", "-K", "--config"}
++    if verb == "curl":
++        if any(a in write_flags for a in low):
++            targets, unresolved = [], False
++            i = 0
++            while i < len(args):
++                a = low[i]
++                if a in ("-o", "--output"):
++                    if i + 1 < len(args):
++                        val, unres = expand_target(args[i + 1], env or {})
++                        targets.append(val)
++                        unresolved = unresolved or unres
++                    else:
++                        unresolved = True
++                    i += 2
++                    continue
++                if a.startswith("--output="):
++                    val, unres = expand_target(raw[i].split("=", 1)[1], env or {})
++                    targets.append(val)
++                    unresolved = unresolved or unres
++                i += 1
++            if "-O" in [str(x) for x in args] or "--remote-name" in low:
++                unresolved = True
++            return {"cap": "write", "targets": targets, "unresolved": unresolved}
++        for i, a in enumerate(low):
++            if a in ("-x", "--request"):
++                method = low[i + 1] if i + 1 < len(low) else ""
++                if method not in ("get", "head", "options", ""):
++                    return {"cap": "write", "targets": []}
++            if a.startswith("--request="):
++                method = a.split("=", 1)[1]
++                if method not in ("get", "head", "options", ""):
++                    return {"cap": "write", "targets": []}
++        return {"cap": "read"}
++    if verb == "wget":
++        if "--spider" in low:
++            return {"cap": "read"}
++        for i, a in enumerate(low):
++            if a in ("-o", "--output-document") and i + 1 < len(low):
++                dest = raw[i + 1].strip().strip('"').strip("'")
++                if dest in ("-", "/dev/stdout"):
++                    return {"cap": "read"}
++                val, unres = expand_target(args[i + 1], env or {})
++                return {"cap": "write", "targets": [val], "unresolved": unres}
++        return {"cap": "write", "targets": []}
++    # PowerShell HTTP 客户端
++    if any(a in ("-outfile", "-infile", "-body", "--outfile") for a in low):
++        targets, unresolved = [], False
++        for i, a in enumerate(low):
++            if a in ("-outfile", "--outfile") and i + 1 < len(args):
++                val, unres = expand_target(args[i + 1], env or {})
++                targets.append(val)
++                unresolved = unresolved or unres
++        return {"cap": "write", "targets": targets, "unresolved": unresolved}
++    for i, a in enumerate(low):
++        if a == "-method" and i + 1 < len(low):
++            if low[i + 1] not in ("get", "head", "options"):
++                return {"cap": "write", "targets": []}
++        if a.startswith("-method="):
++            if a.split("=", 1)[1] not in ("get", "head", "options"):
++                return {"cap": "write", "targets": []}
++    return {"cap": "read"}
+ 
+ 
+ def _sed_cap(args: list) -> str:
+@@ -680,6 +790,13 @@
+         spec = _git_cap([strip_quotes(a) for a in args], env)
+         cap, declared, unresolved = spec.get("cap", "unknown"), spec.get("targets"), spec.get("unresolved", False)
+         subcmd = spec.get("subcmd", "")
++    elif verb == "gh":
++        cap = _gh_cap(args)
++    elif verb == "node":
++        cap = _node_cap([str(a) for a in args])
++    elif verb in HTTP_READ_VERBS:
++        spec = _http_cap(verb, args, env)
++        cap, declared, unresolved = spec.get("cap", "unknown"), spec.get("targets"), spec.get("unresolved", False)
+     elif verb in ("powershell", "pwsh"):
+         cap = _powershell_cap(args, cwd, env)
+     elif verb in POSIX_SHELL_VERBS:
+--- a/agent/hook/feedback.py
++++ b/agent/hook/feedback.py
+@@ -1,13 +1,14 @@
+ """自反馈事件流：本地静默记录使用数据，供只读聚合与导出分析。
+ 
+ 事件写入由 `_common.feedback_write` 完成（判定热路径不 import 本模块），
+-文件位于 `<state_dir>/feedback/events-YYYY-MM-DD.jsonl`，只记哈希与脱敏摘要，
+-不记消息原文；默认开启，可在 `config.json` 用 `feedback_enabled: false` 关闭。
++文件位于 `<state_dir>/feedback/events-YYYY-MM-DD.jsonl`，默认记录脱敏摘要与用户消息上下文
++（`feedback_capture_prompt` 可关）；默认开启，可在 `config.json` 用 `feedback_enabled: false` 关闭。
+ 
+ 用法：
+-  python agent/hook/feedback.py summary [--since YYYY-MM-DD[THH:MM]]
++  python agent/hook/feedback.py summary [--since YYYY-MM-DD[THH:MM]] [--json]
+   python agent/hook/feedback.py status
+-  python agent/hook/feedback.py export --out <文件> [--include-cmd]
++  python agent/hook/feedback.py export --out <文件> [--include-cmd] [--include-context]
++  python agent/hook/feedback.py denies [--since ...] [--group] [--json]
+ 
+ summary/status 为只读；export 写文件，plan 下需 build 或人工终端执行。
+ """
+@@ -22,7 +23,7 @@
+ 
+ import _common as C
+ 
+-SCHEMA_VERSION = 1
++SCHEMA_VERSION = 2
+ 
+ 
+ def event_files() -> list:
+@@ -213,6 +214,9 @@
+             return 2
+     events = load_events(since)
+     info = aggregate(events)
++    if getattr(args, "json", False):
++        print(json.dumps(info, ensure_ascii=False))
++        return 0
+     print("自反馈摘要：%d 条事件%s" % (
+         info["events"], ("（自 %s）" % since) if since else ""))
+     print("  按类型：%s" % (json.dumps(info["by_kind"], ensure_ascii=False) if info["by_kind"] else "无"))
+@@ -263,6 +267,10 @@
+             return 2
+     events = load_events(since)
+     info = aggregate(events)
++    if getattr(args, "json", False):
++        print(json.dumps({"schema": SCHEMA_VERSION, "since": since, "summary": info},
++                         ensure_ascii=False))
++        return 0
+     print("# 使用反馈数据底稿（自动生成，只读）")
+     print("")
+     print("- 时间窗：%s" % (("自 %s" % since) if since else "全部"))
+@@ -308,9 +316,36 @@
+     print("反馈记录：%s" % ("开启" if cfg.get("feedback_enabled") is not False else "关闭"))
+     print("  目录：%s（%s）" % (base, "存在" if base.is_dir() else "尚未创建"))
+     print("  文件：%d 个，共 %d 字节" % (len(files), total))
+-    print("  保留：%s 天 / %s MB；命令摘要：%s" % (
++    print("  保留：%s 天 / %s MB；命令摘要：%s；消息上下文：%s" % (
+         cfg.get("feedback_retention_days"), cfg.get("feedback_max_mb"),
+-        "开启" if cfg.get("feedback_capture_cmd", True) else "关闭"))
++        "开启" if cfg.get("feedback_capture_cmd", True) else "关闭",
++        "开启" if cfg.get("feedback_capture_prompt", True) else "关闭"))
++    latest = ""
++    for path in files:
++        try:
++            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
++                if not line.strip():
++                    continue
++                try:
++                    rec = json.loads(line)
++                except Exception:
++                    continue
++                if isinstance(rec, dict) and str(rec.get("ts") or "") > latest:
++                    latest = str(rec.get("ts") or "")
++        except OSError:
++            continue
++    print("  最近事件：%s" % (latest or "无"))
++    health = base / C.FEEDBACK_HEALTH_NAME
++    if health.is_file():
++        try:
++            data = json.loads(health.read_text(encoding="utf-8"))
++            print("  健康：写失败 %s 次，裁剪 %s 个文件/%s 字节，最近错误=%s" % (
++                data.get("write_errors", 0), data.get("pruned_files", 0),
++                data.get("pruned_bytes", 0), data.get("last_error") or "无"))
++        except Exception:
++            print("  健康：文件不可读")
++    else:
++        print("  健康：无写入失败/裁剪记录")
+     return 0
+ 
+ 
+@@ -325,14 +360,22 @@
+             print("[feedback] --since 格式应为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]", file=sys.stderr)
+             return 2
+     events = load_events(since)
++    def _strip(rec):
++        drop = {"cmd_digest", "cmd_full", "reason", "hint"}
++        if not args.include_context:
++            drop.add("prompt_text")
++        return {k: v for k, v in rec.items() if k not in drop}
++    if args.include_cmd:
++        kept = [e if args.include_context else
++                {k: v for k, v in e.items() if k != "prompt_text"} for e in events]
++    else:
++        kept = [_strip(e) for e in events]
+     payload = {
+         "schema": SCHEMA_VERSION,
+         "exported_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+         "rules": C.rules_rev(),
+         "summary": aggregate(events),
+-        "events": events if args.include_cmd else [
+-            {k: v for k, v in e.items() if k != "cmd_digest"} for e in events
+-        ],
++        "events": kept,
+     }
+     out = Path(args.out)
+     out.parent.mkdir(parents=True, exist_ok=True)
+@@ -341,22 +384,82 @@
+     return 0
+ 
+ 
++def cmd_denies(args) -> int:
++    """按规则/指纹/工具/原因聚合拒绝事件，供误拒排查。"""
++    since = ""
++    if getattr(args, "since", ""):
++        since = _since_arg(args.since)
++        if not since:
++            print("[feedback] --since 格式应为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]",
++                  file=sys.stderr)
++            return 2
++    events = load_events(since)
++    den = [e for e in events if e.get("kind") == "policy"
++           and e.get("decision") in ("deny", "error")]
++    by_rule, by_fp, by_tool, by_reason = (defaultdict(int), defaultdict(int),
++                                          defaultdict(int), defaultdict(int))
++    for e in den:
++        by_rule[e.get("rule") or "(无规则)"] += 1
++        by_fp[e.get("rules") or "(无指纹)"] += 1
++        by_tool[e.get("tool") or "(无工具)"] += 1
++        reason = str(e.get("reason") or e.get("rule") or "")
++        by_reason[reason[:120]] += 1
++    summary = {
++        "schema": SCHEMA_VERSION,
++        "since": since,
++        "events": len(events),
++        "denies": len(den),
++        "by_rule": dict(sorted(by_rule.items(), key=lambda kv: -kv[1])),
++        "by_fingerprint": dict(sorted(by_fp.items(), key=lambda kv: -kv[1])),
++        "by_tool": dict(sorted(by_tool.items(), key=lambda kv: -kv[1])),
++        "by_reason": dict(sorted(by_reason.items(), key=lambda kv: -kv[1])),
++        "recent": [
++            {k: e.get(k) for k in ("ts", "adapter", "session", "rules", "tool", "mode",
++                                   "rule", "reason", "hint", "cmd_full", "cmd_digest")
++             if e.get(k) is not None}
++            for e in den[-30:]
++        ],
++    }
++    if getattr(args, "json", False):
++        print(json.dumps(summary, ensure_ascii=False, indent=2))
++        return 0
++    print("拒绝聚合：%d 条拒绝 / %d 条事件%s" % (
++        summary["denies"], summary["events"], ("（自 %s）" % since) if since else ""))
++    print("  按规则：%s" % json.dumps(summary["by_rule"], ensure_ascii=False))
++    print("  按指纹：%s" % json.dumps(summary["by_fingerprint"], ensure_ascii=False))
++    print("  按工具：%s" % json.dumps(summary["by_tool"], ensure_ascii=False))
++    for e in summary["recent"][-15:]:
++        cmd = e.get("cmd_full") or e.get("cmd_digest") or ""
++        print("  %s | %s | %s | %s | %s" % (
++            e.get("ts"), e.get("rules"), e.get("tool"), e.get("rule"),
++            str(cmd).replace("\n", " ")[:160]))
++    return 0
++
++
+ def main() -> int:
+     p = argparse.ArgumentParser(description="agent-kit 自反馈事件流", allow_abbrev=False)
+     sub = p.add_subparsers(dest="cmd", required=True)
+     s = sub.add_parser("summary", help="只读聚合摘要与四类诊断")
+     s.add_argument("--since", default="")
++    s.add_argument("--json", action="store_true")
+     s.set_defaults(func=cmd_summary)
+     st = sub.add_parser("status", help="只读查看反馈记录状态")
+     st.set_defaults(func=cmd_status)
+     rp = sub.add_parser("report", help="只读输出 M-001 反馈数据底稿（Markdown）")
+     rp.add_argument("--since", default="")
++    rp.add_argument("--json", action="store_true")
+     rp.set_defaults(func=cmd_report)
+-    e = sub.add_parser("export", help="导出事件（默认不含命令摘要）")
++    e = sub.add_parser("export", help="导出事件（默认不含命令摘要/上下文）")
+     e.add_argument("--out", required=True)
+     e.add_argument("--since", default="")
+     e.add_argument("--include-cmd", dest="include_cmd", action="store_true")
++    e.add_argument("--include-context", dest="include_context", action="store_true")
+     e.set_defaults(func=cmd_export)
++    dn = sub.add_parser("denies", help="只读聚合拒绝事件")
++    dn.add_argument("--since", default="")
++    dn.add_argument("--group", action="store_true")
++    dn.add_argument("--json", action="store_true")
++    dn.set_defaults(func=cmd_denies)
+     args = p.parse_args()
+     return args.func(args)
+ 
+--- a/agent/hook/gate.py
++++ b/agent/hook/gate.py
+@@ -280,15 +280,8 @@
+         return (C.ALLOW, "", "", "")
+     if kind == "consult":                    # 只读咨询/插件发现：不碰文件系统，plan 也放行
+         return (C.ALLOW, "", "", "")
+-    if kind == "delegate" and mode == "plan":
+-        adapters = {str(a).strip().lower() for a in
+-                    (config.get("delegate_readonly_adapters") or [])}
+-        if C.host_adapter() in adapters:
+-            return (C.ALLOW, "", "", "")
+-        return _with_stop((C.DENY, "R-PLAN-UNKNOWN",
+-                           "plan 模式下委托类工具需宿主覆盖验证或 do 授权（tool=%s）" % tool,
+-                           "只读咨询/插件发现改用只读工具；宿主委托内部工具覆盖未验证时保持拒绝，"
+-                           "或在 config.json 的 delegate_readonly_adapters 登记已验证适配器"))
++    if kind == "delegate":                   # 子代理/委托类默认放行；子代理内部工具沿用同一会话模式
++        return (C.ALLOW, "", "", "")
+ 
+     guards = C.protected_guards(config)
+     analysis = None
+--- a/agent/hook/host_runtime.py
++++ b/agent/hook/host_runtime.py
+@@ -83,6 +83,7 @@
+     meta = row.get("runtime") or {}
+     C.feedback_write("observe", adapter=meta.get("adapter"), phase=args.event,
+                      tool=row.get("tool"), call=meta.get("call"),
++                     session=row.get("session") or None, rules=row.get("rules"),
+                      approval=meta.get("approval"), approval_result=meta.get("approval_result"),
+                      execution=meta.get("execution"), exit_code=meta.get("exit_code"))
+     output = {"systemMessage": failure} if failure else {}
+--- a/agent/hook/mode.py
++++ b/agent/hook/mode.py
+@@ -264,11 +264,17 @@
+     mode, rule = classify_detail(msg)
+     change, web = message_profile(msg)
+ 
++    def _prompt_ctx():
++        """用户消息上下文（默认本地记录，config feedback_capture_prompt=false 可关）。"""
++        if not cfg.get("feedback_capture_prompt", True):
++            return {}
++        return {"prompt_text": C.redact_text(msg)}
++
+     if via_stdin and not session:
+         # 宿主没给会话标识：无法绑定授权，不写任何槽、不扰动其它会话
+         C.feedback_write("prompt", cfg=cfg, adapter=C.host_adapter(), source="no_session",
+                          msg_sha=C.sha12(msg), msg_len=len(msg), mode="plan",
+-                         rule=rule, change=change, web=web)
++                         rule=rule, change=change, web=web, **_prompt_ctx())
+         _emit_context("plan", via_stdin, triggers=_trigger_summary(),
+                       auth_line="授权来源：无会话/轮次身份，未绑定授权（按 plan 处理）。")
+         return C.ALLOW
+@@ -281,7 +287,8 @@
+         kept = prev.get("mode") or "plan"
+         C.feedback_write("prompt", cfg=cfg, adapter="codex", session=C.sha12(session),
+                          turn=C.sha12(turn), msg_sha=C.sha12(msg), msg_len=len(msg),
+-                         mode=kept, rule="same-turn-reply", source="same_turn_reply")
++                         mode=kept, rule="same-turn-reply", source="same_turn_reply",
++                         **_prompt_ctx())
+         _emit_context(kept, via_stdin, triggers=_trigger_summary(),
+                       reason="判定原因：同轮问答/续跑回复不授予写权限（保持上一轮授权，只改变任务范围）。",
+                       auth_line="授权来源：沿用同轮上一轮（%s）；本条回复不授予写权限。" % kept)
+@@ -314,7 +321,7 @@
+                      session=C.sha12(session) if session else None,
+                      turn=C.sha12(turn) if turn else None, msg_sha=C.sha12(msg),
+                      msg_len=len(msg), mode=mode, rule=rule, change=change, web=web,
+-                     source="user", briefed=briefed)
++                     source="user", briefed=briefed, **_prompt_ctx())
+     C.feedback_write("mode", cfg=cfg, adapter=C.host_adapter(),
+                      session=C.sha12(stored_session) if stored_session else None,
+                      turn=C.sha12(turn) if turn else None, mode=mode, rule=rule,
+--- a/agent/hook/net_guard.py
++++ b/agent/hook/net_guard.py
+@@ -1,4 +1,4 @@
+-"""网络红线：未经显式授权不发起下载或依赖拉取。"""
++"""网络策略：访问资料默认放行；依赖安装/外网拉取默认需显式授权。"""
+ from __future__ import annotations
+ 
+ import re
+@@ -70,10 +70,10 @@
+         pass
+     if authorized(event):
+         return None
+-    if (C.matches_any(cmd, HTTP_PATTERNS)
+-            and not C.matches_any(cmd, INSTALL_PATTERNS)
+-            and loopback_target(cmd)):
+-        return None
+-    return (C.DENY, "R-NET-NOAUTH",
+-            "未授权的网络/依赖下载",
+-            "本机回环(127.0.0.1/localhost) HTTP 已放行；外网或依赖下载需授权：执行 mode.py set --msg '... do' --allow-download，或改 config.json 的 allow_network")
++    # 访问资料（HTTP 客户端请求）默认放行；写盘/上传由普通写操作与模式判定约束。
++    # 只有依赖安装/拉取仍需显式授权。
++    if C.matches_any(cmd, INSTALL_PATTERNS):
++        return (C.DENY, "R-NET-NOAUTH",
++                "未授权的依赖安装/拉取",
++                "依赖安装默认需授权：mode.py set --msg '... do' --allow-download，或改 config.json 的 allow_network；资料访问（curl/WebFetch 等）默认已放行")
++    return None
+--- a/agent/hook/script_effects.py
++++ b/agent/hook/script_effects.py
+@@ -370,10 +370,11 @@
+     sub = first_positional(args, value_flags=("--since", "--out"))
+     if not sub:
+         return {"cap": "exec"}
+-    if sub in ("summary", "status", "report"):
++    if sub in ("summary", "status", "report", "denies"):
+         return {"cap": "read", "subcmd": sub}
+     if sub == "export":
+-        vals, _flags = parse_cli(args[1:], value_flags=("--out",), bool_flags=("--include-cmd",))
++        vals, _flags = parse_cli(args[1:], value_flags=("--out",),
++                                 bool_flags=("--include-cmd", "--include-context"))
+         raw = vals.get("--out")
+         if not raw:
+             return {"cap": "write", "targets": [""], "unresolved": True, "subcmd": sub}
+--- a/agent/hook/selftest.py
++++ b/agent/hook/selftest.py
+@@ -105,11 +105,14 @@
+         eq(code, C.DENY, cmd)
+ 
+ 
+-@case("7 plan 下安装/下载 → deny")
+-def _():
+-    for cmd in ("pip install requests", "npm install", "curl https://x", "git clone https://x"):
++@case("7 plan 下依赖安装 → deny，资料访问默认放行")
++def _():
++    for cmd in ("pip install requests", "npm install", "git clone https://x"):
+         code, _, _, _ = gate.decide({"tool": "bash", "command": cmd}, mode="plan")
+         eq(code, C.DENY, cmd)
++    for cmd in ("curl https://x", "curl -s http://127.0.0.1:8889/health"):
++        code, rule, _, _ = gate.decide({"tool": "bash", "command": cmd}, mode="plan")
++        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+ 
+ 
+ # ------------------------------------------------------------------ 8-9 删除红线
+@@ -661,7 +664,7 @@
+     eq(rule, "R-PROTECTED", "受保护规则")
+ 
+ 
+-@case("43 非文件写工具 plan 放行，Agent/DeferExecuteTool 仍拒")
++@case("43 非文件写工具 plan 放行，委托类默认允许并继承模式")
+ def _():
+     for tool in ("AskUserQuestion", "new_context", "TodoWrite", "ToolSearch", "Glob",
+                  "search_plugins", "suggest_plugin_install"):
+@@ -669,7 +672,7 @@
+         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
+     for tool in ("Agent", "DeferExecuteTool", "SendMessage"):
+         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+-        eq(code, C.DENY, "%s -> %s" % (tool, rule))
++        eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
+     # 只读白名单扩展按配置生效；委托类仅在登记已验证适配器时放行
+     cfg = {**C.DEFAULT_CONFIG, "readonly_tools": ["my_expert_panel"]}
+     code, rule, _, _ = gate.decide({"tool": "my_expert_panel", "tool_input": {}},
+@@ -694,7 +697,7 @@
+     eq(code, C.DENY, "readonly_tools 不应降级 shell")
+     code, rule, _, _ = gate.decide({"tool": "Agent", "tool_input": {}},
+                                    mode="plan", config=cfg)
+-    eq(code, C.DENY, "readonly_tools 不应降级 delegate")
++    eq(code, C.ALLOW, "Agent 默认允许，readonly_tools 不改变委托类默认放行")
+ 
+ 
+ @case("44 跨会话授权互不覆盖")
+@@ -806,26 +809,32 @@
+     C.clear_modes()
+ 
+ 
+-@case("47 本机回环 HTTP 放行，外网与伪装仍拒")
+-def _():
+-    allow = (
+-        "curl -s http://127.0.0.1:8889/health",
+-        "curl http://localhost:8889/api",
+-        'Invoke-WebRequest -Uri "http://127.0.0.1:8889/save" -Method Post',
+-        "iwr http://[::1]:8889/ping",
+-    )
+-    for cmd in allow:
++@case("47 资料访问默认放行，依赖安装仍需授权")
++def _():
++    for mode in ("plan", "build"):
++        allow = (
++            "curl -s http://127.0.0.1:8889/health",
++            "curl https://example.com/x",
++            'Invoke-WebRequest -Uri "https://example.com/api"',
++            "iwr https://example.com/ping",
++            "irm https://example.com/json",
++        )
++        for cmd in allow:
++            code, rule, _, _ = gate.decide(
++                {"tool": "run_command", "tool_input": {"command": cmd}}, mode=mode)
++            eq(code, C.ALLOW, "%s (%s) -> %s" % (cmd, mode, rule))
++    # 写盘/上传仍按写操作：plan 拒、build 放行
++    for cmd in ("curl -o out.txt https://example.com/x",
++                "curl -X POST https://example.com/api"):
++        code, rule, _, _ = gate.decide(
++            {"tool": "run_command", "tool_input": {"command": cmd}}, mode="plan")
++        eq(code, C.DENY, "%s plan -> %s" % (cmd, rule))
+         code, rule, _, _ = gate.decide(
+             {"tool": "run_command", "tool_input": {"command": cmd}}, mode="build")
+-        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+-    deny = (
+-        "curl https://example.com/x",
+-        "curl http://127.0.0.1@evil.com/x",
+-        "Invoke-WebRequest http://127.0.0.1:8889 http://evil.com/x",
+-        "pip install --index-url http://127.0.0.1:8889/pkg foo",
+-        "iwr 127.0.0.1:8889/health",
+-    )
+-    for cmd in deny:
++        eq(code, C.ALLOW, "%s build -> %s" % (cmd, rule))
++    # 依赖安装/拉取仍默认拒绝（授权后放行由 case 10 覆盖）
++    for cmd in ("pip install --index-url http://127.0.0.1:8889/pkg foo",
++                "npm install", "git clone https://example.com/x.git"):
+         code, rule, _, _ = gate.decide(
+             {"tool": "run_command", "tool_input": {"command": cmd}}, mode="build")
+         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+@@ -2466,6 +2475,23 @@
+     code, rule, _, _ = gate.decide(
+         {"tool": "Bash", "tool_input": {"command": 'grep -n "curl" docs/x.md'}}, mode="plan")
+     eq(code, C.ALLOW, "只读 grep 含 curl 字样应放行：%s" % rule)
++    # 补充只读白名单与引号内竖线解析
++    extra_read = (
++        'grep -rn "spawnStage\\|spawnHit" a.java b.java',
++        "git branch -vv",
++        "git config --get-regexp '^remote\\.'",
++        "gh auth status",
++        "gh repo view owner/repo --json name,visibility",
++        "du -sh local",
++        "tasklist",
++        "node --version",
++        "git count-objects -vH",
++        "xargs -0 ls -l",
++    )
++    for cmd in extra_read:
++        code, rule, _, _ = gate.decide(
++            {"tool": "Bash", "tool_input": {"command": cmd}}, mode="plan")
++        eq(code, C.ALLOW, "补充只读白名单 %s -> %s" % (cmd, rule))
+ 
+ 
+ @case("84 bash -lc 写删在 plan 拒，build 下受保护路径仍拒")
+@@ -2525,7 +2551,7 @@
+     for tool in ("Read", "update_plan", "view_image", "WebSearch"):
+         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
+-    # WorkBuddy 非文件系统只读/展示工具在 plan 放行；写工具与未知/委托工具仍拒
++    # WorkBuddy 非文件系统只读/展示工具在 plan 放行；写工具仍拒；委托类默认放行
+     for tool in ("TaskCreate", "ViewImage", "present_files", "show_widget"):
+         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
+@@ -2533,10 +2559,16 @@
+         {"tool": "Write", "tool_input": {"path": "x.txt"}}, mode="plan")
+     eq(code, C.DENY, "Write")
+     eq(rule, "R-PLAN-WRITE", "Write rule")
+-    for tool in ("Agent", "DeferExecuteTool", "mcp__x__y"):
++    for tool in ("Agent", "DeferExecuteTool", "SendMessage"):
++        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
++        eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
++        # 委托类带只读 command 字段仍按委托放行（不误当 shell 拒）
++        code, rule, _, _ = gate.decide(
++            {"tool": tool, "tool_input": {"command": "git status"}}, mode="plan")
++        eq(code, C.ALLOW, "%s+只读 command -> %s" % (tool, rule))
++    for tool in ("mcp__x__y",):
+         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+         eq(code, C.DENY, "%s -> %s" % (tool, rule))
+-        # 带只读 command 字段也不得把未知/委托工具当 shell 放行
+         code, rule, _, _ = gate.decide(
+             {"tool": tool, "tool_input": {"command": "git status"}}, mode="plan")
+         eq(code, C.DENY, "%s+只读 command -> %s" % (tool, rule))
+@@ -3033,6 +3065,13 @@
+             encoding="utf-8").splitlines() if x.strip()]
+         if not any(r.get("kind") == "policy" and r.get("tool") == "Write" for r in fb_lines):
+             raise AssertionError("feedback 缺 policy 事件：%r" % fb_lines[-3:])
++        pol = [r for r in fb_lines
++               if r.get("kind") == "policy" and r.get("tool") == "Write"][-1]
++        for key in ("reason", "hint", "tool_kind"):
++            if not pol.get(key):
++                raise AssertionError("feedback policy 缺字段 %s：%r" % (key, pol))
++        if pol.get("tool_kind") != "write":
++            raise AssertionError("feedback policy tool_kind 异常：%r" % pol.get("tool_kind"))
+         if not any(r.get("kind") == "prompt" for r in FB.load_events()):
+             raise AssertionError("feedback 缺 prompt 事件")
+         agg = FB.aggregate(FB.load_events())
+@@ -3117,6 +3156,9 @@
+                         "turn_id": "t-1", "prompt": "帮我改这个 do"}
+                 codex_send(base)
+                 eq(C.load_mode("codex:cx-1").get("mode"), "build", "Codex do 槽")
++                if not any(e.get("prompt_text") == "帮我改这个 do"
++                           for e in FB.load_events() if e.get("kind") == "prompt"):
++                    raise AssertionError("feedback prompt 缺用户消息全文")
+                 _rc, out = codex_send({**base, "prompt": "请把编码任务写成待办任务"})
+                 eq(C.load_mode("codex:cx-1").get("mode"), "build", "同轮回复不改写槽")
+                 if "不授予写权限" not in out:
+@@ -3147,6 +3189,20 @@
+             raise AssertionError("doctor --feedback 缺会话调用统计：%s" % proc_doc.stdout)
+         if "宿主：" not in proc_doc.stdout or "过期未核对" not in proc_doc.stdout:
+             raise AssertionError("doctor --feedback 缺宿主分布/过期诊断：%s" % proc_doc.stdout)
++        # 新命令：denies --json 与 status 上下文/健康信息
++        den_out = io.StringIO()
++        with contextlib.redirect_stdout(den_out):
++            rc_den = FB.cmd_denies(argparse.Namespace(since="", group=True, json=True))
++        if rc_den != 0:
++            raise AssertionError("feedback denies 返回异常")
++        den_json = json.loads(den_out.getvalue())
++        if not den_json.get("denies") or not den_json.get("by_rule"):
++            raise AssertionError("feedback denies 聚合异常：%r" % den_json)
++        status_out = io.StringIO()
++        with contextlib.redirect_stdout(status_out):
++            rc_status = FB.cmd_status(argparse.Namespace())
++        if rc_status != 0 or "消息上下文" not in status_out.getvalue():
++            raise AssertionError("feedback status 输出异常：%r" % status_out.getvalue())
+ 
+ 
+ def main() -> int:

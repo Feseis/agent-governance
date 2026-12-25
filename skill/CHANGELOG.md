@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（联网默认访问资料、子代理默认放行与反馈上下文采集）
+
+- 改动：规则层补丁 `tools/hook-default-allow.patch`（人工终端双击 `tools/release.cmd` 或 `git apply tools/hook-default-allow.patch` 后 `py -3 tools/release.py`）：`net_guard.py` 资料访问放行、依赖安装/拉取仍需授权；`gate.py` 委托类（Agent/DeferExecuteTool/SendMessage/TeamCreate）默认放行并继承会话模式；`cmd_policy.py` 补 HTTP 只读识别与 `gh`/`du`/`tasklist`/`node --version`/`git branch -vv`/`git config --get-*`/`git count-objects` 白名单；`_common.py`/`mode.py`/`host_runtime.py` 反馈事件增脱敏用户消息全文（`feedback_capture_prompt` 可关、仅本地状态目录不入库）、`policy` 的 `reason`/`hint`/`tool_kind`/`cmd_full`/`cmd_len`、`observe` 的 `session`/`rules`/`exit_code`，写失败/裁剪计数写 `feedback/.health.json`；`feedback.py` 增 `denies`、`summary/report --json`、`status` 健康/上下文、`export --include-context`；新增双击脚本 `tools/release.cmd`（`release.py --apply-target`）。文档同步 `AGENTS.md`/模板/示例、`skill/references/01`/`02`/`04`/`05`、`README.md`、`skill/SKILL.md`、`docs/使用说明书.md`、`prompts/06-反馈.md`；新增决策 D-053（取代 D-041 委托默认拒绝与 D-049 回环 HTTP 不开放部分）；`tools/build_whatis.py` 增 `curl-fetch` 样例并重建 `docs/what-is-agent-kit.html`。
+- 升级：源仓库人工终端双击 `tools/release.cmd`（或 `git apply tools/hook-default-allow.patch` → `py -3 tools/release.py`）；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 与 `--only docs --force --host none` 同步并重启宿主；`delegate_readonly_adapters` 仅兼容保留。
+- 验证：临时副本应用补丁后 `compileall`、`selftest.py` 107/107、`selftest_docs.py` 41/41、`check_consistency.py`、`build_whatis.py --check`、`tools/ci.py`；真实仓库待双击 `tools/release.cmd` 应用补丁并重建产物/同步 fall。
+
 ## 2026-12-25（package.py --commit：自动重建产物后提交并推送产物仓库）
 
 - 改动：`tools/package.py` 新增 `--commit`——产物目录是 git 仓库时重建并核对 SNAPSHOT 后自动 `git add -A` + `git commit`（`chore: 同步 YYYY-MM-DD 产物`），再按「commit 后直接 push」口径推送（有上游直接 push、无上游有 origin 用 `git push -u origin HEAD`、无远端跳过；失败不 force/不改远端，退出码 1）；非 git 目录、无改动跳过；不加 `--commit` 仍只覆盖文件。抽出共用 `tools/gitops.py`（`dirty_lines`/`commit_all`/`push_repo`），`tools/release.py` 改为复用同一实现，产物提交与推送行为不变。同步 `AGENTS.md`（打包命令与非常规约定）、`docs/使用说明书.md` §7.2、`skill/SKILL.md` §6、`README.md` 发布形态；新增决策 D-052。

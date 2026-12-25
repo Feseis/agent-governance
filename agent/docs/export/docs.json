@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 90,
-    "active": 88,
-    "effective": 53,
+    "total": 91,
+    "active": 89,
+    "effective": 54,
     "pending": 10,
     "todos": 10,
     "completed": 16,
@@ -104,13 +104,13 @@
     "historical": 2,
     "archived": 2,
     "by_kind": {
-      "decision": 52,
+      "decision": 53,
       "manual": 1,
       "spec": 1,
       "todo": 36
     },
     "by_status": {
-      "生效": 53,
+      "生效": 54,
       "待办": 10,
       "已完成": 16,
       "搁置": 9,
@@ -119,7 +119,7 @@
     "by_kind_status": {
       "decision": {
         "已废弃": 1,
-        "生效": 51
+        "生效": 52
       },
       "manual": {
         "生效": 1
@@ -3760,6 +3760,17 @@
           ]
         },
         {
+          "id": "D-053",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
           "id": "T-030",
           "origin": "mention",
           "evidence": [
@@ -4677,6 +4688,17 @@
           ]
         },
         {
+          "id": "D-053",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
           "id": "T-029",
           "origin": "mention",
           "evidence": [
@@ -4976,6 +4998,87 @@
           "rev": 1,
           "ts": "2026-12-25T22:00:44",
           "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "D-053",
+      "kind": "decision",
+      "title": "联网默认访问资料、子代理默认放行与反馈上下文采集（D-053）",
+      "status": "生效",
+      "seq": 53,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/net_guard.py;agent/hook/gate.py;agent/hook/cmd_policy.py;agent/hook/feedback.py;agent/hook/mode.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "fall 12-25 反馈复核：51 次 R-PLAN-SHELL 拒绝中仅 1 次确认为真写盘（ai_doc.py deliver），其余多为只读查看被白名单误伤或静态 fail-closed。用户确认：资料访问与子代理应默认放行，子代理继承主会话 plan/build 模式；反馈事件需记录用户消息上下文与拒绝详情。本决策取代 D-041 中委托类默认拒绝与 D-049 中回环 HTTP 不放开的部分。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 联网：HTTP 资料访问（只读请求，含外网）默认放行，plan/build 均可用；写盘/上传按普通写操作判定；依赖安装/远端拉取未授权仍拒 R-NET-NOAUTH。2) 子代理：Agent/DeferExecuteTool/SendMessage/TeamCreate 等委托类默认放行并继承当前会话 plan/build 模式；mcp__* 等未知工具在 plan 仍拒；宿主未覆盖子代理内部工具时靠沙箱/审批兜底。3) 只读白名单：补 gh 只读子命令、node --version、du、tasklist、git branch -vv、git config --get-*、git count-objects 等；python -c、heredoc、for 循环等任意脚本仍拒。4) 反馈：继续 JSONL（不迁 SQLite）；默认记录脱敏用户消息全文（feedback_capture_prompt 可关，仅本地状态目录、不入库）；policy 增 reason/hint/tool_kind/cmd_full/cmd_len，observe 增 session/rules/exit_code；写失败/裁剪计数写 feedback/.health.json；feedback.py 增 denies、summary/report --json、export --include-context；export 默认仍不含命令与上下文。5) 受保护路径 agent/hook、agent/state 仍只读；新增 tools/release.cmd 双击脚本（内部 release.py --apply-target）减少人工终端输入。"
+        },
+        {
+          "seq": 3,
+          "kind": "边界",
+          "heading": "边界",
+          "body": "不放开受保护路径写入；不放开任意脚本/循环；不迁移 audit/pending 到 SQLite；用户消息上下文仅本地保存、不自动上传；未覆盖宿主下子代理内部写风险由沙箱/审批兜底。"
+        },
+        {
+          "seq": 4,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "验证档 T1：临时副本应用 tools/hook-default-allow.patch 后 compileall、selftest.py 107/107、selftest_docs.py 41/41、check_consistency、build_whatis --check 通过；真实仓库由用户双击 tools/release.cmd 应用补丁、重建产物并同步 fall；fall 用 12-25 拒绝样本回归确认只读误拒不再拦、联网与子代理新策略生效。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-041",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T22:39:19",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T22:39:29",
+          "op": "status"
         }
       ]
     },

@@ -82,7 +82,7 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 
 再做一次行为验收：发一条**不授权**的改文件请求，应被拒（`R-PLAN-WRITE`）；在消息末尾加 `do`（或 `/do`）再发，应放行。
 
-宿主覆盖验收（必做）：Trae 的 `DeleteFile` 不在 PreToolUse 支持列表中，接入后必须按 `references/05-宿主权限兜底.md` 开启 `deleteToolApproval` 并做删除探针，确认出现审批框且拒绝后文件保留。Codex 的 `apply_patch` 是否触发 PreToolUse 需在目标版本实测，未覆盖时按同一文档用宿主审批/沙箱兜底。WorkBuddy 确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后重启或开新会话确认，`doctor.py` 看 host 调用记录），并按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底（`Agent`、`DeferExecuteTool`、`mcp__*` 在 plan 仍按未知拒绝，只读插件发现/咨询类 `CONSULT_TOOLS` 与 `config.json` 的 `readonly_tools` 放行并记审计、委托类仅 `delegate_readonly_adapters` 登记后放行，`TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`/`TaskOutput`/`TaskStop`、`ViewImage`、`present_files`、`show_widget`、`widget_guidelines` 已加入只读白名单放行（不写仓库文件））。
+宿主覆盖验收（必做）：Trae 的 `DeleteFile` 不在 PreToolUse 支持列表中，接入后必须按 `references/05-宿主权限兜底.md` 开启 `deleteToolApproval` 并做删除探针，确认出现审批框且拒绝后文件保留。Codex 的 `apply_patch` 是否触发 PreToolUse 需在目标版本实测，未覆盖时按同一文档用宿主审批/沙箱兜底。WorkBuddy 确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后重启或开新会话确认，`doctor.py` 看 host 调用记录），并按 `agent/hook/README.md`「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底（`mcp__*` 在 plan 仍按未知拒绝；只读插件发现/咨询类 `CONSULT_TOOLS` 与 `config.json` 的 `readonly_tools` 放行并记审计；`Agent` 等委托类默认放行并继承会话模式；`TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`/`TaskOutput`/`TaskStop`、`ViewImage`、`present_files`、`show_widget`、`widget_guidelines` 已加入只读白名单放行（不写仓库文件））。
 被拒却没有提示，说明 hook 没启用——去宿主的 Hooks 设置里确认开关与目录信任。
 
 ## 4 回滚
