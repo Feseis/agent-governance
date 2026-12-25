@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 94,
-    "active": 92,
-    "effective": 57,
+    "total": 95,
+    "active": 93,
+    "effective": 58,
     "pending": 10,
     "todos": 10,
     "completed": 16,
@@ -104,13 +104,13 @@
     "historical": 2,
     "archived": 2,
     "by_kind": {
-      "decision": 56,
+      "decision": 57,
       "manual": 1,
       "spec": 1,
       "todo": 36
     },
     "by_status": {
-      "生效": 57,
+      "生效": 58,
       "待办": 10,
       "已完成": 16,
       "搁置": 9,
@@ -119,7 +119,7 @@
     "by_kind_status": {
       "decision": {
         "已废弃": 1,
-        "生效": 55
+        "生效": 56
       },
       "manual": {
         "生效": 1
@@ -5239,7 +5239,19 @@
       "outgoing": [],
       "incoming": [],
       "mentions": [],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-057",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -5247,6 +5259,71 @@
         {
           "rev": 1,
           "ts": "2026-12-26T00:34:07",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "D-057",
+      "kind": "decision",
+      "title": "AGENTS.md 工作流参考随安装下发并由下游 AI 对齐",
+      "status": "生效",
+      "seq": 57,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "skill/scripts/install.py;skill/scripts/verify.py;skill/assets/UPSTREAM.md.template;AGENTS.md.template",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "AGENTS.md 归项目自有，安装器只生成或追加缺失章节、不覆盖原文；上游修改的工作流口径（如 D-056 收尾回执按需写、指令块按需省略）不会同步到 fall 等已有下游，下游 AI 看不到新口径。用户要求：任何接入 agov 的项目都应参考上游 AGENTS.md 工作流；安装后由下游 AI 阅读更新文档并自行更新 AGENTS.md，不靠人手工合并。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) install.py 每次安装/升级（含 --only 模式）把上游 AGENTS.md.template 刷新到目标只读参考 .agov/AGENTS.md.template（走安装日志可回滚），不覆盖项目自有 AGENTS.md。2) .agov/UPSTREAM.md 新增「给下游 AI：AGENTS.md 工作流对齐」段：install.py 检测目标 AGENTS.md 的旧收尾短语、缺失工作流标记（有内容才写/整块省略/结构判定/验证档）与缺失章节，写入实际待办与做法指令（下游 AI 阅读参考，只更新过时/缺失工作流口径，保留项目卡/命令/模块/非常规约定等自有内容，完成后重跑 verify 并回报）；已对齐则写无需处理。3) verify.py 新增硬检查 .agov/AGENTS.md.template 就位且含工作流关键口径，并对 AGENTS.md 过旧/缺失口径给出告警（提示下游 AI 读参考更新，不阻断旧项目）。4) AGENTS.md.template 与 example-AGENTS.md 头部、安装器输出与下一步、SKILL/使用说明书/README/安装包 README 与 AGENTS 导航、prompts/06-反馈.md 同步；新增决策 D-057。"
+        },
+        {
+          "seq": 3,
+          "kind": "边界",
+          "heading": "边界",
+          "body": "不自动改写项目 AGENTS.md；--append-agents 语义不变；不改 .agov/hook；未升级的旧仓库不被远程改动，verify 提示缺参考；新装 AGENTS.md 按最新模板生成且 UPSTREAM 显示已对齐；--only hook/docs/knowledge 仍刷新参考与 UPSTREAM 待办。"
+        },
+        {
+          "seq": 4,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "T1：临时副本 compileall、check_consistency、build_whatis --check、selftest_docs 41/41、ai_doc check、tools/ci.py 全过；隔离用例：旧 AGENTS.md 目标安装后原文不变、参考生成且含关键口径、UPSTREAM 列 6 项待办、verify 参考检查 PASS 且给出待对齐告警；新装目标生成 AGENTS.md、UPSTREAM 显示已对齐、verify 无待对齐告警；--only hook --force 仍刷新参考。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-056",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T00:47:39",
           "op": "create"
         }
       ]

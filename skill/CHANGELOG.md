@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-26（AGENTS.md 工作流参考随安装下发，由下游 AI 对齐）
+
+- 改动：`skill/scripts/install.py` 每次安装/升级（含 `--only hook|docs|knowledge`）把上游 `AGENTS.md.template` 刷新到目标只读参考 `.agov/AGENTS.md.template`（走安装日志可回滚），不覆盖项目自有 `AGENTS.md`；`.agov/UPSTREAM.md` 新增「给下游 AI：AGENTS.md 工作流对齐」段，由安装器检测旧收尾短语、缺失工作流标记与缺失章节并写入待办与做法指令（下游 AI 阅读参考后合并更新，不靠人手工合并）；`skill/scripts/verify.py` 新增 `.agov/AGENTS.md.template` 就位硬检查与 `AGENTS.md` 工作流待对齐告警；`AGENTS.md.template`/`skill/assets/example-AGENTS.md` 头部、安装器输出、`skill/SKILL.md`、`docs/使用说明书.md`、`README.md`、安装包 `README.md`/`AGENTS.md`、`prompts/06-反馈.md`、`skill/references/03-文档资产.md` 同步；新增决策 D-057。
+- 升级：源仓库人工终端双击根目录 `release.cmd`（或 `py -3 tools/release.py`）；目标项目重新复制 `agent-governance-installer/` 后双击 `install.cmd`，再由下游 AI 阅读 `.agov/UPSTREAM.md` 待办与 `.agov/AGENTS.md.template` 更新 `AGENTS.md`（已有原文不被覆盖）。
+- 验证：临时副本 `compileall`、`check_consistency.py`、`build_whatis.py --check`、`selftest_docs.py` 41/41、`ai_doc.py check`、`tools/ci.py` 全通过；隔离用例：旧 `AGENTS.md` 目标安装后原文不变、`.agov/AGENTS.md.template` 含关键口径、`UPSTREAM.md` 列 6 项待办、`verify.py` 参考检查 PASS 且给出待对齐告警；新装目标生成 `AGENTS.md`、`UPSTREAM.md` 显示已对齐、`verify.py` 无待对齐告警；`--only hook --force` 仍刷新参考。
+
 ## 2026-12-26（收尾指令块与回执按需输出）
 
 - 改动：`AGENTS.md`、`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、`skill/references/03-文档资产.md`、`docs/使用说明书.md` §4.6、`skill/SKILL.md` 统一改为：指令块仅按需（有需用户复制到人工终端执行的命令才给「【需要你输入的指令】」代码块，没有就整块省略，不写空占位）；回执四行有内容才写一行（docs/knowledge/todo/审查场景 任一项有落盘/待写入/命中才写，全「无」省略；改了文档/知识库或建/转/关 T-xxx 必须写对应行）；`tools/check_consistency.py` 守卫改查新口径并把旧短语加入过期清单；新增决策 D-056。`tools/release.py` 自身固定指令块保留不变，不改 `.agov/hook`。

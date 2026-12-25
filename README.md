@@ -31,7 +31,7 @@ Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和
 
 1. 把 `agent-governance-installer/` 整个目录复制到目标仓库根目录，双击其中的 `install.cmd`，自动写入 `.agov/` 并迁移旧 `agent/` 目录（也可用包内 `scripts/install.py --target <仓库>` 手动安装）。包根 `README.md` 是包导航，`AGENTS.md` 是 AI 薄索引，完整协议在包内 `references/`。
 2. 确认 hook 已写入宿主配置（模板见 `.agov/hook/README.md` 与安装清单），把 `gate.py` / `mode.py` 配进宿主的 hook 事件（Trae 用项目级 `.trae/hooks.json`，Codex 用 `.codex/hooks.json`，WorkBuddy 用**用户级** `settings.json` 合并写入 `hooks` 键并保留其它设置——桌面端 `~/.workbuddy-ai/settings.json`，`$WORKBUDDY_CONFIG_DIR` 优先，CLI 以 `--setting-sources user` 启动、不读项目级 `.codebuddy/settings.json`；本仓库已带前两份、WorkBuddy 模板见产物 `assets/hooks/workbuddy.json`；安装器 `--host` 默认 `trae,codex,workbuddy` 三写，可选 `trae` / `codex` / `workbuddy` / `none` 或组合）。**只接 `PreToolUse` 不够**：没有用户消息事件时，上一轮的 build 会一直沿用，直到状态被覆盖。
-3. 复制 `AGENTS.md.template` 为目标仓库的 `AGENTS.md`，替换其中的 `{{占位符}}`。
+3. 复制 `AGENTS.md.template` 为目标仓库的 `AGENTS.md`，替换其中的 `{{占位符}}`；安装器同时把最新模板写入 `.agov/AGENTS.md.template` 并在 `.agov/UPSTREAM.md` 写入对齐待办，已有 `AGENTS.md` 的项目由下游 AI 阅读参考后合并更新工作流口径（不整篇覆盖）。
 
 三个宿主都要同时接 `PreToolUse`（matcher `*`）与 `UserPromptSubmit`：Trae 在 设置 → Hooks 里启用并信任目录；Codex 在 `/hooks` 里浏览并信任这些命令，命令串（哈希）一改信任即失效、hook 会被跳过，升级后要重新信任（`codex --dangerously-bypass-hook-trust` 仅 CI 临时环境考虑，谨慎使用）；WorkBuddy 确认 hooks 已加载（CLI 可用 `/hooks` 审核；配置改动后重启或开新会话确认，`doctor.py` 看 host 调用记录）。版本前提：只支持带 hooks 的 Codex 版本，更老的版本装了也不会执行，此时只有 `AGENTS.md` 约定、不构成强制。WorkBuddy 事件无 `turn_id`，授权槽为会话级 `workbuddy:<session_id>`（语义同 Trae 会话槽，不绑轮次），`is_internal_continuation: true` 的内部续跑消息不改写槽、不输出上下文；Windows 下命令由 WorkBuddy 内置 PortableGit 的 `bash.exe` 执行，模板为 POSIX bash，从 Git 根目录定位 `.agov/hook/`，非 agent-governance 仓库静默放行；用户级配置为 `$WORKBUDDY_CONFIG_DIR/settings.json`，未设置时取桌面端 `~/.workbuddy-ai/settings.json`（CLI 回落 `~/.workbuddy` 或 `~/.codebuddy`）。
 

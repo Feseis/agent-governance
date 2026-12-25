@@ -284,6 +284,16 @@ def main() -> int:
                      if not upstream.is_file() else ".agov/UPSTREAM.md 缺少上游/下游定义")
     check("接入说明 .agov/UPSTREAM.md 就位", up_ok, up_detail)
 
+    agents_ref = target / ".agov" / "AGENTS.md.template"
+    ref_text = agents_ref.read_text(encoding="utf-8", errors="replace") if agents_ref.is_file() else ""
+    ref_ok = agents_ref.is_file() and "回执" in ref_text and "审查/场景" in ref_text
+    ref_detail = ""
+    if not ref_ok:
+        ref_detail = ("缺少 .agov/AGENTS.md.template；请用新版产物 scripts/install.py 重新安装"
+                      if not agents_ref.is_file() else
+                      ".agov/AGENTS.md.template 缺少工作流关键口径（回执/审查/场景）")
+    check("AGENTS.md 工作流参考 .agov/AGENTS.md.template 就位", ref_ok, ref_detail)
+
     # 2 hook 配置（Trae / Codex 按存在的文件自动识别）
     found_hosts = []
     for name, rel in (("Trae", ".trae/hooks.json"), ("Codex", ".codex/hooks.json")):
@@ -519,6 +529,21 @@ def main() -> int:
         preview = "、".join(ln.strip() for ln in dirty[:5])
         more = " 等 %d 处" % len(dirty) if len(dirty) > 5 else ""
         warnings.append("受保护路径有未提交改动：%s%s（规则层/治理文件变更请在人工终端核对并提交，仅提示）" % (preview, more))
+    if agents.exists():
+        atext = agents.read_text(encoding="utf-8", errors="replace")
+        stale_hits = [p for p in ("无需人工终端指令", "固定给「【需要你输入的指令】」代码块")
+                      if p in atext]
+        missing_marks = [m for m in ("有内容才写", "整块省略", "结构判定", "验证档")
+                         if m not in atext]
+        if stale_hits or missing_marks:
+            bits = []
+            if stale_hits:
+                bits.append("旧口径「%s」" % "」「".join(stale_hits))
+            if missing_marks:
+                bits.append("缺少「%s」" % "」「".join(missing_marks))
+            warnings.append(
+                "AGENTS.md 工作流口径待对齐（%s）：请下游 AI 阅读 .agov/AGENTS.md.template 更新 AGENTS.md"
+                "（保留项目自有内容），详见 .agov/UPSTREAM.md「给下游 AI」" % "；".join(bits))
     skill_dirty = _skill_repo_dirty(skill_root)
     if skill_dirty:
         warnings.append("技能包仓库工作树有未提交改动：%d 项（避免以未提交状态分发）" % len(skill_dirty))

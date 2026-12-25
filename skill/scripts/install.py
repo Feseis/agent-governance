@@ -30,6 +30,14 @@ import _installation as installation
 HERE = Path(__file__).resolve().parents[1]
 ASSETS = HERE / "assets"
 SKILL_PLACEHOLDER = "<agent-governance-installer>"
+AGENTS_REF = Path(".agov") / "AGENTS.md.template"
+AGENTS_STALE_PHRASES = ("无需人工终端指令", "固定给「【需要你输入的指令】」代码块")
+AGENTS_WORKFLOW_MARKERS = (
+    ("有内容才写", "收尾回执改为有内容才写一行（全无则省略）"),
+    ("整块省略", "指令块按需给、没有就整块省略"),
+    ("结构判定", "补齐结构判定四格与边界矩阵"),
+    ("验证档", "补齐验证档（D/T0–T3）与停止条件"),
+)
 
 # 宿主 → hook 配置文件（模板来自 assets/hooks/<host>.json）
 HOST_FILES = installation.HOST_FILES
@@ -152,6 +160,71 @@ def put_file(target, path, data, dry, publication=None):
         installation.replace(path, data)
 
 
+def _template_section_names(tpl: str) -> list:
+    names = []
+    for block in split_sections(tpl):
+        head = block.splitlines()[0] if block.strip() else ""
+        if head.startswith("## "):
+            names.append(head[3:].strip())
+    return names
+
+
+def _agent_section_names(text: str) -> set:
+    return {m.group(1).strip() for m in
+            (re.match(r"^##\s+(.+)$", ln) for ln in text.splitlines()) if m}
+
+
+def agents_align_todos(target: Path) -> list:
+    """目标根 AGENTS.md 与最新工作流参考的差异清单（给下游 AI 的对齐待办）。"""
+    agents = target / "AGENTS.md"
+    if not agents.is_file():
+        return []                     # 新装会按最新模板生成，不算待对齐
+    text = agents.read_text(encoding="utf-8", errors="replace")
+    todos = []
+    stale = [p for p in AGENTS_STALE_PHRASES if p in text]
+    if stale:
+        todos.append("收尾协议过旧：仍含旧口径「%s」" % "」「".join(stale))
+    for marker, label in AGENTS_WORKFLOW_MARKERS:
+        if marker not in text:
+            todos.append(label)
+    tpl_path = ASSETS / "AGENTS.md.template"
+    if tpl_path.is_file():
+        tpl = tpl_path.read_text(encoding="utf-8")
+        have = _agent_section_names(text)
+        missing = [n for n in _template_section_names(tpl) if n not in have]
+        if missing:
+            todos.append("缺少章节：%s" % "、".join(missing))
+    return todos
+
+
+def agents_align_text(target: Path) -> str:
+    """渲染给下游 AI 的 AGENTS.md 对齐待办（写入 .agov/UPSTREAM.md）。"""
+    todos = agents_align_todos(target)
+    if not todos:
+        return ("已对齐，无需处理（新装按最新模板生成；若手工改过 AGENTS.md，"
+                "升级后以 `.agov/AGENTS.md.template` 为准复查）。")
+    lines = ["检测到本仓库 `AGENTS.md` 与最新工作流口径不一致，**下游 AI 必做**（不要交给用户手工合并）："]
+    lines.extend("- %s" % t for t in todos)
+    lines.append("- 做法：阅读 `.agov/AGENTS.md.template`（上游最新 AGENTS.md 参考），"
+                 "只更新本仓库 `AGENTS.md` 中对应的工作流口径，保留项目卡、命令、模块、非常规约定等自有内容，"
+                 "不整篇照抄模板占位符；完成后重跑 `scripts/verify.py --target .` 并在交付说明回报。")
+    return "\n".join(lines)
+
+
+def ensure_agents_reference(target: Path, dry: bool, publication=None) -> tuple:
+    """把上游 AGENTS.md.template 作为只读工作流参考刷新到 .agov/AGENTS.md.template。"""
+    src = ASSETS / "AGENTS.md.template"
+    if not src.is_file():
+        return "缺少模板 assets/AGENTS.md.template（请用重新打包的产物）", False
+    tpl = fill_skill_placeholder(src.read_text(encoding="utf-8"), target)
+    dst = target / AGENTS_REF
+    old = dst.read_text(encoding="utf-8", errors="replace") if dst.is_file() else None
+    if old == tpl:
+        return "已存在，未改动", False
+    put_file(target, dst, tpl.encode("utf-8"), dry, publication)
+    return ("已生成" if old is None else "已刷新"), True
+
+
 def ensure_upstream(target: Path, dry: bool, publication=None) -> tuple:
     """生成/刷新 .agov/UPSTREAM.md（接入清单）；返回 (结果说明, 是否有变化)。"""
     src = ASSETS / "UPSTREAM.md.template"
@@ -159,6 +232,7 @@ def ensure_upstream(target: Path, dry: bool, publication=None) -> tuple:
         return "缺少模板 assets/UPSTREAM.md.template（请用重新打包的产物）", False
     text = render_upstream(src.read_text(encoding="utf-8"), ASSETS)
     text = fill_skill_placeholder(text, target)
+    text = text.replace("{{AGENTS_ALIGN}}", agents_align_text(target))
     dst = target / ".agov" / "UPSTREAM.md"
     old = dst.read_text(encoding="utf-8", errors="replace") if dst.is_file() else None
     if old == text:
@@ -551,9 +625,15 @@ def main() -> int:
     if skipped:
         say("  跳过 %d 个已存在文件（--force 可覆盖）" % len(skipped))
 
-    say("\n[2/5] 接入清单 .agov/UPSTREAM.md")
+    say("\n[2/5] 接入清单与工作流参考（.agov/UPSTREAM.md、.agov/AGENTS.md.template）")
     upstream_result, upstream_changed = ensure_upstream(target, args.dry_run, plan)
-    say("  %s" % upstream_result)
+    say("  UPSTREAM.md：%s" % upstream_result)
+    agents_ref_result, agents_ref_changed = ensure_agents_reference(target, args.dry_run, plan)
+    say("  AGENTS.md.template：%s" % agents_ref_result)
+    align_todos = agents_align_todos(target)
+    if align_todos:
+        say("  AGENTS.md 对齐待办 %d 项（已写入 UPSTREAM.md，交下游 AI 处理）：%s"
+            % (len(align_todos), "；".join(align_todos)))
 
     hook_results = []
     external_written = []
@@ -612,6 +692,8 @@ def main() -> int:
 
     if upstream_changed and ".agov" not in changed and ".agov/UPSTREAM.md" not in changed:
         changed.append(".agov" if (not only and copied) else ".agov/UPSTREAM.md")
+    if agents_ref_changed and ".agov" not in changed and ".agov/AGENTS.md.template" not in changed:
+        changed.append(".agov/AGENTS.md.template")
 
     source = _snapshot_digest(ASSETS / "SNAPSHOT.txt")
     host_actions = {}
@@ -652,14 +734,16 @@ def main() -> int:
     if only:
         say("\n下一步：")
         say("  1. 更新 hook 后跑 python .agov/hook/selftest.py 与 doctor.py 确认")
-        say("  2. 按 .agov/CHANGELOG.md 当前条目完成 AGENTS.md 等手工同步"
+        say("  2. 让下游 AI 阅读 .agov/UPSTREAM.md 与 .agov/AGENTS.md.template 对齐 AGENTS.md 工作流"
+            "（安装器不覆盖项目自有 AGENTS.md）；按 .agov/CHANGELOG.md 当前条目完成同步"
             "（--force 时 CHANGELOG.md 已同步）")
         say("  3. 按上方人工终端交接命令提交受保护路径改动（agent 不提交受保护路径）")
         return 0
 
     say("\n下一步：")
     say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）；WorkBuddy 确认用户级 settings.json 的 hooks 已加载（CLI 用 /hooks 审核；配置改动后重启 WorkBuddy 或开新会话确认）")
-    say("  2. 填 AGENTS.md 的 {{占位符}}，只写命令与非常规约定")
+    say("  2. 让下游 AI 阅读 .agov/UPSTREAM.md 与 .agov/AGENTS.md.template 对齐 AGENTS.md 工作流；"
+        "新装再填 AGENTS.md 的 {{占位符}}（只写命令与非常规约定）")
     say("  3. 跑 python .agov/hook/selftest.py 与 doctor.py")
     say("  4. 按上方人工终端交接命令提交改动（agent 不提交受保护路径）")
 
