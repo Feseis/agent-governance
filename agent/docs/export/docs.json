@@ -93,11 +93,11 @@
     }
   },
   "stats": {
-    "total": 88,
-    "active": 86,
+    "total": 89,
+    "active": 87,
     "effective": 52,
-    "pending": 10,
-    "todos": 10,
+    "pending": 11,
+    "todos": 11,
     "completed": 15,
     "held": 9,
     "held_all": 9,
@@ -107,11 +107,11 @@
       "decision": 51,
       "manual": 1,
       "spec": 1,
-      "todo": 35
+      "todo": 36
     },
     "by_status": {
       "生效": 52,
-      "待办": 10,
+      "待办": 11,
       "已完成": 15,
       "搁置": 9,
       "已废弃": 2
@@ -130,7 +130,7 @@
       "todo": {
         "已完成": 15,
         "已废弃": 1,
-        "待办": 10,
+        "待办": 11,
         "搁置": 9
       }
     }
@@ -8967,6 +8967,47 @@
           "rev": 4,
           "ts": "2026-12-25T18:17:53",
           "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-036",
+      "kind": "todo",
+      "title": "release.py 自动提交源仓库与产物仓库后不 push；与「commit 后直接 push」口径不一致（本轮源仓库 6f1c5c3 ahead 1）。考虑给 release.py 增加源仓库 push（及有 remote 的产物仓库 push）或明确人工推送步骤",
+      "status": "待办",
+      "seq": 36,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "release.py 自动提交源仓库与产物仓库后不 push；与「commit 后直接 push」口径不一致（本轮源仓库 6f1c5c3 ahead 1）。考虑给 release.py 增加源仓库 push（及有 remote 的产物仓库 push）或明确人工推送步骤\n\n来源：挂起项 P-066（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-066 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T21:46:15",
+          "op": "create"
         }
       ]
     }

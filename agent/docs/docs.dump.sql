@@ -125,6 +125,7 @@ INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,a
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-033','todo','P-058 剩余：P2 去重与死码（校验去重、preview 双兜底/旧 hash、selftest_docs 重复用例、hook 死码、feedback 诊断精简）、P3 文档合并（说明书/AGENTS/references/prompts）、P4 记录体系（pending todo kind 改名、T 不复述 P、回执真源）','待办',33,'2026-12-25','2026-12-25',NULL,NULL,'agent/docs/preview_template.html;tools/ci.py;skill/references',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-034','todo','日志分析工具：doctor 两代审计聚合/误拒候选/JSON 与 feedback report 数据底稿','待办',34,'2026-12-25','2026-12-25',NULL,NULL,'agent/hook/doctor.py;agent/hook/feedback.py',NULL);
 INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-035','todo','只读白名单缺口：git check-ignore、javap、xargs 只读、ForEach-Object 只读块','待办',35,'2026-12-25','2026-12-25',NULL,NULL,'agent/hook/cmd_policy.py',NULL);
+INSERT INTO doc(id,kind,title,status,seq,created,updated,supersedes,deleted_at,anchor,verify) VALUES('T-036','todo','release.py 自动提交源仓库与产物仓库后不 push；与「commit 后直接 push」口径不一致（本轮源仓库 6f1c5c3 ahead 1）。考虑给 release.py 增加源仓库 push（及有 remote 的产物仓库 push）或明确人工推送步骤','待办',36,'2026-12-25','2026-12-25',NULL,NULL,NULL,NULL);
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-001',1,'背景','背景','旧模板把「硬约束表」「工作流」和重复的「失败不得声称完成」放进索引层，出现自相矛盾、跳到无标题编号才能找到文档、缺少边界分层等问题；fall 接入后集中暴露。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-001',2,'决策','决策','模板重构为命令前置、模块、场景入口、代码风格、边界三层、提交、验证与未覆盖情形；不复述 hook 已强制的规则，面向填表人的提示移回文档，行数目标 ≤90；场景入口写真实路径或带标题条目。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('D-002',1,'背景','背景','R10 多行正文误报、场景入口引用不存在的知识库等问题在源仓库自测中未暴露，由 fall 实战接入才发现。');
@@ -540,6 +541,10 @@ INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-035',1,'目标','目
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-035',2,'验收','验收','人工终端应用补丁后 selftest 107/107（用例 33/34 扩展）、ci 全过；写块 ForEach-Object {Remove-Item}、xargs rm、find|xargs rm 仍拒；fall 升级后 doctor --denies --group 误拒候选归零；README/CHANGELOG 同步。');
 INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-035',3,'进展','进展','2026-12-25 补丁已备 tools/plan-readonly-gaps.patch（check-ignore/javap/xargs/ForEach-Object 只读块）；临时副本应用后 selftest 107/107；直接 sqlite3 与回环 HTTP 不放开；待人工终端应用。
 2026-12-25 补丁已应用并提交 41c4c6f；待下游 fall 升级后复测误拒候选归零。');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-036',1,'目标','目标','release.py 自动提交源仓库与产物仓库后不 push；与「commit 后直接 push」口径不一致（本轮源仓库 6f1c5c3 ahead 1）。考虑给 release.py 增加源仓库 push（及有 remote 的产物仓库 push）或明确人工推送步骤
+
+来源：挂起项 P-066（proposed 转正）');
+INSERT INTO section(doc_id,seq,kind,heading,body) VALUES('T-036',2,'验收','验收','待明确（由挂起项 P-066 转正，需补充可验收标准）');
 INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-009','D-034','cites','mention');
 INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-012','T-008','cites','mention');
 INSERT INTO link(from_id,to_id,rel,origin) VALUES('D-013','D-012','cites','mention');
@@ -1111,4 +1116,5 @@ INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-035',1,'2026-12-25T18:00:24'
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-035',2,'2026-12-25T18:01:14','update','{"section": "进展", "body": "2026-12-25 补丁已备 tools/plan-readonly-gaps.patch（check-ignore/javap/xargs/ForEach-Object 只读块）；临时副本应用后 selftest 107/107；直接 sqlite3 与回环 HTTP 不放开；待人工终端应用。"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-035',3,'2026-12-25T18:15:40','status','{"anchor": "agent/hook/cmd_policy.py"}');
 INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-035',4,'2026-12-25T18:17:53','update','{"section": "进展", "body": "2026-12-25 补丁已备 tools/plan-readonly-gaps.patch（check-ignore/javap/xargs/ForEach-Object 只读块）；临时副本应用后 selftest 107/107；直接 sqlite3 与回环 HTTP 不放开；待人工终端应用。\n2026-12-25 补丁已应用并提交 41c4c6f；待下游 fall 升级后复测误拒候选归零。"}');
+INSERT INTO rev(doc_id,rev,ts,op,payload) VALUES('T-036',1,'2026-12-25T21:46:15','create','{"title": "release.py 自动提交源仓库与产物仓库后不 push；与「commit 后直接 push」口径不一致（本轮源仓库 6f1c5c3 ahead 1）。考虑给 release.py 增加源仓库 push（及有 remote 的产物仓库 push）或明确人工推送步骤", "kind": "todo", "status": "待办", "sections": ["目标", "验收"]}');
 COMMIT;
