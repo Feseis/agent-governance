@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（release 一站式收尾：补丁自动应用与清理、产物仓库自动提交、fall 全宿主安装指令块）
+
+- 改动：`tools/release.py` 启动时扫描 `tools/*.patch`：`git apply --check` 通过则应用并删除补丁；已应用（`--reverse --check` 通过）自动识别并清理；两者都失败即停并报文件与 git 输出；`--dry-run` 只打印计划。产物仓库有改动自动提交（`chore: 同步 YYYY-MM-DD 产物`，`--skip-product-commit` 跳过）。下游默认目标读仓库根 `.release-target`（当前 `D:/Program/program/fall`）、环境变量 `AGENT_KIT_DOWNSTREAM` 或 `../fall`；成功/预览指令块输出 fall 目录安装全流程（固定全宿主 `trae,codex,workbuddy`：`install.py --only hook,docs --force --host none`、`install.py --host trae,codex,workbuddy`、`selftest.py`、`selftest_docs.py`、`verify.py --inventory`、`doctor.py`，提交以 install.py 交接命令为准）；默认只输出指令，`--apply-target` 由脚本顺带执行安装与校验。删除 4 个已应用补丁（`audit-report`、`plan-readonly-gaps`、`hook-ps-pending`、`mode-minimal`）与空清单 `tools/pending-patches.txt`，新增 `.release-target`；修 D-040/D-046/T-030/D-049/T-034/T-035 锚点；新增决策 D-050（取代 D-046 中删除清单应用机制的取舍）；同步 `AGENTS.md`、`docs/使用说明书.md`、`skill/references/01-模型与边界.md`。
+- 升级：人工终端运行 `py -3 tools/release.py`（可先 `--dry-run`）；下游升级直接按结尾指令块在 fall 目录执行（全宿主）。
+- 验证：副本测补丁已应用清理/未应用应用/坏补丁失败三路径、产物提交 dirty/clean/非 git/skip 四路径、dry-run fall 全宿主指令块；源仓库 `release.py --dry-run` 正常；`selftest.py` 107/107、`selftest_docs.py` 41/41、`check_consistency.py`、`tools/ci.py` 全过。
+
 ## 2026-12-25（fall 12-25 审计与反馈模式评估：日志聚合工具、只读白名单缺口）
 
 - 改动：规则层补丁 `tools/audit-report.patch`（人工终端 `git apply` 后 `py -3 tools/release.py`）：`doctor.py` 读 `audit.1.jsonl`+`audit.jsonl` 两代，`--stats` 增按日期与指纹×规则分布，`--denies --group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果；`feedback.py report --since` 只读输出 M-001 反馈数据底稿 Markdown；`script_effects.py` 将 `feedback.py report` 纳入只读子命令；`selftest.py` 扩展 77/107 断言（用例数保持 107）；`agent/hook/README.md` 同步。规则层补丁 `tools/plan-readonly-gaps.patch`（同样人工终端应用）：`cmd_policy.py` 的 `GIT_READ_SUBCMDS` 加 `check-ignore`、`READ_SIMPLE` 加 `javap`、`xargs` 仅后接只读白名单命令放行、`ForEach-Object` 脚本块内全部只读放行（跨管道断开的 `{... | ...}` 先合并），`selftest.py` 扩展 33/34 断言（用例数保持 107），README 同步；直接 `sqlite3` 与回环 HTTP 只读探测不放开（记 T-035）。文档同步 `prompts/06-反馈.md`、`skill/references/04-排障与验收.md`；新增决策 D-049、待办 T-034/T-035，P-062/P-063/P-064 转 T-031/T-032/T-033。

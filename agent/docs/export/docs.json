@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 86,
-    "active": 84,
-    "effective": 50,
+    "total": 87,
+    "active": 85,
+    "effective": 51,
     "pending": 10,
     "todos": 10,
     "completed": 15,
@@ -104,13 +104,13 @@
     "historical": 2,
     "archived": 2,
     "by_kind": {
-      "decision": 49,
+      "decision": 50,
       "manual": 1,
       "spec": 1,
       "todo": 35
     },
     "by_status": {
-      "生效": 50,
+      "生效": 51,
       "待办": 10,
       "已完成": 15,
       "搁置": 9,
@@ -119,7 +119,7 @@
     "by_kind_status": {
       "decision": {
         "已废弃": 1,
-        "生效": 48
+        "生效": 49
       },
       "manual": {
         "生效": 1
@@ -3608,10 +3608,10 @@
       "status": "生效",
       "seq": 40,
       "created": "2026-12-24",
-      "updated": "2026-12-24",
+      "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "tools/release.py;tools/pending-patches.txt",
+      "anchor": "tools/release.py",
       "verify": "",
       "sections": [
         {
@@ -3630,7 +3630,19 @@
       "outgoing": [],
       "incoming": [],
       "mentions": [],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-050",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -3659,6 +3671,11 @@
           "rev": 5,
           "ts": "2026-12-24T20:29:24",
           "op": "update"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-25T18:15:37",
+          "op": "status"
         }
       ]
     },
@@ -4069,7 +4086,7 @@
       "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "tools/release.py;tools/ci.py;tools/pending-patches.txt",
+      "anchor": "tools/release.py;tools/ci.py",
       "verify": "py -3 tools/check_consistency.py",
       "sections": [
         {
@@ -4186,6 +4203,22 @@
         }
       ],
       "mentioned_by": [
+        {
+          "id": "D-050",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
         {
           "id": "T-010",
           "origin": "mention",
@@ -4334,6 +4367,11 @@
           "rev": 9,
           "ts": "2026-12-25T12:49:34",
           "op": "update"
+        },
+        {
+          "rev": 10,
+          "ts": "2026-12-25T18:15:37",
+          "op": "status"
         }
       ]
     },
@@ -4347,7 +4385,7 @@
       "updated": "2026-12-25",
       "supersedes": "D-044",
       "deleted_at": null,
-      "anchor": "agent/hook/mode.py;agent/hook/script_effects.py;agent/hook/selftest.py;agent/hook/README.md;tools/mode-minimal.patch",
+      "anchor": "agent/hook/mode.py;agent/hook/script_effects.py;agent/hook/selftest.py;agent/hook/README.md",
       "verify": "py -3 tools/check_consistency.py",
       "sections": [
         {
@@ -4413,6 +4451,11 @@
         {
           "rev": 5,
           "ts": "2026-12-25T13:02:40",
+          "op": "status"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-25T18:18:15",
           "op": "status"
         }
       ]
@@ -4480,7 +4523,7 @@
       "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "agent/hook/doctor.py;agent/hook/feedback.py;agent/hook/cmd_policy.py;tools/audit-report.patch;tools/plan-readonly-gaps.patch",
+      "anchor": "agent/hook/doctor.py;agent/hook/feedback.py;agent/hook/cmd_policy.py",
       "verify": "py -3 tools/check_consistency.py",
       "sections": [
         {
@@ -4500,6 +4543,12 @@
           "kind": "验证",
           "heading": "验证",
           "body": "T1：临时副本按序应用两个补丁后 selftest 107/107（用例 33/34/77/107 扩展，用例数保持 107）；fall 数据实测 doctor --denies --group 候选 8 条覆盖真实误拒；源仓库 ci/selftest_docs/check_consistency 在补丁应用后复跑。"
+        },
+        {
+          "seq": 4,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-25 补丁已由人工终端应用并提交 41c4c6f；本轮删除 4 个已应用补丁与空清单，release.py 改为自动应用/清理补丁并输出 fall 全宿主安装指令块（D-050）。"
         }
       ],
       "outgoing": [],
@@ -4512,6 +4561,17 @@
             {
               "section": "背景",
               "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-050",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 4,
               "line": 1
             }
           ]
@@ -4579,6 +4639,17 @@
       ],
       "mentioned_by": [
         {
+          "id": "D-050",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
           "id": "T-029",
           "origin": "mention",
           "evidence": [
@@ -4597,6 +4668,147 @@
         {
           "rev": 1,
           "ts": "2026-12-25T18:00:33",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T18:15:39",
+          "op": "status"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-25T18:17:52",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "D-050",
+      "kind": "decision",
+      "title": "release.py 一站式收尾：补丁自动应用与清理、产物仓库自动提交、fall 全宿主安装指令块",
+      "status": "生效",
+      "seq": 50,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "tools/release.py;.release-target",
+      "verify": "py -3 tools/check_consistency.py",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "用户要求一条 py -3 tools/release.py 完成全部发布步骤，默认自己去 fall 终端执行安装，release 只报结果与问题；当前 release 不应用补丁（D-046 删除清单机制后需人工 git apply，AGENTS 命令表仍写应用清单补丁与实现漂移），补丁应用后不清理（tools 残留 4 个已应用 .patch），产物仓库需人工提交，下游命令只给通用占位。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) release.py 启动扫描 tools/*.patch：git apply --check 通过则应用并删除；已应用（--reverse --check 通过）则清理；两者都失败即停并报文件与 git 输出；--dry-run 只打印计划。2) 产物仓库有改动自动提交（chore: 同步 YYYY-MM-DD 产物），--skip-product-commit 跳过。3) 下游默认目标读仓库根 .release-target（当前 D:/Program/program/fall）、环境变量 AGENT_KIT_DOWNSTREAM 或 ../fall；成功/预览指令块输出在 fall 目录执行的全流程：install --only hook,docs --force --host none、install --host trae,codex,workbuddy（固定全宿主）、selftest、selftest_docs、verify --inventory、doctor，提交以 install.py 交接命令为准；默认不自动执行下游，--apply-target 才自动执行文件安装/宿主接线/两项自测/产物核对。4) 删除 4 个已应用补丁与空清单 tools/pending-patches.txt，修 D-040/D-046/T-030/D-049/T-034/T-035 锚点。5) 取代 D-046 中删除清单应用机制的取舍（自动清理解决堆积根因），D-046 其余 P0 清理保留。"
+        },
+        {
+          "seq": 3,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "T1：副本测补丁已应用清理\\未应用应用\\坏补丁失败三路径、产物提交 dirty\\clean\\非 git\\skip 四路径、dry-run fall 全宿主指令块；源仓库 release.py --dry-run 输出下游 D;D:\\Program\\WorkBuddy_AI\\WorkBuddyAI\\versions\\5.13.4\\resources\\vendor\\PortableGit\\Program\\program\\fall 与全宿主块；ci、check_consistency、selftest_docs 通过；真实 release 由人工终端执行。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-040",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-046",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-030",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-034",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-035",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 4,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T18:17:27",
           "op": "create"
         }
       ]
@@ -8113,7 +8325,7 @@
       "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "tools/pending-patches.txt",
+      "anchor": "tools/release.py",
       "verify": "",
       "sections": [
         {
@@ -8199,6 +8411,17 @@
               "line": 7
             }
           ]
+        },
+        {
+          "id": "D-050",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
         }
       ],
       "superseded_by": [],
@@ -8229,6 +8452,11 @@
           "rev": 5,
           "ts": "2026-12-25T13:02:06",
           "op": "update"
+        },
+        {
+          "rev": 6,
+          "ts": "2026-12-25T18:15:38",
+          "op": "status"
         }
       ]
     },
@@ -8468,7 +8696,7 @@
       "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "agent/hook/doctor.py;agent/hook/feedback.py;tools/audit-report.patch",
+      "anchor": "agent/hook/doctor.py;agent/hook/feedback.py",
       "verify": "",
       "sections": [
         {
@@ -8487,7 +8715,7 @@
           "seq": 3,
           "kind": "进展",
           "heading": "进展",
-          "body": "2026-12-25 补丁已备 tools/audit-report.patch（doctor 两代/聚合/--json，feedback report 只读底稿）；临时副本应用后 selftest 107/107，fall 数据候选 8 条；待人工终端 git apply 后 release.py。"
+          "body": "2026-12-25 补丁已备 tools/audit-report.patch（doctor 两代/聚合/--json，feedback report 只读底稿）；临时副本应用后 selftest 107/107，fall 数据候选 8 条；待人工终端 git apply 后 release.py。\n2026-12-25 补丁已应用并提交 41c4c6f；待下游 fall 升级后验证 doctor --denies --group 两代读取与候选。"
         }
       ],
       "outgoing": [],
@@ -8506,6 +8734,17 @@
         }
       ],
       "mentioned_by": [
+        {
+          "id": "D-050",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
         {
           "id": "T-029",
           "origin": "mention",
@@ -8536,6 +8775,16 @@
           "rev": 2,
           "ts": "2026-12-25T18:01:13",
           "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-25T18:15:39",
+          "op": "status"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-25T18:17:52",
+          "op": "update"
         }
       ]
     },
@@ -8549,7 +8798,7 @@
       "updated": "2026-12-25",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "agent/hook/cmd_policy.py;tools/plan-readonly-gaps.patch",
+      "anchor": "agent/hook/cmd_policy.py",
       "verify": "",
       "sections": [
         {
@@ -8568,7 +8817,7 @@
           "seq": 3,
           "kind": "进展",
           "heading": "进展",
-          "body": "2026-12-25 补丁已备 tools/plan-readonly-gaps.patch（check-ignore/javap/xargs/ForEach-Object 只读块）；临时副本应用后 selftest 107/107；直接 sqlite3 与回环 HTTP 不放开；待人工终端应用。"
+          "body": "2026-12-25 补丁已备 tools/plan-readonly-gaps.patch（check-ignore/javap/xargs/ForEach-Object 只读块）；临时副本应用后 selftest 107/107；直接 sqlite3 与回环 HTTP 不放开；待人工终端应用。\n2026-12-25 补丁已应用并提交 41c4c6f；待下游 fall 升级后复测误拒候选归零。"
         }
       ],
       "outgoing": [],
@@ -8577,6 +8826,17 @@
       "mentioned_by": [
         {
           "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "D-050",
           "origin": "mention",
           "evidence": [
             {
@@ -8610,6 +8870,16 @@
         {
           "rev": 2,
           "ts": "2026-12-25T18:01:14",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-25T18:15:40",
+          "op": "status"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-25T18:17:53",
           "op": "update"
         }
       ]
