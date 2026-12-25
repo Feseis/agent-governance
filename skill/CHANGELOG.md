@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（工具设计宗旨：正确率不降前提下减少模型往返；get 多编号批量）
+
+- 改动：① 新增「工具设计宗旨」章节（`skill/references/01-模型与边界.md`，不动四条不变量）：在正确率与验收结果不降的前提下让模型往返尽可能少；一次调用取多项、摘要替代全文、不写临时脚本、有依赖不预判合并；不得以跳过核对/合并写操作/放大单次输出换次数；度量用成功率+调用次数+总 token。同步 `README.md`、`skill/SKILL.md`、`docs/使用说明书.md`、`skill/references/03` 协议同步清单，`tools/check_consistency.py` 守卫「工具设计宗旨」「往返」。② 批量只读约定：`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、根 `AGENTS.md` 增加「只读核对先批量（多编号 get、多目标检索、摘要视图）减少模型往返，不逐文件逐条、不写临时脚本」。③ `agent/docs/ai_doc.py` 的 `get` 支持多编号（`nargs="+"`）：按输入顺序去重，多编号 `--format json` 输出数组，缺失项 stderr 提示并退出 2，单编号行为与旧字符串调用兼容；`selftest_docs.py` 新增用例 37（36→37），`--help` 与文档命令示例同步；新增决策 D-042。
+- 升级：源仓库无受保护路径改动，常规提交即可；下游用新版产物 `install.py --only docs --force --host none` 同步文档工具，并按需从模板同步批量只读约定到本仓库 `AGENTS.md`；`mode.py` 全局注入提示（方案 C）另走补丁与 `tools/release.py`。
+- 验证：`py -3 agent/docs/selftest_docs.py`（37/37）、`py -3 agent/hook/selftest.py`（107/107）、`py -3 agent/docs/ai_doc.py --read-only check`、`py -3 tools/check_consistency.py`、`py -3 skill/scripts/verify.py --target .`、`py -3 tools/ci.py`。
+
 ## 2026-12-24（Codex 授权边界与自反馈事件流：注入授权来源、插件 consult/delegate、feedback.py）
 
 - 改动：① 规则层补丁 `tools/codex-feedback.patch`（待人工终端应用）：`_common.py` 新增自反馈配置（`feedback_enabled`/`feedback_retention_days`/`feedback_max_mb`/`feedback_capture_cmd`、`readonly_tools`、`delegate_readonly_adapters`）、`CONSULT_TOOLS`/`DELEGATE_TOOLS` 分类与 `feedback_write()`，`emit` 审计增 `auth`（来源/适配器/轮次绑定/消息哈希）并写 `policy` 事件；`mode.py` 注入首行后显示授权来源与「问答回复不授予写权限」，Codex 同轮问答/续跑回复不改写槽且提示不授权，写 `prompt`/`mode` 与异常事件；`gate.py` 放行只读咨询/插件发现（`search_plugins`/`suggest_plugin_install` 等）与配置登记适配器的委托类，只读命令不再被 `PLAN_DENY_CMDS` 文本误伤，记录 `_auth`；`net_guard.py` 对只读命令跳过网络红线误伤；`host_runtime.py` 记录 approval 结果并写 `observe` 事件；新增 `feedback.py`（`summary`/`status`/`export`，四类诊断：未触发/工具未覆盖/记录丢失/宿主异常）；`doctor.py --feedback` 与 `--diagnostic` 反馈状态；`script_effects.py` 登记 `feedback.py` 只读/导出语义；`selftest.py` 扩断言（用例数保持 107）。② 文档同步 references/01/02、使用说明书、README、SKILL、prompts/06 与 D-041/T-030。

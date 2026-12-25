@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "snapshot": "4ce299fc0b59",
+  "snapshot": "d0b00aaf3567",
   "files": {
     "D-001.md": "a978cfdf4c81455fbb598ca7de0df89db83e02c716507ef79aba108624655a3d",
     "D-002.md": "04439b790644be85201de2339ac0b5f6b2c8b4bf5b908a10b1fd2e40e16f4e97",
@@ -43,6 +43,7 @@
     "D-039.md": "37126454fbfb7ec38bc4b39c75b6ff02384f6fbce6a86b066cd1a296f7ce7293",
     "D-040.md": "b38b76274d28b17809ed97bec03877ea2b5bd737bf007c6a62a888faf12a9bb3",
     "D-041.md": "42a392d970c17861cbeb7f1ca8a09249c6ccb43cf10a8f74fdf1bf8c145e36a6",
+    "D-042.md": "6cb1623ed302ac398529e5db1b7f2059fbc7d49a36fb037eb4f392fa4ae0dbf1",
     "M-001.md": "9bfc929929017c78b83de12d1d55d082c8cbfd4098ee1c895ef3c0c67d296888",
     "S-001.md": "503d44edd137221cd74850715407d576d572b47affc20f061be2028b961e333d",
     "T-001.md": "94ca8ab3ddee21ed4400b83eba1dd3c9ef6f9940d3f80709b6c32f2810e960a2",
@@ -75,9 +76,9 @@
     "T-028.md": "ff7c9ba28efd383a6c2b02b5b56f069224f89be5f78081b956d5aaa8a39ba82a",
     "T-029.md": "3aec08ead5711476e94633468e74145e410236d0cfbbb9808ec9d7cbd34d915e",
     "T-030.md": "eaf57a00fa9639bc8ddfe352dbdac3f2c4668367eb00edc4146add8986340deb",
-    "00-索引.md": "e6a1fc213c2ebbd82eeabdd09f434d24852dae0925add081fcad4fe01e76efaa",
-    "docs.json": "57063a62dd88196bed22d12bc7e13e06bde1414bee2c0d9cc9191ea565a8e499",
-    "index.html": "f9cc8cdedb7785aa009e94038c50c9e272ab786eaaa5315981b285fba21abb10"
+    "00-索引.md": "47d34c7ce81d9d0677a11249294b7bf276105cab64332c1f9b15f57e53e6289a",
+    "docs.json": "9be2b137b326484ba12de05998d55fe8f77e858541fdf8702b77248a9a90b21d",
+    "index.html": "a5cadc142de7d0fb2b3ea2b63f11825c5d1128ef7dd12e8c6032bdd5f5856a7d"
   },
   "state": "complete"
 }

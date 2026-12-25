@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 73,
-    "active": 72,
-    "effective": 43,
+    "total": 74,
+    "active": 73,
+    "effective": 44,
     "pending": 9,
     "todos": 9,
     "completed": 15,
@@ -104,13 +104,13 @@
     "historical": 1,
     "archived": 1,
     "by_kind": {
-      "decision": 41,
+      "decision": 42,
       "manual": 1,
       "spec": 1,
       "todo": 30
     },
     "by_status": {
-      "生效": 43,
+      "生效": 44,
       "待办": 9,
       "已完成": 15,
       "搁置": 5,
@@ -118,7 +118,7 @@
     },
     "by_kind_status": {
       "decision": {
-        "生效": 41
+        "生效": 42
       },
       "manual": {
         "生效": 1
@@ -3716,6 +3716,57 @@
           "rev": 5,
           "ts": "2026-12-24T23:56:39",
           "op": "status"
+        }
+      ]
+    },
+    {
+      "id": "D-042",
+      "kind": "decision",
+      "title": "工具设计宗旨：正确率不降前提下减少模型往返",
+      "status": "生效",
+      "seq": 42,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "skill/references/01-模型与边界.md;agent/docs/ai_doc.py;tools/check_consistency.py",
+      "verify": "py -3 agent/docs/selftest_docs.py",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "宿主每次工具调用都会重发上下文并多一轮模型往返；下游 fall 结项核对出现 18 次连续只读调用（逐文件 Get-Content、单编号 get）。prompt cache 按前缀命中，减少调用不破坏缓存；但把多份全文堆进单次输出会膨胀后缀并可能触发上下文压缩、重写历史。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "确立工具设计宗旨：在正确率与验收结果不降的前提下，让完成同一任务所需的模型往返次数尽可能少。1) 工具层：ai_doc.py get 支持多编号（去重保序；多编号 JSON 输出数组；缺失项 stderr 提示并退出 2；单编号行为不变）；2) 仓库层：AGENTS.md 模板/示例/根索引加批量只读约定（多编号 get、多目标检索、摘要视图，不逐文件逐条、不写临时脚本）；3) 同步 README、SKILL、使用说明书、references/01 与协议同步清单，tools/check_consistency.py 守卫「工具设计宗旨」「往返」；4) 不得以跳过核对、合并写操作或放大单次输出体积换次数；5) 度量用任务成功率 + 调用次数 + 总 token（audit 按会话计数、自反馈事件流聚合）。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T09:36:58",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T09:37:07",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-25T09:37:08",
+          "op": "update"
         }
       ]
     },

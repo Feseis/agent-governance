@@ -136,6 +136,12 @@ BOOTSTRAP_FILES = (
     "agent/hook/README.md",
 )
 BOOTSTRAP_WORDS = ("自举", "人工终端")
+TOOL_AIM_FILES = (
+    "README.md", "skill/SKILL.md", "docs/使用说明书.md",
+    "skill/references/01-模型与边界.md", "AGENTS.md.template",
+    "skill/assets/example-AGENTS.md", "AGENTS.md",
+)
+TOOL_AIM_WORDS = ("工具设计宗旨", "往返")
 
 
 def count_cases(path: Path) -> int:
@@ -389,6 +395,14 @@ def check(root: Path) -> list:
         for word in BOOTSTRAP_WORDS:
             if word not in text:
                 errors.append("%s 缺少自举/升级人工终端契约口径（需含「%s」）" % (rel, word))
+
+    for rel in TOOL_AIM_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in TOOL_AIM_WORDS:
+            if word not in text:
+                errors.append("%s 缺少工具设计宗旨口径（需含「%s」）" % (rel, word))
 
     for prefix, label in (("- 自动本地提交：", "提交行"),
                           ("- 收尾回执四行", "回执行")):

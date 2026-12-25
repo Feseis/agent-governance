@@ -6,7 +6,7 @@ DB 是工作真源，dump 是 git 可见层，backup 是灾备快照。
 
 常用：
   python agent/docs/ai_doc.py new  --kind decision --title "标题"
-  python agent/docs/ai_doc.py get  D-001 [--format md|json|text] [--section 背景]
+  python agent/docs/ai_doc.py get  D-001 [D-002 ...] [--format md|json|text] [--section 背景]
   python agent/docs/ai_doc.py search 关键词 [--kind decision] [--status 生效]
   python agent/docs/ai_doc.py check              # 结构校验，默认不执行 verify
   python agent/docs/ai_doc.py check --doc D-001  # 单条收尾校验（编号/引用/状态/导出同步）
@@ -1135,41 +1135,77 @@ def doc_summary_data(doc, sections, relations):
 
 
 def cmd_get(args) -> int:
+    """读取一个或多个条目；多编号按输入顺序去重输出，任一缺失退出 2。"""
+    raw_ids = args.id if isinstance(args.id, (list, tuple)) else [args.id]
+    ids, seen = [], set()
+    for item in raw_ids:
+        key = normalize_id(item)
+        if key and key not in seen:
+            seen.add(key)
+            ids.append(item)
+    if not ids:
+        ids = [args.id]
+    multi = len(ids) > 1
+    results, missing = [], []
     try:
         with closing(open_read_conn(args)) as conn:
-            doc, sections, links = load_doc(conn, args.id)
-            relations = R.relations(*document_records(conn))[doc["id"]] if doc else {}
+            for doc_id in ids:
+                doc, sections, links = load_doc(conn, doc_id)
+                if not doc:
+                    missing.append(doc_id)
+                    continue
+                relations = R.relations(*document_records(conn))[doc["id"]]
+                if args.section:
+                    sections = [s for s in sections
+                                if (s.get("heading") or s["kind"]) == args.section]
+                results.append((doc, sections, links, relations))
     except FileNotFoundError:
         return _no_db()
-    if not doc:
-        print(json.dumps({"ok": False, "rule": "R-GET", "target": args.id,
-                          "hint": "编号不存在"}, ensure_ascii=False))
-        return 2
-    if args.section:
-        sections = [s for s in sections if (s.get("heading") or s["kind"]) == args.section]
-    if getattr(args, "summary", False):
-        summary = doc_summary_data(doc, sections, relations)
-        if args.format == "json":
-            print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if not results and missing:
+        if not multi:
+            print(json.dumps({"ok": False, "rule": "R-GET", "target": ids[0],
+                              "hint": "编号不存在"}, ensure_ascii=False))
         else:
-            print("%s %s（%s，%s，更新 %s）" % (
-                summary["id"], summary["title"], summary["kind"],
-                summary["status"], summary["updated"]))
-            if summary["sections"]:
-                print("章节：" + "、".join(summary["sections"]))
-            print("摘要：" + (summary["summary"] or "（无正文）"))
-            print_relationships(relations)
-        return 0
+            for doc_id in missing:
+                print("编号不存在: %s" % doc_id, file=sys.stderr)
+        return 2
+    summary = getattr(args, "summary", False)
     if args.format == "json":
-        print(json.dumps({"doc": doc, "sections": sections, "links": links, "relations": relations},
-                         ensure_ascii=False, indent=2))
+        payloads = []
+        for doc, sections, links, relations in results:
+            payloads.append(doc_summary_data(doc, sections, relations) if summary
+                            else {"doc": doc, "sections": sections, "links": links,
+                                  "relations": relations})
+        for doc_id in missing:
+            payloads.append({"ok": False, "rule": "R-GET", "target": doc_id,
+                             "hint": "编号不存在"})
+        print(json.dumps(payloads if multi else payloads[0], ensure_ascii=False, indent=2))
+    elif summary:
+        for i, (doc, sections, _links, relations) in enumerate(results):
+            if i:
+                print()
+            data = doc_summary_data(doc, sections, relations)
+            print("%s %s（%s，%s，更新 %s）" % (
+                data["id"], data["title"], data["kind"], data["status"], data["updated"]))
+            if data["sections"]:
+                print("章节：" + "、".join(data["sections"]))
+            print("摘要：" + (data["summary"] or "（无正文）"))
+            print_relationships(relations)
     elif args.format == "text":
-        for s in sections:
-            print(s["body"])
+        for i, (_doc, sections, _links, _relations) in enumerate(results):
+            if i:
+                print()
+            for s in sections:
+                print(s["body"])
     else:
-        print(render_md(doc, sections, links), end="")
-        print_relationships(relations)
-    return 0
+        for i, (doc, sections, links, relations) in enumerate(results):
+            if i:
+                print()
+            print(render_md(doc, sections, links), end="")
+            print_relationships(relations)
+    for doc_id in missing:
+        print("编号不存在: %s" % doc_id, file=sys.stderr)
+    return 2 if missing else 0
 
 
 def print_relationships(relations):
@@ -2198,11 +2234,11 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--no-dump", action="store_true")
     n.set_defaults(func=cmd_new)
 
-    g = add("get", help="读取条目")
-    g.add_argument("id")
+    g = add("get", help="读取条目（可多个编号，按输入顺序去重输出）")
+    g.add_argument("id", nargs="+")
     g.add_argument("--format", default="md", choices=["md", "json", "text"])
     g.add_argument("--section", default=None)
-    g.add_argument("--summary", action="store_true", help="只输出条目摘要（可与 --format json 组合）")
+    g.add_argument("--summary", action="store_true", help="只输出条目摘要（可与 --format json 组合；多编号时逐条输出）")
     g.set_defaults(func=cmd_get)
 
     e = add("edit", help="编辑某个 section")

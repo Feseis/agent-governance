@@ -13,6 +13,8 @@ description: 给一个仓库装上"授权闸门 + 文档资产 + 短索引"的�
 **核心前提**：Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和操作系统沙箱。文档可校验、可重建、可审计，历史结论仍需结合当前代码复核。
 因此第一步必须确认宿主支持工具调用前拦截；不支持就只能退化成"约定"，那就不要装。
 
+**工具设计宗旨**：在正确率与验收结果不降的前提下，让完成同一任务所需的模型往返次数尽可能少——优先一次调用取多项（多编号 `get`、多目标检索、摘要视图），用摘要替代全文、不写临时脚本；不以跳过核对、合并写操作或放大单次输出换次数（细则见 `references/01-模型与边界.md`）。
+
 ## 环境要求
 
 - Python 3.9+，只用标准库；Windows 上若 `python` 是应用商店占位符，把命令换成 `py -3`，Unix 用 `python3`。
@@ -93,7 +95,7 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 - 它只保证"没授权不动手"，不保证"授权后动得对"；
 - 授权只对当前会话、当前轮有效：同会话下一条消息重判，换会话或宿主未提供 `session_id` 时回落 plan；状态按会话分槽存储，其它会话的消息不会覆盖本会话授权；默认不按时间过期，长任务不会掉线（休眠或超上限的槽会被清理，届时回落 plan）；WorkBuddy 事件没有 `turn_id`，授权槽为会话级 `workbuddy:<session_id>`（语义同 Trae 会话槽，不绑轮次），带 `is_internal_continuation: true` 的内部续跑消息不改写槽、不输出上下文；
 - 它不提升任务成功率。社区实测：上下文文件类手段不提升解决率、还会增加约 20% 成本；本模型只做反向的事——把约束从提示词搬进代码。
-- AI 检索用 `ai_doc.py --read-only search`（零命中时按 `triggers.json` 顶层 `aliases` 扩展、CJK 二元部分匹配并给建议词，`--json` stdout 纯净；`get --summary` 输出摘要；search 提示 `--kind`/`--status`），查知识库加 `--scope knowledge`，预览命令见 references/03。
+- AI 检索用 `ai_doc.py --read-only search`（零命中时按 `triggers.json` 顶层 `aliases` 扩展、CJK 二元部分匹配并给建议词，`--json` stdout 纯净；`get --summary` 输出摘要，`get` 支持多个编号一次取；search 提示 `--kind`/`--status`），查知识库加 `--scope knowledge`，预览命令见 references/03。
 - 知识库是可选的通用原则层：`agent/knowledge` 不在受保护路径，plan 下只读、build 授权轮内可迭代更新；它不替代 `agent/docs` 的项目事实与决策。
 - 改动判定协议（触发条件+结构判定四格+边界矩阵）与挂起账本随模板与 `mode.py` 注入进入项目（分层：plan 基础每轮、改动类/检索类按消息特征追加、build 恒全量），并纳入 selftest/一致性守卫；问答工具确认≠授权，项目自定义检查脚本在 plan 被拒属设计拒绝（留授权轮/人工终端，未执行记 `blocked-check`）；`mode.py explain "<消息>"` 给出判 plan 的原因码；详见 `references/01`、`references/03`。
 - 验证分级：动代码前先定验证档（D/T0–T3），按档通过即停；失败先分产品缺陷/测试脚本或夹具/环境，不靠一次性重型 harness 补信任；交付可见性：声明在界面/编辑器可见的交付按 T2 至少核对入口可达与目标可见，API 200/后端校验不等于界面可见；交付说明须声明检查覆盖范围与未覆盖项；完整协议见 `references/01-模型与边界.md`「验证分级与停止条件」，`mode.py` 在 plan/build 契约中每轮注入简短提醒（plan 基础、build 全量）。

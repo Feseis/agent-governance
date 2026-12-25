@@ -84,6 +84,7 @@ def handle_callback(req):
 ## 文档
 
 - 真源为 `agent/docs`，用 `ai_doc.py` 读写（`search`/`get`/`new`/`edit`/`set`，禁手写编号；新会话先 `--read-only brief`；plan 用 `--read-only`）；提交前 `dump` + `export`；`docs.db` 与本地预览 `agent/view/` 不入库（预览可 `export --view --out agent/view` 重建），删库后 `load --in agent/docs/docs.dump.sql` 重建。
+- 只读核对按工具设计宗旨先批量（多编号 `get`、多目标检索、摘要视图）减少模型往返，不逐文件逐条调用；不写临时脚本。
 - 查文档用 `ai_doc.py --read-only search`；查知识库加 `--scope knowledge`。
 
 ## 知识库

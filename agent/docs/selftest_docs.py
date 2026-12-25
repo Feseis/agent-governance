@@ -1524,6 +1524,50 @@ def _():
     reset_export()
 
 
+@case("37 get 多编号：去重保序、摘要/JSON/文本与缺失退出 2")
+def _():
+    reset_export()
+    seed(title="条目一")
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated,verify) "
+                     "VALUES(?,?,?,?,?,?,?,?)",
+                     ("D-002", "decision", "条目二", "生效", 2,
+                      "2026-01-01", "2026-01-01", None))
+        conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                     ("D-002", 1, "背景", "背景", "第二篇正文"))
+        A.add_rev(conn, "D-002", "create", {})
+        conn.commit()
+        A.dump_db(conn)
+
+    code, out = run(A.cmd_get, id=["D-001", "D-002"], format="md", section=None, summary=True)
+    eq(code, 0, out)
+    if out.count("摘要：") != 2 or out.index("D-001") > out.index("D-002"):
+        raise AssertionError("多编号摘要顺序或数量异常：%s" % out)
+
+    code, out = run(A.cmd_get, id=["D-002", "D-001", "D-002"], format="json",
+                    section=None, summary=True)
+    eq(code, 0, out)
+    eq([d["id"] for d in json.loads(out)], ["D-002", "D-001"], "去重保序")
+
+    code, out = run(A.cmd_get, id=["D-001", "D-999"], format="json", section=None, summary=True)
+    eq(code, 2, out)
+    data, _end = json.JSONDecoder().raw_decode(out)
+    eq([d.get("id") or d.get("target") for d in data], ["D-001", "D-999"], "缺失项保留")
+    eq(data[1]["rule"], "R-GET")
+    if "编号不存在: D-999" not in out:
+        raise AssertionError("多编号缺失应提示到 stderr：%s" % out)
+
+    code, out = run(A.cmd_get, id="D-999", format="md", section=None, summary=False)
+    eq(code, 2, out)
+    eq(json.loads(out)["rule"], "R-GET", "单编号缺失保持原 JSON")
+
+    code, out = run(A.cmd_get, id="D-001", format="text", section=None, summary=False)
+    eq(code, 0, out)
+    if "正文" not in out:
+        raise AssertionError("单编号字符串 id 兼容异常：%s" % out)
+    reset_export()
+
+
 def main() -> int:
     failed = 0
     for name, fn in CASES:

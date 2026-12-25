@@ -14,6 +14,10 @@ Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和
 | 资产层 | `agent/docs/*.db` + `ai_doc.py` | 唯一写入口 + 15 条 check | 文档腐化、编号重复 |
 | 索引层 | `AGENTS.md` | 人读，薄索引（软 6000 / 硬 8000 字符） | 上下文被规则挤爆 |
 
+## 工具设计宗旨
+
+在正确率与验收结果不降的前提下，让完成同一任务所需的模型往返次数尽可能少：优先一次调用取多项（多编号 `get`、多目标检索、摘要视图），用摘要替代全文、不写临时脚本；不以跳过核对、合并写操作或放大单次输出换次数。细则见 `skill/references/01-模型与边界.md`。
+
 ## 四条不变量
 
 1. **fail-closed**：状态缺失、会话不匹配、事件不可解析、工具未知，一律按最严格处理；脚本自身出错也以退出码 2 结束（宿主只把 2 当阻塞）。
@@ -65,7 +69,7 @@ __pycache__/
 
 `scripts/verify.py`（在打包产物目录执行，`--target` 指向目标仓库）会检查知识库骨架存在、每库具备使用说明与索引、`AGENTS.md` 含「知识库」章节，以及存在时的 `triggers.json` 结构、库目录与入口。
 
-用 `ai_doc.py --read-only search "关键词" --scope all --json` 查文档和知识库（零命中按 `aliases` 扩展、CJK 二元部分匹配并给建议词）；`get --summary` 输出条目摘要。运行 `ai_doc.py export --view --out agent/view` 生成离线证据预览；旧 `export/index.html` 复用同一生成器。
+用 `ai_doc.py --read-only search "关键词" --scope all --json` 查文档和知识库（零命中按 `aliases` 扩展、CJK 二元部分匹配并给建议词）；`get --summary` 输出条目摘要，`get` 支持多个编号一次取（按输入顺序去重）。运行 `ai_doc.py export --view --out agent/view` 生成离线证据预览；旧 `export/index.html` 复用同一生成器。
 
 ## 版本控制与提交
 
