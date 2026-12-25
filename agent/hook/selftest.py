@@ -2867,6 +2867,18 @@ def _():
         agg = FB.aggregate(FB.load_events())
         if agg.get("events", 0) <= 0 or "diagnosis" not in agg:
             raise AssertionError("feedback 聚合异常：%r" % agg)
+        calls = agg.get("calls_by_session") or {}
+        cc = agg.get("call_counts") or {}
+        if not calls or not cc.get("sessions"):
+            raise AssertionError("feedback 缺按会话调用统计：%r" % agg)
+        expected = sum(1 for e in FB.load_events()
+                       if e.get("kind") == "policy" and e.get("session"))
+        if sum(calls.values()) != expected:
+            raise AssertionError("feedback 会话调用总数与带 session 的 policy 事件不一致：%r" % agg)
+        if expected > sum((agg.get("tools") or {}).values()):
+            raise AssertionError("feedback 会话调用数超过工具调用总数：%r" % agg)
+        if sum((cc.get("distribution") or {}).values()) != len(calls):
+            raise AssertionError("feedback 调用次数分布与会话数不一致：%r" % agg)
         before = len(FB.load_events())
         cfg_path = TMP / C.CONFIG_NAME
         cfg_path.write_text(json.dumps({"feedback_enabled": False}), encoding="utf-8")
@@ -2923,6 +2935,8 @@ def _():
         eq(proc_doc.returncode, 0, "doctor --feedback 退出码：%s" % proc_doc.stderr)
         if "自反馈摘要" not in proc_doc.stdout:
             raise AssertionError("doctor --feedback 缺摘要：%s" % proc_doc.stdout)
+        if "会话调用" not in proc_doc.stdout:
+            raise AssertionError("doctor --feedback 缺会话调用统计：%s" % proc_doc.stdout)
 
 
 def main() -> int:

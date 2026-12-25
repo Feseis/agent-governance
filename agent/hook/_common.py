@@ -934,6 +934,7 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
         auth_source=(auth or {}).get("source") if isinstance(auth, dict) else None,
         turn_bound=(auth or {}).get("turn_bound") if isinstance(auth, dict) else None,
         call=record["runtime"].get("call"),
+        session=record["session"] or None,
         cmd_digest=(redact_cmd(cmd, 120) if (cmd and cfg.get("feedback_capture_cmd", True)) else None),
         rules=record["rules"],
     )

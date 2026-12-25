@@ -107,6 +107,7 @@ def aggregate(events: list) -> dict:
     policy_by_decision = defaultdict(int)
     policy_by_rule = defaultdict(int)
     tools = defaultdict(int)
+    calls_by_session = defaultdict(int)
     for e in events:
         kind = e.get("kind") or "unknown"
         by_kind[kind] += 1
@@ -119,6 +120,21 @@ def aggregate(events: list) -> dict:
                 policy_by_rule[e.get("rule") or "(无规则名)"] += 1
             if e.get("tool"):
                 tools[e.get("tool")] += 1
+            if e.get("session"):
+                calls_by_session[e.get("session")] += 1
+    counts = sorted(calls_by_session.values())
+    dist = {"1": 0, "2-5": 0, "6-10": 0, "11-20": 0, "21+": 0}
+    for n in counts:
+        if n <= 1:
+            dist["1"] += 1
+        elif n <= 5:
+            dist["2-5"] += 1
+        elif n <= 10:
+            dist["6-10"] += 1
+        elif n <= 20:
+            dist["11-20"] += 1
+        else:
+            dist["21+"] += 1
     return {
         "schema": SCHEMA_VERSION,
         "events": len(events),
@@ -128,6 +144,14 @@ def aggregate(events: list) -> dict:
         "policy_by_decision": dict(policy_by_decision),
         "denies_by_rule": dict(policy_by_rule),
         "tools": dict(tools),
+        "calls_by_session": dict(sorted(calls_by_session.items())),
+        "call_counts": {
+            "sessions": len(counts),
+            "calls": sum(counts),
+            "avg": round(sum(counts) / len(counts), 1) if counts else 0,
+            "max": counts[-1] if counts else 0,
+            "distribution": dist,
+        },
         "diagnosis": diagnose(events),
     }
 
@@ -164,6 +188,11 @@ def cmd_summary(args) -> int:
         print("  拒绝规则：%s" % json.dumps(info["denies_by_rule"], ensure_ascii=False))
     if info["tools"]:
         print("  工具调用：%s" % json.dumps(info["tools"], ensure_ascii=False))
+    cc = info.get("call_counts") or {}
+    if cc.get("sessions"):
+        print("  会话调用：%d 个会话 / %d 次调用，均值 %.1f，最大 %d；分布 %s" % (
+            cc["sessions"], cc["calls"], cc["avg"], cc["max"],
+            json.dumps(cc["distribution"], ensure_ascii=False)))
     diag = info["diagnosis"]
     print("  诊断：未触发=%d 工具未覆盖=%d 记录丢失=%d 宿主异常=%d" % (
         diag["untriggered"], len(diag["uncovered"]), diag["lost"], len(diag["host_errors"])))
