@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "snapshot": "262147d12805",
+  "snapshot": "193e9757da5a",
   "files": {
     "D-001.md": "a978cfdf4c81455fbb598ca7de0df89db83e02c716507ef79aba108624655a3d",
     "D-002.md": "04439b790644be85201de2339ac0b5f6b2c8b4bf5b908a10b1fd2e40e16f4e97",
@@ -82,7 +82,7 @@
     "T-030.md": "11522b8ac082178d15a3072fe87a1dd9ae78916e25adf2bcddceddf99a4eba21",
     "00-索引.md": "6f92cf8bda2f5a071bbfd2283b8f655893eb7724328044da27308b40a2333a6d",
     "docs.json": "3c7282dd16c74a14ac5b67d307581d1c7eb3716ede2bce18d7d2ab2fa1716d61",
-    "index.html": "ad65ecb4cc53431dd93a46b22edd847a9230083c8f1ccf88e4f923c9872e40cf"
+    "index.html": "09a67079471ebbefbcbe592f0826723363d22369a4ef6d86f5aad6113e012812"
   },
   "state": "complete"
 }
