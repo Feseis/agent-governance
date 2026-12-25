@@ -22,10 +22,10 @@ RESULTS = PILOT / "results.jsonl"
 IGNORE_PREFIXES = (
     "__pycache__/",
     ".pytest_cache/",
-    "agent/state/",
-    "agent/docs/backup/",
+    ".agov/state/",
+    ".agov/docs/backup/",
 )
-IGNORE_FILES = ("agent/docs/docs.db",)
+IGNORE_FILES = (".agov/docs/docs.db",)
 
 
 def sha12(path: Path) -> str:

@@ -1,10 +1,10 @@
-agent/state/
-agent/.install-journal.json
-agent/.install-lock.db*
-agent/docs/docs.db
-agent/docs/docs.db-*
-agent/docs/backup/
-agent/view/
+.agov/state/
+.agov/.install-journal.json
+.agov/.install-lock.db*
+.agov/docs/docs.db
+.agov/docs/docs.db-*
+.agov/docs/backup/
+.agov/view/
 AGENTS.md.bak-*
 evaluation/pilot/workspaces/
 evaluation/pilot/runs/

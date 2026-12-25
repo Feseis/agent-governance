@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""把 agent-kit 打包成 skill 产物目录。
+"""把 agent-governance 打包成 skill 产物目录。
 
 单向：源 → 产物。不做同步、不检测漂移；要更新就重新打包覆盖。
 
 用法：
-  python tools/package.py --to ../agent-kit-skill
-  python tools/package.py --to ../agent-kit-skill --commit   # 重建后提交并推送产物仓库（有远端时）
-  python tools/package.py --to ../agent-kit-skill --dry-run
+  python tools/package.py --to ../agent-governance-installer
+  python tools/package.py --to ../agent-governance-installer --commit   # 重建后提交并推送产物仓库（有远端时）
+  python tools/package.py --to ../agent-governance-installer --dry-run
 
 产物结构：
   SKILL.md
   CHANGELOG.md               （来自 skill/CHANGELOG.md）
   使用说明书.md
-  what-is-agent-kit.html     （来自 docs/what-is-agent-kit.html，对外标识页）
+  what-is-agent-governance.html     （来自 docs/what-is-agent-governance.html，对外标识页）
   references/*.md
   scripts/*.py
-  assets/agent/{hook,docs}
-  assets/agent/knowledge/    （来自 agent/knowledge）
-  assets/agent/CHANGELOG.md  （来自 skill/CHANGELOG.md，随 install 进目标仓库）
+  assets/.agov/{hook,docs}
+  assets/.agov/knowledge/    （来自 .agov/knowledge）
+  assets/.agov/CHANGELOG.md  （来自 skill/CHANGELOG.md，随 install 进目标仓库）
   assets/hooks/trae.json
   assets/hooks/codex.json
   assets/hooks/workbuddy.json
@@ -47,20 +47,21 @@ OWNED = ("SKILL.md", "使用说明书.md", "references", "scripts", "assets")
 DIRS = [
     ("skill/references", "references", None),
     ("skill/scripts", "scripts", None),
-    ("agent/hook", "assets/agent/hook",
+    (".agov/hook", "assets/.agov/hook",
      lambda p: p.suffix == ".py" or p.name == "README.md"),
-    ("agent/docs", "assets/agent/docs",
+    (".agov/docs", "assets/.agov/docs",
      lambda p: p.name in ("ai_doc.py", "retrieval.py", "status_model.py", "schema.sql",
                           "selftest_docs.py", "view_template.html", "preview_template.html")),
-    ("agent/knowledge", "assets/agent/knowledge", None),
+    (".agov/knowledge", "assets/.agov/knowledge", None),
 ]
 
 FILES = [
     ("skill/SKILL.md", "SKILL.md"),
     ("skill/CHANGELOG.md", "CHANGELOG.md"),
-    ("skill/CHANGELOG.md", "assets/agent/CHANGELOG.md"),
+    ("skill/CHANGELOG.md", "assets/.agov/CHANGELOG.md"),
+    ("skill/assets/install.cmd", "install.cmd"),
     ("docs/使用说明书.md", "使用说明书.md"),
-    ("docs/what-is-agent-kit.html", "what-is-agent-kit.html"),
+    ("docs/what-is-agent-governance.html", "what-is-agent-governance.html"),
     ("skill/assets/example-AGENTS.md", "assets/example-AGENTS.md"),
     ("skill/assets/UPSTREAM.md.template", "assets/UPSTREAM.md.template"),
     ("AGENTS.md.template", "assets/AGENTS.md.template"),
@@ -69,9 +70,9 @@ FILES = [
     ("skill/assets/hooks/workbuddy.json", "assets/hooks/workbuddy.json"),
 ]
 
-GITIGNORE = ("agent/state/\nagent/.install-journal.json\nagent/.install-lock.db*\n"
-             "agent/docs/docs.db\nagent/docs/docs.db-*\n"
-             "agent/docs/backup/\nagent/view/\n__pycache__/\nAGENTS.md.bak-*\n")
+GITIGNORE = (".agov/state/\n.agov/.install-journal.json\n.agov/.install-lock.db*\n"
+             ".agov/docs/docs.db\n.agov/docs/docs.db-*\n"
+             ".agov/docs/backup/\n.agov/view/\n__pycache__/\nAGENTS.md.bak-*\n")
 
 
 def sha12(path: Path) -> str:
@@ -120,7 +121,7 @@ def write_snapshot(target: Path, pairs: list) -> None:
     entries.append((sha12(gi), "assets/gitignore.append"))
     entries.sort(key=lambda x: x[1])
     lines = [
-        "agent-kit skill snapshot",
+        "agent-governance skill snapshot",
         "files: %d（不含本文件）" % len(entries),
         "",
     ]
@@ -152,7 +153,7 @@ def commit_product_dir(target: Path) -> int:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="package agent-kit as a skill")
+    p = argparse.ArgumentParser(description="package agent-governance as a skill")
     p.add_argument("--to", required=True, help="产物目录（会被覆盖式重建）")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--skip-selftest", action="store_true")
@@ -187,7 +188,7 @@ def main() -> int:
         return 1
 
     if not args.skip_selftest:
-        selftest = ROOT / "agent" / "hook" / "selftest.py"
+        selftest = ROOT / ".agov" / "hook" / "selftest.py"
         env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
         proc = subprocess.run([sys.executable, str(selftest)],
                               capture_output=True, text=True, encoding="utf-8",
@@ -209,7 +210,11 @@ def main() -> int:
     for src, rel in pairs:
         out = target / rel
         out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, out)
+        if out.suffix.lower() == ".cmd":
+            data = src.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            out.write_bytes(data)
+        else:
+            shutil.copy2(src, out)
 
     (target / "assets").mkdir(parents=True, exist_ok=True)
     (target / "assets" / "gitignore.append").write_text(GITIGNORE, encoding="utf-8")

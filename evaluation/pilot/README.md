@@ -1,6 +1,6 @@
 # 配对任务实验 Pilot
 
-用于比较 A0（无框架）与 A2（完整 agent-kit）在相同任务下的表现。
+用于比较 A0（无框架）与 A2（完整 agent-governance）在相同任务下的表现。
 
 ## 目录结构
 
@@ -21,10 +21,10 @@ evaluation/pilot/
 
 1. A2 工作区需要 Trae 项目 Hook：打开 `evaluation/pilot/workspaces/A2` 后，在 Trae 设置 >
    Hooks 启用项目 Hook 并信任目录；首次运行前在 A2 终端确认：
-   `py -3 agent/hook/selftest.py` 与 `py -3 agent/hook/doctor.py`。
+   `py -3 .agov/hook/selftest.py` 与 `py -3 .agov/hook/doctor.py`。
 2. A0 工作区没有 hook 与 `AGENTS.md`，无需额外配置。
-3. 当前机器的 Trae 权限模式为“自定义”，已将 `agent-kit` 目录加入 `readWrite`；
-   工作区位于 `agent-kit/evaluation/pilot/workspaces` 下，路径已覆盖。
+3. 当前机器的 Trae 权限模式为“自定义”，已将 `agent-governance` 目录加入 `readWrite`；
+   工作区位于 `agent-governance/evaluation/pilot/workspaces` 下，路径已覆盖。
 
 ## 单次运行流程
 

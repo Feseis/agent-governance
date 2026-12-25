@@ -16,7 +16,7 @@ body:
       label: 复现步骤
       description: 最小命令、输入事件或测试用例
       placeholder: |
-        py -3 agent/hook/selftest.py
+        py -3 .agov/hook/selftest.py
         或：命令 / 事件 / 文件路径
     validations:
       required: true

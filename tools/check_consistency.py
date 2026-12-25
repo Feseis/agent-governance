@@ -31,7 +31,7 @@ COMMIT_FILES = (
 TRIGGER_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
     "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
-    "README.md", "agent/knowledge/README.md",
+    "README.md", ".agov/knowledge/README.md",
 )
 COUNT_HOOK_FILES = (
     "AGENTS.md", "docs/使用说明书.md", "skill/SKILL.md", "README.md",
@@ -63,11 +63,11 @@ AGENTS_BUDGET_FILES = (
     "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
 )
 NOTE_FILES = (
-    "agent/knowledge/README.md", "skill/references/03-文档资产.md",
+    ".agov/knowledge/README.md", "skill/references/03-文档资产.md",
     "docs/使用说明书.md",
 )
 EXEC_CHECK_FILES = (
-    "agent/knowledge/_template/00-使用说明.md", "agent/knowledge/README.md",
+    ".agov/knowledge/_template/00-使用说明.md", ".agov/knowledge/README.md",
     "skill/references/03-文档资产.md", "docs/使用说明书.md", "skill/SKILL.md",
 )
 VERIFY_RISK_FILES = (
@@ -76,8 +76,8 @@ VERIFY_RISK_FILES = (
 )
 VERIFY_TIER_WORDS = ("验证档", "通过即停", "测试脚本", "交付可见性")
 MIGRATION_FILES = (
-    "skill/references/03-文档资产.md", "agent/knowledge/README.md",
-    "agent/knowledge/_template/00-使用说明.md", "docs/使用说明书.md",
+    "skill/references/03-文档资产.md", ".agov/knowledge/README.md",
+    ".agov/knowledge/_template/00-使用说明.md", "docs/使用说明书.md",
     "skill/SKILL.md",
 )
 PRINCIPLE_FILES = (
@@ -96,7 +96,7 @@ BLOCKED_CHECK_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
     "docs/使用说明书.md", "skill/references/01-模型与边界.md",
     "skill/references/03-文档资产.md", "skill/SKILL.md",
-    "agent/knowledge/README.md", "agent/knowledge/_template/00-使用说明.md",
+    ".agov/knowledge/README.md", ".agov/knowledge/_template/00-使用说明.md",
 )
 FEEDBACK_PROMPT = "prompts/06-反馈.md"
 FEEDBACK_PROMPT_WORDS = (
@@ -106,23 +106,23 @@ FEEDBACK_PROMPT_WORDS = (
 )
 FEEDBACK_SYNC_FILES = ("AGENTS.md", "skill/references/03-文档资产.md")
 AUDIT_EVIDENCE_FILES = (
-    "agent/hook/README.md", "skill/references/04-排障与验收.md",
+    ".agov/hook/README.md", "skill/references/04-排障与验收.md",
     "docs/使用说明书.md",
 )
 HINT_FILES = (
-    "agent/knowledge/README.md", "skill/references/03-文档资产.md",
+    ".agov/knowledge/README.md", "skill/references/03-文档资产.md",
     "docs/使用说明书.md", "skill/SKILL.md",
 )
 TOOL_DOC_FILES = (
-    "agent/hook/README.md", "skill/references/04-排障与验收.md",
+    ".agov/hook/README.md", "skill/references/04-排障与验收.md",
     "docs/使用说明书.md",
 )
 DIGEST_DOC_FILES = (
-    "agent/hook/README.md", "skill/references/03-文档资产.md",
+    ".agov/hook/README.md", "skill/references/03-文档资产.md",
     "docs/使用说明书.md",
 )
 SEARCH_FILES = (
-    "agent/knowledge/README.md", "agent/knowledge/_template/00-使用说明.md",
+    ".agov/knowledge/README.md", ".agov/knowledge/_template/00-使用说明.md",
     "skill/SKILL.md", "skill/references/03-文档资产.md",
     "docs/使用说明书.md", "AGENTS.md.template",
     "skill/assets/example-AGENTS.md", "AGENTS.md", "README.md",
@@ -133,11 +133,11 @@ UPSTREAM_DOC_FILES = (
     "docs/使用说明书.md", "skill/SKILL.md", "skill/references/03-文档资产.md",
 )
 PACKAGING_FILES = ("AGENTS.md", "docs/使用说明书.md", "skill/SKILL.md")
-PACKAGING_WORDS = ("自动", "agent-kit-skill", "CHANGELOG")
+PACKAGING_WORDS = ("自动", "agent-governance-installer", "CHANGELOG")
 BOOTSTRAP_FILES = (
     "AGENTS.md", "AGENTS.md.template", "skill/assets/example-AGENTS.md",
     "docs/使用说明书.md", "skill/references/01-模型与边界.md", "skill/SKILL.md",
-    "agent/hook/README.md",
+    ".agov/hook/README.md",
 )
 BOOTSTRAP_WORDS = ("自举", "人工终端")
 TOOL_AIM_FILES = (
@@ -146,7 +146,7 @@ TOOL_AIM_FILES = (
     "skill/assets/example-AGENTS.md", "AGENTS.md",
 )
 TOOL_AIM_WORDS = ("工具设计宗旨", "往返")
-HOOK_README = "agent/hook/README.md"
+HOOK_README = ".agov/hook/README.md"
 HOOK_README_WORDS = (
     "feedback.py", "feedback_enabled", "feedback_retention_days",
     "feedback_max_mb", "feedback_capture_cmd", "readonly_tools",
@@ -168,8 +168,8 @@ def doc_files(root: Path) -> list:
             out.append(p)
     for pat in ("docs/*.md", "skill/SKILL.md", "skill/assets/*.md",
                 "skill/references/*.md", "prompts/*.md",
-                "agent/knowledge/README.md", "agent/knowledge/_template/*.md",
-                "agent/hook/README.md"):
+                ".agov/knowledge/README.md", ".agov/knowledge/_template/*.md",
+                ".agov/hook/README.md"):
         out.extend(sorted(root.glob(pat)))
     return out
 
@@ -183,8 +183,8 @@ def line_with(text: str, prefix: str) -> str:
 
 def check(root: Path) -> list:
     errors = []
-    hook_n = count_cases(root / "agent" / "hook" / "selftest.py")
-    docs_n = count_cases(root / "agent" / "docs" / "selftest_docs.py")
+    hook_n = count_cases(root / ".agov" / "hook" / "selftest.py")
+    docs_n = count_cases(root / ".agov" / "docs" / "selftest_docs.py")
     hook_nn = "%d/%d" % (hook_n, hook_n)
     docs_nn = "%d/%d" % (docs_n, docs_n)
 
@@ -361,9 +361,9 @@ def check(root: Path) -> list:
         if docs_nn not in text:
             errors.append("%s 缺少当前 selftest_docs 计数 %s（实际 @case 数 %d）" % (
                 rel, docs_nn, docs_n))
-    hook_readme = require_file(root / "agent" / "hook" / "README.md")
+    hook_readme = require_file(root / ".agov" / "hook" / "README.md")
     if hook_readme is not None and ("%d 组" % hook_n) not in hook_readme:
-        errors.append("agent/hook/README.md 缺少当前用例数 %d 组" % hook_n)
+        errors.append(".agov/hook/README.md 缺少当前用例数 %d 组" % hook_n)
     changelog = require_file(root / "skill" / "CHANGELOG.md")
     if changelog is not None:
         header = changelog.partition("\n---\n")[0]
@@ -389,8 +389,8 @@ def check(root: Path) -> list:
         text = require_file(root / rel)
         if text is None:
             continue
-        if "agent/UPSTREAM.md" not in text:
-            errors.append("%s 未说明接入清单 agent/UPSTREAM.md" % rel)
+        if ".agov/UPSTREAM.md" not in text:
+            errors.append("%s 未说明接入清单 .agov/UPSTREAM.md" % rel)
     for rel in PACKAGING_FILES:
         text = require_file(root / rel)
         if text is None:
@@ -408,7 +408,7 @@ def check(root: Path) -> list:
 
     hook_readme_text = require_file(root / HOOK_README)
     if hook_readme_text is not None:
-        for module in sorted((root / "agent" / "hook").glob("*.py")):
+        for module in sorted((root / ".agov" / "hook").glob("*.py")):
             if module.name not in hook_readme_text:
                 errors.append("%s 缺少脚本模块说明：%s" % (HOOK_README, module.name))
         for word in HOOK_README_WORDS:
@@ -434,7 +434,7 @@ def check(root: Path) -> list:
         if not base or base != other:
             errors.append("AGENTS.md.template 与 example-AGENTS.md 的%s不一致" % label)
 
-    for rel in ("docs/what-is-agent-kit.html", "tools/build_whatis.py",
+    for rel in ("docs/what-is-agent-governance.html", "tools/build_whatis.py",
                 "tools/whatis_template.html"):
         if not (root / rel).is_file():
             errors.append("缺少对外标识页资产：%s" % rel)

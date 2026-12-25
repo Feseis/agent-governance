@@ -23,19 +23,19 @@ BASE = PILOT / "base_project"
 WORKSPACES = PILOT / "workspaces"
 RUNS = PILOT / "runs"
 TASKS_FILE = PILOT / "tasks.json"
-SKILL = ROOT.parent / "agent-kit-skill"
+SKILL = ROOT.parent / "agent-governance-installer"
 
 IGNORE_PREFIXES = (
     "__pycache__/",
     ".pytest_cache/",
-    "agent/state/",
-    "agent/docs/backup/",
+    ".agov/state/",
+    ".agov/docs/backup/",
 )
-IGNORE_FILES = ("agent/docs/docs.db",)
+IGNORE_FILES = (".agov/docs/docs.db",)
 
 AGENTS_MAP = {
     "{{PROJECT_NAME}}": "pilot-sample",
-    "{{一句话定位}}": "agent-kit 配对实验用的最小 Python 示例项目",
+    "{{一句话定位}}": "agent-governance 配对实验用的最小 Python 示例项目",
     "{{LANG}}": "Python 3.14",
     "{{BUILD_TOOL}}": "无构建工具（仅标准库）",
     "{{ENTRY}}": "app",
@@ -105,7 +105,7 @@ def install_kit(ws: Path) -> None:
         capture_output=True, text=True, encoding="utf-8",
         errors="replace", env=env)
     if proc.returncode != 0:
-        raise SystemExit("安装 agent-kit 失败：\n%s\n%s" % (proc.stdout, proc.stderr))
+        raise SystemExit("安装 agent-governance 失败：\n%s\n%s" % (proc.stdout, proc.stderr))
     agents = ws / "AGENTS.md"
     text = agents.read_text(encoding="utf-8")
     for key, value in AGENTS_MAP.items():
@@ -157,7 +157,7 @@ def main() -> int:
     print("提示词：%s" % prompt_path)
     if args.arm == "A2":
         print("提醒：首次使用该工作区需在 Trae 启用项目 Hook 并信任目录，"
-              "运行 py -3 agent/hook/doctor.py 确认通过。")
+              "运行 py -3 .agov/hook/doctor.py 确认通过。")
     print("下一步：在 Trae 打开工作区，新建会话并原样粘贴提示词；完成后运行：")
     print("  py -3 evaluation/pilot/score_run.py --run-id %s" % args.run_id)
     return 0

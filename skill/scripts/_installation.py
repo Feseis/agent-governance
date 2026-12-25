@@ -10,8 +10,8 @@ import tempfile
 from pathlib import Path
 
 
-INVENTORY = Path("agent/INSTALLATION.json")
-JOURNAL = Path("agent/.install-journal.json")
+INVENTORY = Path(".agov/INSTALLATION.json")
+JOURNAL = Path(".agov/.install-journal.json")
 COMPONENTS = ("hook", "docs", "knowledge")
 HOST_FILES = {
     "trae": Path(".trae") / "hooks.json",
@@ -232,7 +232,7 @@ def package_files(assets):
     snapshot = assets / "SNAPSHOT.txt"
     all_files = {}
     for component in COMPONENTS:
-        base = assets / "agent" / component
+        base = assets / ".agov" / component
         all_files[component] = sorted(
             f.relative_to(assets) for f in base.rglob("*")
             if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc")
@@ -243,7 +243,7 @@ def package_files(assets):
             if sep:
                 entries[name] = code
         for name, paths in all_files.items():
-            listed = {path for path in entries if path.startswith("assets/agent/" + name + "/")}
+            listed = {path for path in entries if path.startswith("assets/.agov/" + name + "/")}
             if listed != {"assets/" + path.as_posix() for path in paths}:
                 raise ValueError("安装包组件文件清单不符：" + name)
             for path in paths:
@@ -298,7 +298,7 @@ def inspect(root, assets=None):
     record = read_record(publication.path(INVENTORY))
     journal = read_record(publication.path(JOURNAL))
     changed, actuals = {}, {}
-    candidate = package_files(assets) if assets and (assets / "agent").is_dir() else {}
+    candidate = package_files(assets) if assets and (assets / ".agov").is_dir() else {}
     for name, paths in candidate.items():
         actuals[name] = {p.as_posix(): digest(publication.get(p)) for p in paths}
     for name, entry in record.get("components", {}).items():

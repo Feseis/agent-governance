@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="What is agent-kit：一套可移植的三层 agent 治理模型。附 AI 视角的 hook 提示模拟器：看一条用户消息进来后，AI 实际收到什么 additionalContext，以及工具被拦时看到什么提示。">
-<title>What is agent-kit?</title>
+<meta name="description" content="What is agent-governance：一套可移植的三层 agent 治理模型。附 AI 视角的 hook 提示模拟器：看一条用户消息进来后，AI 实际收到什么 additionalContext，以及工具被拦时看到什么提示。">
+<title>What is agent-governance?</title>
 <style>
 :root{
   --font:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
@@ -269,9 +269,9 @@ footer{padding:46px 0 56px}
 
 <header class="top">
   <div class="wrap top-inner">
-    <a class="brand" href="#top" aria-label="agent-kit 首页">
+    <a class="brand" href="#top" aria-label="agent-governance 首页">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20 5.6v6.1c0 4.8-3.2 8.3-8 9.8-4.8-1.5-8-5-8-9.8V5.6L12 2.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m8.6 12 2.4 2.4 4.5-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      agent-kit
+      agent-governance
     </a>
     <nav aria-label="页内导航">
       <a href="#layers">三层结构</a>
@@ -294,8 +294,8 @@ footer{padding:46px 0 56px}
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-copy">
-      <p class="kicker">What is agent-kit</p>
-      <h1>What is <span class="brandline">agent-kit</span><span class="q">?</span></h1>
+      <p class="kicker">What is agent-governance</p>
+      <h1>What is <span class="brandline">agent-governance</span><span class="q">?</span></h1>
       <p class="lead">一套可移植的 agent 治理模型：把「该不该动手」交给闸门，把「知道什么、做过什么」交给文档资产，把「每轮带什么进上下文」压成一张短索引。</p>
       <p class="sub">它不改模型，只改模型周围的规则：宿主 hook 拦截每一次工具调用，规则用代码而不是散文表达；所有结论可校验、可重建、可追溯。</p>
       <div class="cta">
@@ -329,13 +329,13 @@ footer{padding:46px 0 56px}
     </div>
     <div class="layers">
       <article class="layer reveal" style="--lc:var(--accent)">
-        <div class="layer-top"><span class="layer-name">规则层</span><span class="layer-carrier">agent/hook/*.py</span></div>
+        <div class="layer-top"><span class="layer-name">规则层</span><span class="layer-carrier">.agov/hook/*.py</span></div>
         <h3>代码化的授权与守卫</h3>
         <p>用户消息进来先判模式：末词独立 <code>do</code> 或 <code>/do</code> 才是 build，其余 plan。每个工具调用再由闸门检查命令、真实写入目标与 git 策略，退出码决定放行或阻塞。</p>
         <p class="fix">解决：<b>散文规则被忽略</b> · 强制：宿主 hook 拦截，fail-closed</p>
       </article>
       <article class="layer reveal" style="--lc:#0e8a67">
-        <div class="layer-top"><span class="layer-name">资产层</span><span class="layer-carrier">agent/docs/ + ai_doc.py</span></div>
+        <div class="layer-top"><span class="layer-name">资产层</span><span class="layer-carrier">.agov/docs/ + ai_doc.py</span></div>
         <h3>可校验的记忆</h3>
         <p>决策、规范、待办、手册存在文档库里，用唯一入口 <code>ai_doc.py</code> 读写；编号、锚点、dump 与 export 由工具产出，<code>check</code> 集中报告引用与时效问题。</p>
         <p class="fix">解决：<b>文档腐化、编号重复</b> · 强制：唯一写入口 + 可执行 check</p>
@@ -375,7 +375,7 @@ footer{padding:46px 0 56px}
         <div class="step-n">02</div>
         <div>
           <h3>AI 伸手之前 <span class="tag acc">PreToolUse</span></h3>
-          <p><code>gate.py</code> 先看工具与命令：只读放行；写、删看真实目标；<code>agent/hook</code> 与 <code>agent/state</code> 受保护；force push、改远端、整仓还原一律拒绝。越界时模型收到规则码、原因与可操作提示。</p>
+          <p><code>gate.py</code> 先看工具与命令：只读放行；写、删看真实目标；<code>.agov/hook</code> 与 <code>.agov/state</code> 受保护；force push、改远端、整仓还原一律拒绝。越界时模型收到规则码、原因与可操作提示。</p>
         </div>
       </div>
       <div class="step reveal">
@@ -520,7 +520,7 @@ footer{padding:46px 0 56px}
       </article>
       <article class="card reveal">
         <h3><span class="n">D</span>受保护路径</h3>
-        <p><code>agent/hook</code> 与 <code>agent/state</code> 对 agent 只读，任何模式都不写入；治理文件的修改走人工终端或补丁交接。</p>
+        <p><code>.agov/hook</code> 与 <code>.agov/state</code> 对 agent 只读，任何模式都不写入；治理文件的修改走人工终端或补丁交接。</p>
       </article>
       <article class="card reveal">
         <h3><span class="n">E</span>验证档 D / T0–T3</h3>
@@ -540,7 +540,7 @@ footer{padding:46px 0 56px}
       </article>
       <article class="card reveal">
         <h3><span class="n">I</span>知识库可选</h3>
-        <p><code>agent/knowledge</code> 放跨项目可复用的原则；可选 <code>triggers.json</code> 声明适用范围，每次消息注入触发摘要——<b>仅提示，不强制拦截</b>。</p>
+        <p><code>.agov/knowledge</code> 放跨项目可复用的原则；可选 <code>triggers.json</code> 声明适用范围，每次消息注入触发摘要——<b>仅提示，不强制拦截</b>。</p>
       </article>
     </div>
   </div>
@@ -557,7 +557,7 @@ footer{padding:46px 0 56px}
       <div class="steps">
         <div class="sstart reveal">
           <span class="sn">1</span>
-          <div><h3>安装骨架</h3><p>把 <code>agent/</code> 拷到目标仓库根，或用产物里的安装器一次写完：规则层、文档工具、知识库骨架与忽略规则。升级只更新指定组件，不覆盖你的 <code>AGENTS.md</code> 与知识库内容。</p></div>
+          <div><h3>安装骨架</h3><p>把 <code>.agov/</code> 拷到目标仓库根，或用产物里的安装器一次写完：规则层、文档工具、知识库骨架与忽略规则。升级只更新指定组件，不覆盖你的 <code>AGENTS.md</code> 与知识库内容。</p></div>
         </div>
         <div class="sstart reveal">
           <span class="sn">2</span>
@@ -580,10 +580,10 @@ py -3 scripts/verify.py --target &lt;仓库路径&gt;
 py -3 scripts/check_all.py --target &lt;仓库路径&gt;
 
 <span class="c"># 装完之后：确认宿主真的在调用 hook</span>
-py -3 &lt;仓库路径&gt;/agent/hook/doctor.py
+py -3 &lt;仓库路径&gt;/.agov/hook/doctor.py
 
 <span class="c"># 新会话先看文档库与待办摘要</span>
-py -3 &lt;仓库路径&gt;/agent/docs/ai_doc.py --read-only brief</pre>
+py -3 &lt;仓库路径&gt;/.agov/docs/ai_doc.py --read-only brief</pre>
       </div>
     </div>
   </div>
@@ -595,9 +595,9 @@ py -3 &lt;仓库路径&gt;/agent/docs/ai_doc.py --read-only brief</pre>
     <div>
       <div class="foot-brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20 5.6v6.1c0 4.8-3.2 8.3-8 9.8-4.8-1.5-8-5-8-9.8V5.6L12 2.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m8.6 12 2.4 2.4 4.5-4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        agent-kit
+        agent-governance
       </div>
-      <p>本页是 agent-kit 的对外标识页，随 release 进入 skill 产物（<code>what-is-agent-kit.html</code>）。页面内的判定正则、注入文案与拦截样例由 <code>tools/build_whatis.py</code> 从 <code>agent/hook/mode.py</code> 与 <code>gate.py</code> 真源生成；改规则后重建，<code>--check</code> 防止漂移。请勿手改本文件。</p>
+      <p>本页是 agent-governance 的对外标识页，随 release 进入 skill 产物（<code>what-is-agent-governance.html</code>）。页面内的判定正则、注入文案与拦截样例由 <code>tools/build_whatis.py</code> 从 <code>.agov/hook/mode.py</code> 与 <code>gate.py</code> 真源生成；改规则后重建，<code>--check</code> 防止漂移。请勿手改本文件。</p>
     </div>
     <nav aria-label="页脚导航">
       <a href="#layers">三层结构</a>
@@ -657,7 +657,7 @@ py -3 &lt;仓库路径&gt;/agent/docs/ai_doc.py --read-only brief</pre>
     reveals.forEach(function (el) { io.observe(el); });
   }
 
-  /* ---------- classification mirror of agent/hook/mode.py ---------- */
+  /* ---------- classification mirror of .agov/hook/mode.py ---------- */
   var RE_MARKER = new RegExp(D.rules.marker);
   var RE_SLASH = new RegExp(D.rules.slash);
   var RE_CHANGE = new RegExp(D.rules.change, D.rules.change_i ? 'i' : '');

@@ -33,11 +33,11 @@ def run_check(label, args, timeout=180):
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="run all available agent-kit checks in a repo",
+    p = argparse.ArgumentParser(description="run all available agent-governance checks in a repo",
                                 allow_abbrev=False)
     p.add_argument("--target", default=".", help="目标仓库根目录（默认当前目录）")
     p.add_argument("--skill-dir", default="",
-                   help="技能包根目录（默认取 AGENT_KIT_SKILL_DIR 或本脚本所在包）")
+                   help="技能包根目录（默认取 AGENT_GOVERNANCE_SKILL_DIR 或本脚本所在包）")
     args = p.parse_args()
     HERE = _paths.scripts_dir(_paths.skill_root(getattr(args, "skill_dir", "")))
 
@@ -47,41 +47,41 @@ def main() -> int:
         return 2
 
     checks = []
-    agent_dir = target / "agent"
+    agent_dir = target / ".agov"
     if agent_dir.is_dir():
         checks.append(("compile", ["-m", "compileall", "-q", str(agent_dir)]))
     else:
-        checks.append(("compile", None, "未找到 agent/"))
+        checks.append(("compile", None, "未找到 .agov/"))
 
-    hook_selftest = target / "agent" / "hook" / "selftest.py"
+    hook_selftest = target / ".agov" / "hook" / "selftest.py"
     if hook_selftest.is_file():
         checks.append(("hook selftest", [hook_selftest]))
     else:
-        checks.append(("hook selftest", None, "未找到 agent/hook/selftest.py"))
+        checks.append(("hook selftest", None, "未找到 .agov/hook/selftest.py"))
 
-    docs_selftest = target / "agent" / "docs" / "selftest_docs.py"
+    docs_selftest = target / ".agov" / "docs" / "selftest_docs.py"
     if docs_selftest.is_file():
         checks.append(("docs selftest", [docs_selftest]))
     else:
-        checks.append(("docs selftest", None, "未找到 agent/docs/selftest_docs.py"))
+        checks.append(("docs selftest", None, "未找到 .agov/docs/selftest_docs.py"))
 
-    ai_doc = target / "agent" / "docs" / "ai_doc.py"
-    docs_db = target / "agent" / "docs" / "docs.db"
+    ai_doc = target / ".agov" / "docs" / "ai_doc.py"
+    docs_db = target / ".agov" / "docs" / "docs.db"
     if ai_doc.is_file() and docs_db.is_file():
         checks.append(("ai_doc check", [ai_doc, "check"]))
     elif not ai_doc.is_file():
-        checks.append(("ai_doc check", None, "未找到 agent/docs/ai_doc.py"))
+        checks.append(("ai_doc check", None, "未找到 .agov/docs/ai_doc.py"))
     else:
         checks.append(("ai_doc check", None, "docs.db 不存在，跳过"))
 
-    if (target / "agent" / "knowledge").is_dir():
+    if (target / ".agov" / "knowledge").is_dir():
         script = HERE / "check_knowledge.py"
         if script.is_file():
             checks.append(("check_knowledge", [script, "--target", target]))
         else:
             checks.append(("check_knowledge", None, "未找到 scripts/check_knowledge.py"))
     else:
-        checks.append(("check_knowledge", None, "未找到 agent/knowledge"))
+        checks.append(("check_knowledge", None, "未找到 .agov/knowledge"))
 
     verify = HERE / "verify.py"
     if verify.is_file():

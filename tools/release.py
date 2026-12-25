@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""人工终端一站式发布收尾：补丁应用/清理 → 校验 → 重建产物 → 更新全部宿主接线 → 提交并推送源仓库与产物仓库 → 输出 fall 安装指令。
+"""人工终端一站式发布收尾：补丁应用/清理 → 校验 → 重建产物 → 更新全部宿主接线 → 提交并推送源仓库与产物仓库。
 
 用法（须由用户在人工终端执行；脚本会写仓库外产物与本机用户级配置，agent 不直接执行）：
   py -3 tools/release.py                 # 默认 --host all 更新 Trae / Codex / WorkBuddy（全部已存在配置目录）
   py -3 tools/release.py --dry-run       # 只检查与打印计划
 选项：
-  --product DIR    产物目录（默认仓库同级 ../agent-kit-skill）
-  --target DIR     下游仓库（默认仓库同级 ../fall；none 关闭）；结束指令块输出在该目录执行的安装全流程
-  --apply-target   由本脚本顺带执行下游安装与校验（默认只输出指令，由你在下游终端执行）
+  --product DIR    产物目录（默认仓库同级 ../agent-governance-installer）
   --skip-checks    跳过 selftest / selftest_docs / ci
   --skip-package   跳过重建产物
   --skip-product-commit  跳过产物仓库自动提交
@@ -23,7 +21,7 @@
 （命中禁止入库文件时停止提交并报错；`--no-commit` 可改回手动提交），再提交有改动的产物仓库；
 提交后按「commit 后直接 push」口径推送：源仓库与有远端的产物仓库有上游直接 push，无上游但有 origin 时
 `git push -u origin HEAD`，无远端则跳过；推送失败不 force、不改远端，照常报告并在结束码返回 1（`--no-push` 跳过）。
-结束（成功/失败/dry-run）固定输出「【需要你输入的指令】」块，成功时含 fall 目录安装全流程（全宿主）。
+结束（成功/失败/dry-run）固定输出「【需要你输入的指令】」块；目标仓库安装由用户手工把产物目录复制到目标仓库根目录后双击 install.cmd 完成。
 """
 from __future__ import annotations
 
@@ -31,6 +29,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -38,13 +37,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
-DEFAULT_PRODUCT = ROOT.parent / "agent-kit-skill"
+DEFAULT_PRODUCT = ROOT.parent / "agent-governance-installer"
 ALL_HOSTS = ("trae", "codex", "workbuddy")
 WORKBUDDY_DIRS = (".workbuddy-ai", ".workbuddy")
 HOST_FILES = {"trae": Path(".trae") / "hooks.json", "codex": Path(".codex") / "hooks.json"}
 INSTRUCTION_HEADING = "【需要你输入的指令】"
 DEFAULT_COMMIT_MESSAGE = "chore(release): 校验并重建产物"
-TARGET_FILE = ROOT / ".release-target"
 
 _TOOLS_DIR = str(Path(__file__).resolve().parent)
 if _TOOLS_DIR not in sys.path:
@@ -52,22 +50,8 @@ if _TOOLS_DIR not in sys.path:
 from gitops import GitOpError, commit_all, push_repo  # noqa: E402
 
 
-def default_target() -> Path:
-    """下游仓库默认值：环境变量 AGENT_KIT_DOWNSTREAM > 仓库根 .release-target 首行 > 仓库同级 ../fall。"""
-    env = (os.environ.get("AGENT_KIT_DOWNSTREAM") or "").strip()
-    if env:
-        return Path(env)
-    if TARGET_FILE.is_file():
-        try:
-            lines = [ln.strip() for ln in TARGET_FILE.read_text(encoding="utf-8").splitlines()
-                     if ln.strip() and not ln.strip().startswith("#")]
-        except OSError:
-            lines = []
-        if lines:
-            return Path(lines[0])
-    return ROOT.parent / "fall"
 FORBIDDEN_COMMIT_PARTS = (
-    "agent/docs/docs.db", "agent/docs/backup", "agent/state/", "agent/view/",
+    ".agov/docs/docs.db", ".agov/docs/backup", ".agov/state/", ".agov/view/",
     ".env", ".pem", ".key", "settings.json.bak-", ".bak-",
 )
 
@@ -226,9 +210,32 @@ def install_hosts(hosts: list, product: Path, dry_run: bool) -> None:
     verify_hosts(hosts, product)
 
 
+def refresh_docs_derived() -> None:
+    """规则层迁移到 .agov/hook 后，刷新文档派生（preview context 依赖 hook），避免 R13 过期。"""
+    docs_dir = ROOT / ".agov" / "docs"
+    ai = docs_dir / "ai_doc.py"
+    if not ai.is_file():
+        return
+    print("[release] 刷新文档派生（dump/export/view）")
+    dump = docs_dir / "docs.dump.sql"
+    if not (docs_dir / "docs.db").is_file() and dump.is_file():
+        proc = _run([PY, ai, "load", "--in", dump], timeout=300)
+        if proc.returncode != 0:
+            raise ReleaseError("文档库重建失败（退出码 %d）" % proc.returncode)
+    steps = [[PY, ai, "dump"], [PY, ai, "export"]]
+    if (ROOT / ".agov" / "view").is_dir():
+        steps.append([PY, ai, "export", "--view", "--out", ROOT / ".agov" / "view"])
+    for args in steps:
+        proc = _run(args, timeout=300)
+        if proc.returncode != 0:
+            if proc.stderr:
+                print(_tail(proc.stderr, 6), file=sys.stderr)
+            raise ReleaseError("文档派生刷新失败（退出码 %d）" % proc.returncode)
+
+
 def run_checks() -> None:
-    _step("规则自测", [PY, ROOT / "agent" / "hook" / "selftest.py"])
-    _step("文档自测", [PY, ROOT / "agent" / "docs" / "selftest_docs.py"])
+    _step("规则自测", [PY, ROOT / ".agov" / "hook" / "selftest.py"])
+    _step("文档自测", [PY, ROOT / ".agov" / "docs" / "selftest_docs.py"])
     _step("全量校验", [PY, ROOT / "tools" / "ci.py"], timeout=900)
 
 
@@ -313,15 +320,17 @@ def apply_patches(dry_run: bool = False) -> list:
     return done
 
 
-def resolve_target(text: str):
-    """下游仓库路径：none/空 → None；相对路径按仓库根解析；目录不存在返回 None。"""
-    raw = (text or "").strip()
-    if raw.lower() in ("", "none", "off"):
-        return None
-    p = Path(raw).expanduser()
-    if not p.is_absolute():
-        p = (ROOT / p).resolve()
-    return p if p.is_dir() else None
+def cleanup_legacy_layout() -> None:
+    """补丁完成 agent/→.agov/ 迁移后，清理旧 agent/ 空目录与运行缓存。"""
+    legacy = ROOT / "agent"
+    if not legacy.is_dir():
+        return
+    for p in legacy.rglob("*"):
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
+            return
+    shutil.rmtree(legacy, ignore_errors=True)
+    if not legacy.exists():
+        print("[release] 已清理旧 agent/ 空目录")
 
 
 def commit_product(product: Path, message: str, skip: bool = False) -> str:
@@ -349,55 +358,6 @@ def commit_product(product: Path, message: str, skip: bool = False) -> str:
     return short
 
 
-def apply_target(target: Path, product: Path, hosts: list) -> None:
-    """由本脚本顺带执行下游安装与校验（--apply-target）；任一步失败即停并报目标。"""
-    installer = product / "scripts" / "install.py"
-    if not installer.is_file():
-        raise ReleaseError("产物中缺少 scripts/install.py：%s" % product)
-    host_arg = ",".join(hosts) if hosts else ",".join(ALL_HOSTS)
-    steps = [
-        ("下游安装文件", [PY, str(installer), "--skill-dir", str(product), "--target", str(target),
-                          "--only", "hook,docs", "--force", "--host", "none"]),
-        ("下游宿主接线", [PY, str(installer), "--skill-dir", str(product), "--target", str(target),
-                          "--host", host_arg]),
-        ("下游规则自测", [PY, str(target / "agent" / "hook" / "selftest.py")]),
-        ("下游文档自测", [PY, str(target / "agent" / "docs" / "selftest_docs.py")]),
-        ("下游产物核对", [PY, str(product / "scripts" / "verify.py"), "--target", str(target),
-                          "--inventory"]),
-    ]
-    for label, cmd in steps:
-        print("[release] %s" % label)
-        proc = subprocess.run([str(a) for a in cmd], cwd=str(target), env=_env(),
-                              capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=900)
-        if proc.returncode != 0:
-            if proc.stdout:
-                print(_tail(proc.stdout, 10))
-            if proc.stderr:
-                print(_tail(proc.stderr, 8), file=sys.stderr)
-            raise ReleaseError("%s 失败（目标 %s，退出码 %d）；修复后重跑：py -3 tools/release.py --target \"%s\" --apply-target" % (
-                label, target, proc.returncode, target))
-        lines = [ln for ln in (proc.stdout or "").splitlines() if ln.strip()]
-        print("  %s" % (lines[-1] if lines else "完成"))
-
-
-def _print_downstream_block(target: Path, product: Path, hosts: list) -> None:
-    """fall 目录安装全流程指令块（固定全宿主）。"""
-    product_s = str(product)
-    host_arg = ",".join(hosts) if hosts else ",".join(ALL_HOSTS)
-    print("  3) 在 fall 目录执行（目标：%s，宿主：%s 全装）：" % (target, host_arg))
-    print('    cd "%s"' % target)
-    print('    py -3 "%s\\scripts\\install.py" --skill-dir "%s" --target . --only hook,docs --force --host none' % (
-        product_s, product_s))
-    print('    py -3 "%s\\scripts\\install.py" --skill-dir "%s" --target . --host %s' % (
-        product_s, product_s, host_arg))
-    print('    py -3 agent/hook/selftest.py')
-    print('    py -3 agent/docs/selftest_docs.py')
-    print('    py -3 "%s\\scripts\\verify.py" --target . --inventory' % product_s)
-    print('    py -3 agent/hook/doctor.py')
-    print('    （提交：按 install.py 输出的 git 交接命令执行，勿带入 fall 业务改动）')
-
-
 def _product_dirty(product: Path) -> list:
     """只读检查产物仓库未提交改动；非 git/无 git/异常返回空。"""
     if not (product / ".git").exists():
@@ -413,7 +373,7 @@ def _product_dirty(product: Path) -> list:
 
 def print_final_block(hosts: list, product: Path, failed: bool = False,
                       dry_run: bool = False, commit_hash: str = "",
-                      auto_commit: bool = True, target: Path = None,
+                      auto_commit: bool = True,
                       product_commit: str = "", pushes: dict = None,
                       no_push: bool = False) -> None:
     """固定「需要你输入的指令」块：成功/失败/dry-run 都输出可直接复制的下一步命令。"""
@@ -433,8 +393,6 @@ def print_final_block(hosts: list, product: Path, failed: bool = False,
         print("  确认计划后正式执行（结束时自动提交%s源仓库与产物仓库）：" % (
             "" if no_push else "并推送"))
         print("    py -3 tools/release.py")
-        if target is not None:
-            _print_downstream_block(target, product, hosts)
         return
     if hosts:
         print("  1) 重启 %s（或重开新会话）使新接线/超时生效" % " / ".join(hosts))
@@ -465,20 +423,14 @@ def print_final_block(hosts: list, product: Path, failed: bool = False,
                 print("     %s未推送（%s）" % (label, res.get("detail") or "跳过"))
             else:
                 print("     %s推送失败（%s）；修复后手动 git push" % (label, res.get("detail") or "未知错误"))
-    if target is not None:
-        _print_downstream_block(target, product, hosts)
-    else:
-        print("  3) 下游升级：用 --target <目标仓库> 指定后重跑，或按 CHANGELOG 在目标仓库执行 install.py")
+    print("  3) 目标仓库安装：把产物目录 %s 复制到任意目标项目根目录，双击其中的 install.cmd 安装/升级" % product)
+    print("     （agent-governance 与 fall 等目标项目彼此独立，release 不自动同步任何目标仓库）")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="agent-kit 人工终端一站式发布收尾")
+    parser = argparse.ArgumentParser(description="agent-governance 人工终端一站式发布收尾")
     parser.add_argument("--product", default=str(DEFAULT_PRODUCT),
-                        help="产物目录（默认仓库同级 ../agent-kit-skill）")
-    parser.add_argument("--target", default=None,
-                        help="下游仓库（默认读仓库根 .release-target、环境变量 AGENT_KIT_DOWNSTREAM 或 ../fall；none 关闭）；结束指令块输出在该目录执行的安装全流程")
-    parser.add_argument("--apply-target", action="store_true",
-                        help="由本脚本顺带执行下游安装与校验（默认只输出指令）")
+                        help="产物目录（默认仓库同级 ../agent-governance-installer）")
     parser.add_argument("--skip-checks", action="store_true", help="跳过三项校验")
     parser.add_argument("--skip-package", action="store_true", help="跳过重建产物")
     parser.add_argument("--skip-product-commit", action="store_true",
@@ -494,30 +446,25 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="只检查与打印计划，不写文件")
     args = parser.parse_args()
     product = Path(args.product).expanduser().resolve()
-    target_text = args.target if args.target is not None else str(default_target())
-    target = resolve_target(target_text)
-
     try:
         print("[release] 仓库：%s" % ROOT)
         print("[release] 产物：%s%s" % (product, "（dry-run）" if args.dry_run else ""))
-        print("[release] 下游：%s%s" % (
-            target if target is not None else "未指定/不存在（--target none 关闭）",
-            "（--apply-target）" if args.apply_target and target is not None else ""))
         hosts = parse_hosts(args.host)
         if args.dry_run:
-            print("[release] 计划：补丁 tools/*.patch → 校验 %s → 打包 %s → 宿主 %s → 提交源仓库%s → 提交产物仓库%s → 推送 %s → 下游%s" % (
+            print("[release] 计划：补丁 tools/*.patch → 校验 %s → 打包 %s → 宿主 %s → 提交源仓库%s → 提交产物仓库%s → 推送 %s" % (
                 "跳过" if args.skip_checks else "selftest + selftest_docs + ci",
                 "跳过" if args.skip_package else product,
                 ",".join(hosts) if hosts else "跳过",
                 " 跳过" if args.no_commit else "",
                 " 跳过" if args.skip_product_commit else "",
-                "跳过" if args.no_push else "源仓库 + 产物仓库（有远端时）",
-                "执行" if args.apply_target and target is not None else "仅输出指令"))
+                "跳过" if args.no_push else "源仓库 + 产物仓库（有远端时）"))
             apply_patches(dry_run=True)
             install_hosts(hosts, product, True)
-            print_final_block(hosts, product, dry_run=True, target=target, no_push=args.no_push)
+            print_final_block(hosts, product, dry_run=True, no_push=args.no_push)
             return 0
         apply_patches(False)
+        cleanup_legacy_layout()
+        refresh_docs_derived()
         if not args.skip_checks:
             run_checks()
         fingerprint = ""
@@ -533,8 +480,6 @@ def main() -> int:
         push_src = push_repo(ROOT, "源仓库", skip=args.no_push)
         push_prod = push_repo(product, "产物仓库", skip=args.no_push)
         push_failed = any(r.get("status") == "fail" for r in (push_src, push_prod))
-        if args.apply_target and target is not None:
-            apply_target(target, product, hosts)
         summary_status = {"ok": "已推送", "skip": "跳过", "fail": "失败"}
         push_note = ""
         if push_src or push_prod:
@@ -547,7 +492,7 @@ def main() -> int:
             ("｜产物提交 %s" % product_commit) if product_commit else "",
             push_note))
         print_final_block(hosts, product, commit_hash=commit_hash,
-                          auto_commit=not args.no_commit, target=target,
+                          auto_commit=not args.no_commit,
                           product_commit=product_commit,
                           pushes={"source": push_src, "product": push_prod},
                           no_push=args.no_push)

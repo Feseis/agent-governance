@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验 agent/knowledge 各库的索引引用与条目元数据。零依赖。
+"""校验 .agov/knowledge 各库的索引引用与条目元数据。零依赖。
 
 用法：
   python scripts/check_knowledge.py --target <repo> [--stale-days 180] [--strict]
@@ -22,14 +22,14 @@
   7. 条目编号未被索引引用（仅条目映射模式；纯章节/文件映射跳过，输出 note 并计入覆盖汇总；
      --strict 下未声明 `检查豁免：条目级反向` 视为未覆盖失败）；
   8. 条目头 `验证日期：YYYY-MM-DD` 距今天数超过阈值（默认 180 天）。
-触发清单（`agent/knowledge/triggers.json`，可选；缺失跳过）：
+触发清单（`.agov/knowledge/triggers.json`，可选；缺失跳过）：
   9. 失败：JSON/version 非法、id 缺失/重复/目录不存在、entry 缺失或文件不存在、
      scope/exclude 非法 glob、scope 与 actions 同时为空、actions 标签非法、
      hint 非字符串/为空/含换行/超过 60 字、顶层 aliases 非对象/键或别名非法；
   10. 告警：scope 过宽（`**`/`**/*`/`*`）、scope 重复、exclude 过宽、
       正式库未在清单声明、AGENTS.md 引用不存在的库。
 解析不到目标的引用跳过并提示，不判失败，避免误报。
-硬契约单一真源：知识库条目只引用 agent/docs 的 D/T 编号，不复制项目数值或协议字段。
+硬契约单一真源：知识库条目只引用 .agov/docs 的 D/T 编号，不复制项目数值或协议字段。
 """
 from __future__ import annotations
 
@@ -42,9 +42,9 @@ from datetime import date
 from pathlib import Path
 
 _root = Path(__file__).resolve().parents[1]
-_routes_dir = _root / "assets" / "agent" / "docs"
+_routes_dir = _root / "assets" / ".agov" / "docs"
 if not _routes_dir.is_dir():
-    _routes_dir = _root.parent / "agent" / "docs"
+    _routes_dir = _root.parent / ".agov" / "docs"
 sys.path.insert(0, str(_routes_dir))
 from retrieval import route_matches, route_path_error
 
@@ -102,11 +102,11 @@ def entry_blocks(path: Path) -> list:
 def resolve_md(target: Path, lib_dir: Path, ref: str):
     ref = ref.strip().replace("\\", "/")
     candidates = []
-    if ref.startswith("agent/"):
+    if ref.startswith(".agov/"):
         candidates.append(target / ref)
     else:
         candidates.append(lib_dir / ref)
-        candidates.append(target / "agent" / "knowledge" / ref)
+        candidates.append(target / ".agov" / "knowledge" / ref)
         candidates.append(target / ref)
     for c in candidates:
         if c.is_file():
@@ -221,9 +221,9 @@ def check_route_examples(target: Path, data: dict, library_ids: set) -> list:
 
 def _probe_hint_digest(target: Path, data: dict):
     """用目标规则层同一份 trigger_digest.py 渲染，判断 hint 是否真正进入摘要。"""
-    path = target / "agent" / "hook" / "trigger_digest.py"
+    path = target / ".agov" / "hook" / "trigger_digest.py"
     if not path.is_file():
-        return None, "目标规则层缺少 agent/hook/trigger_digest.py（旧规则层），无法确认 hint 实际注入，请同步 agent/hook"
+        return None, "目标规则层缺少 .agov/hook/trigger_digest.py（旧规则层），无法确认 hint 实际注入，请同步 .agov/hook"
     try:
         spec = importlib.util.spec_from_file_location("_ak_trigger_digest_probe", str(path))
         mod = importlib.util.module_from_spec(spec)
@@ -234,9 +234,9 @@ def _probe_hint_digest(target: Path, data: dict):
 
 
 def check_triggers(target: Path) -> tuple:
-    """校验 agent/knowledge/triggers.json。返回 (issues, warns, notes, lib_count)。"""
+    """校验 .agov/knowledge/triggers.json。返回 (issues, warns, notes, lib_count)。"""
     issues, warns, notes = [], [], []
-    kdir = target / "agent" / "knowledge"
+    kdir = target / ".agov" / "knowledge"
     manifest = kdir / "triggers.json"
     if not manifest.is_file():
         notes.append("未配置 triggers.json，跳过触发清单校验")
@@ -295,7 +295,7 @@ def check_triggers(target: Path) -> tuple:
         if lib_id.startswith("_"):
             issues.append("%s 不能是模板/草稿目录" % tag)
         elif not (kdir / lib_id).is_dir():
-            issues.append("%s 目录不存在：agent/knowledge/%s" % (tag, lib_id))
+            issues.append("%s 目录不存在：.agov/knowledge/%s" % (tag, lib_id))
 
         entry = item.get("entry")
         if not isinstance(entry, list) or not entry:
@@ -370,7 +370,7 @@ def check_triggers(target: Path) -> tuple:
     agents = target / "AGENTS.md"
     if agents.is_file():
         text = read(agents)
-        refs = set(re.findall(r"agent/knowledge/([A-Za-z0-9._-]+)/", text))
+        refs = set(re.findall(r".agov/knowledge/([A-Za-z0-9._-]+)/", text))
         undeclared = sorted(r for r in refs
                             if not r.startswith("_") and r not in formal)
         if undeclared:
@@ -592,7 +592,7 @@ def check_lib(target: Path, lib_dir: Path, stale_days: int = 180) -> tuple:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="check agent/knowledge index references",
+    p = argparse.ArgumentParser(description="check .agov/knowledge index references",
                                 allow_abbrev=False)
     p.add_argument("--target", required=True, help="目标仓库根目录")
     p.add_argument("--stale-days", type=int, default=180,
@@ -602,12 +602,12 @@ def main() -> int:
     args = p.parse_args()
 
     target = Path(args.target).expanduser().resolve()
-    kdir = target / "agent" / "knowledge"
+    kdir = target / ".agov" / "knowledge"
     if not kdir.is_dir():
-        print("未找到 agent/knowledge：%s" % kdir)
+        print("未找到 .agov/knowledge：%s" % kdir)
         return 0
 
-    print("提示：硬契约单一真源——知识库只引用 agent/docs 的 D/T 编号，不复制项目数值/协议字段；项目侧重复契约清理归项目侧。")
+    print("提示：硬契约单一真源——知识库只引用 .agov/docs 的 D/T 编号，不复制项目数值/协议字段；项目侧重复契约清理归项目侧。")
     libs = [d for d in sorted(kdir.iterdir()) if d.is_dir() and not d.name.startswith("_")]
     total_issues, total_warns = 0, 0
 

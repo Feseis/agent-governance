@@ -2,14 +2,14 @@
 
 - 日期：2026-12-18
 - 状态：已拍板（2026-12-18，6 项按推荐；Phase 1 实施中，决策见 D-007）
-- 输入：fall 真实使用反馈（跨模块公共 API/协议/资源生命周期改动后未读 effective-java，计划/子 agent/验证/收尾均未体现）
+- 输入：fall 真实使用反馈（跨模块公共 API/协议/资源生命周期改动后未读 effective-java，计划/子 .agov/验证/收尾均未体现）
 - 评审方式：规则层、知识库契约、反方红队、产品/工作流、实现影响面五个视角并行评审后综合
 
 ## 1. 背景与根因
 
 ### 1.1 现象
 
-fall 一次贯穿多个模块的公共协议/资源改动完成后，助手没有读取 `agent/knowledge/effective-java`，也没有在计划、子 agent 提示、验证或收尾回执中体现。fall 的 `AGENTS.md` 场景入口已经写了“大幅改动或提交前审查 → 读 effective-java 索引”，S-004 也写了触发条件，依然漏检。
+fall 一次贯穿多个模块的公共协议/资源改动完成后，助手没有读取 `.agov/knowledge/effective-java`，也没有在计划、子 agent 提示、验证或收尾回执中体现。fall 的 `AGENTS.md` 场景入口已经写了“大幅改动或提交前审查 → 读 effective-java 索引”，S-004 也写了触发条件，依然漏检。
 
 ### 1.2 根因
 
@@ -71,7 +71,7 @@ fall 一次贯穿多个模块的公共协议/资源改动完成后，助手没�
 
 ## 4. 推荐方案 v1 详细设计
 
-### 4.1 结构化触发真源：`agent/knowledge/triggers.json`
+### 4.1 结构化触发真源：`.agov/knowledge/triggers.json`
 
 ```json
 {
@@ -82,8 +82,8 @@ fall 一次贯穿多个模块的公共协议/资源改动完成后，助手没�
       "scope": ["**/*.java"],
       "exclude": ["**/build/**", "**/.gradle/**"],
       "entry": [
-        "agent/knowledge/effective-java/00-使用说明.md",
-        "agent/knowledge/effective-java/00-索引.md"
+        ".agov/knowledge/effective-java/00-使用说明.md",
+        ".agov/knowledge/effective-java/00-索引.md"
       ],
       "actions": ["cross-module", "public-api", "pre-commit", "delivery"],
       "note": "编码后审查（Effective Java 第 3 版）"
@@ -95,9 +95,9 @@ fall 一次贯穿多个模块的公共协议/资源改动完成后，助手没�
 约定：
 
 - `version`：顶层 schema 版本，当前为 1；
-- `libraries[].id`：必须等于 `agent/knowledge/<id>/` 目录名；
+- `libraries[].id`：必须等于 `.agov/knowledge/<id>/` 目录名；
 - `scope`：相对仓库根的 POSIX glob 数组，如 `**/*.java`、`common/**`；不允许绝对路径、反斜杠、`..`、空串；`*` 不跨 `/`、`**` 跨多级、`**/` 可匹配零层；匹配时统一归一为相对仓库根的小写/正斜杠路径（Windows 兼容）；
-- `exclude`：可选排除 glob（如构建产物、生成目录）；默认隐式排除 `agent/**` 与 `.git/**`，防止知识库自身改动触发；
+- `exclude`：可选排除 glob（如构建产物、生成目录）；默认隐式排除 `.agov/**` 与 `.git/**`，防止知识库自身改动触发；
 - `entry`：命中后必读的入口文件（相对仓库根），必须是存在的文件；
 - `actions`：动作类触发标签（跨模块、公共 API、提交前、交付前等），v1 仅做格式校验与注入展示，hook 不自动判定；具体流程由项目规范承接；
 - `note`：可选一句话说明；
@@ -124,7 +124,7 @@ fall 一次贯穿多个模块的公共协议/资源改动完成后，助手没�
 模板与协议同步：
 
 - `AGENTS.md.template`：场景入口表头改为“触发必须可判定（路径/模块/文件类型/动作如提交或交付前）；命中即读对应索引并列出 3–8 条候选；确无匹配要明说依据，不得静默跳过”；增加“多语言项目按路径/文件类型用 `triggers.json` 路由”；场景入口指向清单；避免主观词。
-- `agent/knowledge/README.md`、`_template/00-使用说明.md`、`_template/00-索引.md`：补适用范围（语言/技术栈/不适用）、清单接入步骤、多语言规则、无对应库不得静默跳过。
+- `.agov/knowledge/README.md`、`_template/00-使用说明.md`、`_template/00-索引.md`：补适用范围（语言/技术栈/不适用）、清单接入步骤、多语言规则、无对应库不得静默跳过。
 - `skill/references/01、03`：补主 agent 派发前扫描场景入口/清单并把命中库与候选写入子 agent 提示，集成后主 agent 补审复核；回执四行格式。
 - `skill/assets/example-AGENTS.md` 原位替换保持 ≤100 行；`skill/CHANGELOG.md` 顶部补条目（升级动作：可选新增清单，旧项目不变）。
 
@@ -181,7 +181,7 @@ fall 一次贯穿多个模块的公共协议/资源改动完成后，助手没�
 - 注入：`UserPromptSubmit` 输出含触发摘要且长度受限；清单缺失/解析失败时不破坏原上下文；plan 与 build 均可见；多库排序稳定；
 - 旧兼容：现有项目不创建清单则 66 selftest 旧用例全过；verify 旧项目仅新增建议项不阻断；模板/示例仍 ≤100 行；
 - 校验计数：selftest 66→按新增用例更新；selftest_docs 13→按清单校验用例更新；verify 19→20；文档中所有计数同步；
-- `tools/ci.py` 全过；不修改 `..\agent-kit-skill` 产物、不 commit（按当前约定）。
+- `tools/ci.py` 全过；不修改 `..\agent-governance-installer` 产物、不 commit（按当前约定）。
 
 ## 6. 风险与失败模式
 
@@ -190,14 +190,14 @@ fall 一次贯穿多个模块的公共协议/资源改动完成后，助手没�
 | 形式化 | 注入与回执仍不能证明模型认真读了并应用 | 定位为辅助；用 Phase 2 观测和回执候选与结论暴露；后续评估 D 类可验证产物 |
 | 摩擦/误拦 | 若直接上硬拦截，会与“被拒即停”冲突、宿主 Read 不触发时死锁 | v1 不拦截；Phase 3 前置条件全部满足才考虑 |
 | 清单漂移 | 清单与 AGENTS 场景入口、库目录不一致 | 单一机器真源 + check 告警/失败；`entry`/库目录校验 |
-| 清单被改写 | `agent/knowledge` 不在 protected_paths，build 下 agent 可改 | v1 清单只影响注入与校验，不构成权限判定；后续若用于硬约束必须纳入人工维护/保护 |
+| 清单被改写 | `.agov/knowledge` 不在 protected_paths，build 下 agent 可改 | v1 清单只影响注入与校验，不构成权限判定；后续若用于硬约束必须纳入人工维护/保护 |
 | 上下文成本 | 每次消息注入摘要会增加 token | 长度上限、紧凑格式、只列有库的条目；按实测调整 |
 | 多语言缺口 | 非 Java 无对应库，注入只能提示“无对应库” | 明确口径不静默跳过；项目自建通用审查库或项目规范兜底（是否上游提供基线库待决策） |
 | 覆盖边界 | 动态目标/shell 重定向/宿主未覆盖工具无法完整观测 | 文档写清 hook 边界，不承诺防绕过；Phase 2 只做 best-effort 观测 |
 
 ## 7. 待拍板决策
 
-1. **真源形态**：采用项目级 `agent/knowledge/triggers.json`（推荐，配合与库/AGENTS 一致性的校验），还是改为各库 `00-使用说明.md` 自描述 + 工具聚合？
+1. **真源形态**：采用项目级 `.agov/knowledge/triggers.json`（推荐，配合与库/AGENTS 一致性的校验），还是改为各库 `00-使用说明.md` 自描述 + 工具聚合？
 2. **v1 不上硬拦截**：确认 Phase 1 只做结构化清单 + 校验 + 注入 + 回执，gate 不改 deny；Phase 2 再采证据；Phase 3 另行评估。
 3. **四行回执**：按已确认保留第四行 `审查/场景：无 / <库>#<候选与结论>（已读 3–8 条）`，并同步模板/示例/references/verify 建议项。
 4. **通用审查基线库**：v1 上游只给契约与模板字段，不预置内容；是否后续由上游提供语言中立的基线条目库？
@@ -206,8 +206,8 @@ fall 一次贯穿多个模块的公共协议/资源改动完成后，助手没�
 
 ## 8. 证据与参考
 
-- 规则层接入点：`agent/hook/gate.py:43-50,162-241`、`agent/hook/_common.py:323-419,437-544`、`agent/hook/mode.py:101-169,172-215`
-- 现有结构与计数：`skill/scripts/verify.py:44-168`、`skill/scripts/check_knowledge.py:12-23,162-329`、`agent/knowledge/README.md`、`agent/knowledge/_template/`
+- 规则层接入点：`.agov/hook/gate.py:43-50,162-241`、`.agov/hook/_common.py:323-419,437-544`、`.agov/hook/mode.py:101-169,172-215`
+- 现有结构与计数：`skill/scripts/verify.py:44-168`、`skill/scripts/check_knowledge.py:12-23,162-329`、`.agov/knowledge/README.md`、`.agov/knowledge/_template/`
 - 模板与回执：`AGENTS.md.template:38-45,63-64`、`skill/assets/example-AGENTS.md`（100 行上限）、`skill/references/01-模型与边界.md:34-39,52-59`、`skill/references/03-文档资产.md:93-148`
 - 反馈背景：`evaluation/feedback/README.md` 与 `evaluation/feedback/2026-12-18-高频多Agent用户改进建议.md`（需求侧样本）；fall 实际使用情况由用户提供
-- 复盘原则：`agent/docs/export/M-001.md`（根因优先与重构判定、多轮问询）
+- 复盘原则：`.agov/docs/export/M-001.md`（根因优先与重构判定、多轮问询）

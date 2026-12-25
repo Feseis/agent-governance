@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(SOURCE / "agent" / name) for name in ("docs", "hook")]
+sys.path[:0] = [str(SOURCE / ".agov" / name) for name in ("docs", "hook")]
 
 import ai_doc
 import mode
@@ -19,7 +19,7 @@ import trigger_digest
 
 def compare_exports(root: Path) -> dict:
     """同一读事务渲染所有文件，旧版索引仅忽略待办的相对天数。"""
-    docs = root / "agent" / "docs"
+    docs = root / ".agov" / "docs"
     export = docs / "export"
     names, changed = set(), []
     selects = 0

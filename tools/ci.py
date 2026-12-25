@@ -65,7 +65,7 @@ def sha12(path: Path) -> str:
 
 def check_agents() -> None:
     print("[ci] AGENTS.md 形态")
-    sys.path.insert(0, str(ROOT / "agent" / "hook"))
+    sys.path.insert(0, str(ROOT / ".agov" / "hook"))
     try:
         import doctor                                       # noqa: E402
         issues = doctor.agents_issues(ROOT)
@@ -133,8 +133,8 @@ def check_source_no_personal_paths() -> None:
     print("[ci] 源码个人信息扫描")
     skip_dirs = {".git", ".screenshots", "__pycache__"}
     skip_prefixes = (
-        "agent/state",
-        "agent/docs/backup",
+        ".agov/state",
+        ".agov/docs/backup",
         "evaluation/pilot/workspaces",
         "evaluation/pilot/runs",
     )
@@ -181,7 +181,7 @@ def check_reachability(pkg: Path, target: Path) -> None:
     (fixture / "guide v1.md").touch()
     if links(fixture, text)[0]:
         raise CiError("有效链接误报")
-    if links(target, "[手册](agent/hook/README.md) [脚本](agent/docs/ai_doc.py)")[0]:
+    if links(target, "[手册](.agov/hook/README.md) [脚本](.agov/docs/ai_doc.py)")[0]:
         raise CiError("安装目录内的文档与脚本应可达")
     for rel, field in ((".trae/hooks.json", "command"), (".codex/hooks.json", "commandWindows")):
         config = json.loads((target / rel).read_text(encoding="utf-8"))["hooks"]
@@ -194,16 +194,16 @@ def check_reachability(pkg: Path, target: Path) -> None:
                 raise CiError("%s 未定位平台命令中缺失的脚本" % rel)
     path_issues = verify["path_issues"]
     abs_line = ('py -3 "C:' + '/' + 'Users' + '/' + 'demo'
-                + '/agent-kit-skill/scripts/check_knowledge.py" --target .')
+                + '/agent-governance-installer/scripts/check_knowledge.py" --target .')
     abs_hits = path_issues(target, abs_line)
     if not abs_hits or "AGENTS.md:1" not in abs_hits[0] or "绝对路径" not in abs_hits[0]:
         raise CiError("未定位 AGENTS.md 命令中的本机绝对路径：%s" % abs_hits)
     missing_hits = path_issues(target, 'py -3 "scripts/missing.py" --target .')
     if not missing_hits or "不可达" not in missing_hits[0]:
         raise CiError("未定位 AGENTS.md 中不可达的脚本引用：%s" % missing_hits)
-    if path_issues(target, 'py -3 "<agent-kit-skill>/scripts/check_knowledge.py" --target .'):
-        raise CiError("占位写法 <agent-kit-skill> 被误报")
-    rel_line = 'py -3 "../agent-kit-skill/scripts/check_knowledge.py" --target .'
+    if path_issues(target, 'py -3 "<agent-governance-installer>/scripts/check_knowledge.py" --target .'):
+        raise CiError("占位写法 <agent-governance-installer> 被误报")
+    rel_line = 'py -3 "../agent-governance-installer/scripts/check_knowledge.py" --target .'
     if path_issues(target, rel_line):
         raise CiError("存在的相对安装包路径被误报")
     print("[ci] 关联 worktree 链接、事件错接、平台路径与绝对路径告警检查通过")
@@ -225,26 +225,26 @@ def smoke_install(pkg: Path, parent: Path) -> None:
         raise CiError("WorkBuddy 用户级 settings.json 未保留原有设置键")
     if not list(wb_path.parent.glob("settings.json.bak-*")):
         raise CiError("WorkBuddy 用户级 settings.json 首次写入未备份原文件")
-    upstream = target / "agent" / "UPSTREAM.md"
+    upstream = target / ".agov" / "UPSTREAM.md"
     if not upstream.is_file():
-        raise CiError("安装未生成 agent/UPSTREAM.md")
+        raise CiError("安装未生成 .agov/UPSTREAM.md")
     up_text = upstream.read_text(encoding="utf-8")
     if "上游" not in up_text or "下游" not in up_text or "{{" in up_text:
-        raise CiError("agent/UPSTREAM.md 内容不完整或残留占位符")
+        raise CiError(".agov/UPSTREAM.md 内容不完整或残留占位符")
     bad_bits = ("C:" + "/", "C:" + "\\", "/" + "Users/", "/" + "home/")
     if any(bit in up_text for bit in bad_bits):
-        raise CiError("agent/UPSTREAM.md 含本机绝对路径")
-    if "<agent-kit-skill>" in up_text or "../agent-kit-skill" not in up_text:
-        raise CiError("agent/UPSTREAM.md 未回填技能包相对路径")
+        raise CiError(".agov/UPSTREAM.md 含本机绝对路径")
+    if "<agent-governance-installer>" in up_text or "../agent-governance-installer" not in up_text:
+        raise CiError(".agov/UPSTREAM.md 未回填技能包相对路径")
     up_bytes = upstream.read_bytes()
     agents = target / "AGENTS.md"
     text = agents.read_text(encoding="utf-8")
-    if "<agent-kit-skill>" in text or "../agent-kit-skill/scripts/check_knowledge.py" not in text:
+    if "<agent-governance-installer>" in text or "../agent-governance-installer/scripts/check_knowledge.py" not in text:
         raise CiError("AGENTS.md 未回填技能包相对路径占位")
     agents.write_text(re.sub(r"\{\{[^}]+\}\}", "demo", text), encoding="utf-8")
     gi = (target / ".gitignore").read_text(encoding="utf-8")
-    if "agent/view/" not in gi:
-        raise CiError(".gitignore 未包含 agent/view/")
+    if ".agov/view/" not in gi:
+        raise CiError(".gitignore 未包含 .agov/view/")
     run("安装验证", [pkg / "scripts" / "verify.py", "--target", target])
     check_reachability(pkg, target)
     run("统一校验入口", [pkg / "scripts" / "check_all.py", "--target", target])
@@ -260,7 +260,7 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     wb_hooks = wb.get("hooks", {})
     for event in ("UserPromptSubmit", "PreToolUse"):
         entries = wb_hooks.get(event, [{}])[0].get("hooks", [])
-        if not entries or "AGENT_KIT_ADAPTER=workbuddy" not in entries[0].get("command", ""):
+        if not entries or "AGENT_GOVERNANCE_ADAPTER=workbuddy" not in entries[0].get("command", ""):
             raise CiError("WorkBuddy 接线缺失或未设置适配器：%s" % event)
     wb["theme"] = "keep-me"
     wb["hooks"]["Stop"] = [{"hooks": [custom]}]
@@ -308,7 +308,7 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     for event in ("UserPromptSubmit", "PreToolUse"):
         entries = [entry for group in wb_fixed["hooks"][event]
                    for entry in group.get("hooks", [])
-                   if isinstance(entry, dict) and "AGENT_KIT_ADAPTER=workbuddy" in
+                   if isinstance(entry, dict) and "AGENT_GOVERNANCE_ADAPTER=workbuddy" in
                    entry.get("command", "")]
         if len(entries) != 1:
             raise CiError("重复的 WorkBuddy 条目未收敛：%s（剩 %d 条）" % (event, len(entries)))
@@ -365,13 +365,13 @@ def smoke_install(pkg: Path, parent: Path) -> None:
         entry = json.loads(trae_upgraded)["hooks"][event][0]["hooks"][0]
         if entry.get("timeout") != 30:
             raise CiError("Trae 接线升级未同步 timeout：%s（%r）" % (event, entry.get("timeout")))
-        if "AGENT_KIT_ADAPTER = 'trae'" not in entry.get("command", ""):
-            raise CiError("Trae 接线升级未写入 AGENT_KIT_ADAPTER=trae：%s" % event)
+        if "AGENT_GOVERNANCE_ADAPTER = 'trae'" not in entry.get("command", ""):
+            raise CiError("Trae 接线升级未写入 AGENT_GOVERNANCE_ADAPTER=trae：%s" % event)
     trae_noadapter = json.loads(trae_upgraded)
     for event in ("UserPromptSubmit", "PreToolUse"):
         cmd = trae_noadapter["hooks"][event][0]["hooks"][0]["command"]
         trae_noadapter["hooks"][event][0]["hooks"][0]["command"] = cmd.replace(
-            "$env:AGENT_KIT_ADAPTER = 'trae'; ", "")
+            "$env:AGENT_GOVERNANCE_ADAPTER = 'trae'; ", "")
     trae_path.write_text(json.dumps(trae_noadapter), encoding="utf-8")
     run("原位升级未声明 adapter 的 Trae 接线", trae_upgrade)
     if json.loads(trae_path.read_bytes()) != json.loads(trae_expected):
@@ -380,15 +380,15 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     if trae_path.read_bytes() != trae_upgraded:
         raise CiError("重复升级修改了 Trae 接线")
     if upstream.read_bytes() != up_bytes:
-        raise CiError("重复安装改变了 agent/UPSTREAM.md")
+        raise CiError("重复安装改变了 .agov/UPSTREAM.md")
 
     upstream.unlink()
     run("只更新 docs 组件（补回接入清单）",
         [pkg / "scripts" / "install.py", "--target", target, "--only", "docs",
          "--force", "--host", "none", "--no-verify"])
     if not upstream.is_file() or upstream.read_bytes() != up_bytes:
-        raise CiError("--only 升级未生成或改变了 agent/UPSTREAM.md")
-    inventory_path = target / "agent" / "INSTALLATION.json"
+        raise CiError("--only 升级未生成或改变了 .agov/UPSTREAM.md")
+    inventory_path = target / ".agov" / "INSTALLATION.json"
     inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
     if not inventory["components"]["hook"]["source"] or inventory["components"]["hook"]["result"] != "本次未选择":
         raise CiError("仅升级 docs 丢失既有 hook 的来源")
@@ -404,8 +404,8 @@ def smoke_install_recovery(pkg: Path, parent: Path):
     publication = library["Publication"]
     journal = library["JOURNAL"]
     scope = publication._apply_locked.__globals__
-    basename = Path("agent/UPSTREAM.md")
-    second = Path("agent/INSTALLATION.json")
+    basename = Path(".agov/UPSTREAM.md")
+    second = Path(".agov/INSTALLATION.json")
     identity = {"package": "fixture"}
     replace = scope["replace"]
 
@@ -416,7 +416,7 @@ def smoke_install_recovery(pkg: Path, parent: Path):
 
     for action in ("resume", "rollback"):
         target = parent / action
-        (target / "agent").mkdir(parents=True)
+        (target / ".agov").mkdir(parents=True)
         (target / basename).write_bytes(b"original")
         install = publication(target)
         install.put(basename, b"updated")
@@ -458,8 +458,8 @@ def main() -> int:
     args = parser.parse_args()
     tmp_root = None
     try:
-        run("hook 自检", [ROOT / "agent" / "hook" / "selftest.py"])
-        run("文档自检", [ROOT / "agent" / "docs" / "selftest_docs.py"])
+        run("hook 自检", [ROOT / ".agov" / "hook" / "selftest.py"])
+        run("文档自检", [ROOT / ".agov" / "docs" / "selftest_docs.py"])
         check_agents()
         run("发布收尾脚本自检", [ROOT / "tools" / "release.py", "--help"])
         run("发布收尾脚本预演", [ROOT / "tools" / "release.py", "--dry-run",
@@ -467,8 +467,8 @@ def main() -> int:
         run("文档协议一致性", [ROOT / "tools" / "check_consistency.py"])
         run("标识页与规则同源", [ROOT / "tools" / "build_whatis.py", "--check"])
         check_source_no_personal_paths()
-        if (ROOT / "agent" / "docs" / "docs.db").exists():
-            run("文档库校验", [ROOT / "agent" / "docs" / "ai_doc.py", "check", "--verify"])
+        if (ROOT / ".agov" / "docs" / "docs.db").exists():
+            run("文档库校验", [ROOT / ".agov" / "docs" / "ai_doc.py", "check", "--verify"])
         else:
             print("[ci] 文档库校验")
             print("  跳过（尚无 docs.db）")
@@ -478,7 +478,7 @@ def main() -> int:
         tmp_root = Path(tempfile.mkdtemp(prefix="agkit-ci-"))
         # WorkBuddy 写用户级 settings.json：临时安装必须重定向到隔离目录，不能碰本机真实配置。
         os.environ["WORKBUDDY_CONFIG_DIR"] = str(tmp_root / "workbuddy-home")
-        pkg = tmp_root / "agent-kit-skill"
+        pkg = tmp_root / "agent-governance-installer"
         run("打包", [ROOT / "tools" / "package.py", "--to", pkg])
         check_snapshot(pkg)
         check_no_personal_paths(pkg)

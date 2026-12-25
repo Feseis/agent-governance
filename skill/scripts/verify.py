@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""验收 agent-kit 是否装对。零依赖。
+"""验收 agent-governance 是否装对。零依赖。
 
 用法：
   python scripts/verify.py --target <repo>
@@ -59,8 +59,8 @@ def _protected_dirty(target: Path) -> list:
     git = shutil.which("git")
     if not git:
         return []
-    guards = [".git", "agent/hook", "agent/state"]
-    cfg_path = target / ".git" / "agent-kit" / "config.json"
+    guards = [".git", ".agov/hook", ".agov/state"]
+    cfg_path = target / ".git" / "agent-governance" / "config.json"
     if cfg_path.is_file():
         try:
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -186,7 +186,7 @@ def path_issues(target: Path, text: str) -> list:
                     continue
             except (OSError, RuntimeError, ValueError):
                 pass
-            issues.append("AGENTS.md:%d 脚本引用不可达：%s（上游脚本用 <agent-kit-skill> 占位并填相对路径）"
+            issues.append("AGENTS.md:%d 脚本引用不可达：%s（上游脚本用 <agent-governance-installer> 占位并填相对路径）"
                           % (n, raw))
     return sorted(set(issues))
 
@@ -197,9 +197,9 @@ def hook_issues(target: Path, hooks: dict) -> list:
     # 识别安装器两种平台的命令、相对路径及指向本工作区的绝对路径。
     prefix = re.escape(target.resolve().as_posix().rstrip("/"))
     pattern = re.compile(
-        r"""(?:^|[\s'"])(?:(?:\.|\$root|%s)/)?((?:agent|scripts)/[\w./-]+\.py)(?=$|[\s'";)])""" % prefix)
+        r"""(?:^|[\s'"])(?:(?:\.|\$root|%s)/)?((?:\.agov|scripts)/[\w./-]+\.py)(?=$|[\s'";)])""" % prefix)
     for event, script in (("UserPromptSubmit", "mode.py"), ("PreToolUse", "gate.py")):
-        expected = "agent/hook/" + script
+        expected = ".agov/hook/" + script
         groups = hooks.get(event)
         found = False
         for group in groups if isinstance(groups, list) else []:
@@ -227,11 +227,11 @@ def hook_issues(target: Path, hooks: dict) -> list:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="verify agent-kit installation")
+    p = argparse.ArgumentParser(description="verify agent-governance installation")
     p.add_argument("--target", required=True)
     p.add_argument("--inventory", action="store_true", help="只读核对实际安装组件")
     p.add_argument("--skill-dir", default="",
-                   help="技能包根目录（默认取 AGENT_KIT_SKILL_DIR 或本脚本所在包）")
+                   help="技能包根目录（默认取 AGENT_GOVERNANCE_SKILL_DIR 或本脚本所在包）")
     args = p.parse_args()
     skill_root = _paths.skill_root(getattr(args, "skill_dir", ""))
 
@@ -270,19 +270,19 @@ def main() -> int:
         check("组件安装状态", False, str(exc))
 
     # 1 代码就位
-    need = ["agent/hook/gate.py", "agent/hook/mode.py", "agent/hook/selftest.py",
-            "agent/hook/doctor.py", "agent/docs/ai_doc.py", "agent/docs/schema.sql"]
+    need = [".agov/hook/gate.py", ".agov/hook/mode.py", ".agov/hook/selftest.py",
+            ".agov/hook/doctor.py", ".agov/docs/ai_doc.py", ".agov/docs/schema.sql"]
     missing = [n for n in need if not (target / n).exists()]
     check("规则层与资产层就位", not missing, "缺 " + ", ".join(missing) if missing else "")
 
-    upstream = target / "agent" / "UPSTREAM.md"
+    upstream = target / ".agov" / "UPSTREAM.md"
     up_text = upstream.read_text(encoding="utf-8", errors="replace") if upstream.is_file() else ""
     up_ok = upstream.is_file() and "上游" in up_text and "下游" in up_text
     up_detail = ""
     if not up_ok:
-        up_detail = ("缺少 agent/UPSTREAM.md；请用新版产物 scripts/install.py 重新安装"
-                     if not upstream.is_file() else "agent/UPSTREAM.md 缺少上游/下游定义")
-    check("接入说明 agent/UPSTREAM.md 就位", up_ok, up_detail)
+        up_detail = ("缺少 .agov/UPSTREAM.md；请用新版产物 scripts/install.py 重新安装"
+                     if not upstream.is_file() else ".agov/UPSTREAM.md 缺少上游/下游定义")
+    check("接入说明 .agov/UPSTREAM.md 就位", up_ok, up_detail)
 
     # 2 hook 配置（Trae / Codex 按存在的文件自动识别）
     found_hosts = []
@@ -311,9 +311,9 @@ def main() -> int:
     # 3 忽略规则
     gi = target / ".gitignore"
     gi_text = gi.read_text(encoding="utf-8", errors="replace") if gi.exists() else ""
-    gi_ok = "agent/docs/docs.db" in gi_text
+    gi_ok = ".agov/docs/docs.db" in gi_text
     check(".gitignore 含忽略规则", gi_ok,
-          "" if gi_ok else "缺少 agent/docs/docs.db 等条目")
+          "" if gi_ok else "缺少 .agov/docs/docs.db 等条目")
 
     # 3a AGENTS.md 形态、预算和本地引用
     agents = target / "AGENTS.md"
@@ -331,7 +331,7 @@ def main() -> int:
         chars = len(text)
         check("AGENTS.md 字符预算 ≤%d" % AGENTS_HARD_CHARS,
               chars <= AGENTS_HARD_CHARS,
-              "实际 %d 字符（软预算 %d）；超预算请把共享协议细则迁往 agent/docs 或上游 references"
+              "实际 %d 字符（软预算 %d）；超预算请把共享协议细则迁往 .agov/docs 或上游 references"
               % (chars, AGENTS_SOFT_CHARS))
         check("AGENTS.md 字符预算 ≤%d（建议）" % AGENTS_SOFT_CHARS, True,
               "" if chars <= AGENTS_SOFT_CHARS else
@@ -343,13 +343,13 @@ def main() -> int:
               "超长行：%s；请换行或迁出细则" % "、".join(
                   "第 %d 行(%d 字)" % item for item in long_lines[:5]))
         bad_refs, skipped = local_links(target, text)
-        for m in re.finditer(r"agent/knowledge/([A-Za-z0-9._-]+)/", text):
+        for m in re.finditer(r".agov/knowledge/([A-Za-z0-9._-]+)/", text):
             lib = m.group(1)
             if lib.startswith("_"):
                 continue
-            if not (target / "agent" / "knowledge" / lib).is_dir():
+            if not (target / ".agov" / "knowledge" / lib).is_dir():
                 bad_refs.append("知识库不存在：%s" % lib)
-        export_dir = target / "agent" / "docs" / "export"
+        export_dir = target / ".agov" / "docs" / "export"
         if export_dir.is_dir():
             for m in re.finditer(r"\b([DSTM]-\d{3})\b", text):
                 doc_id = m.group(1)
@@ -359,7 +359,7 @@ def main() -> int:
               "%s，跳过外部链接 %d 个。%s" % (workspace_kind(target), skipped, "；".join(sorted(set(bad_refs)))))
         multi = []
         for i, ln in enumerate(lines):
-            if len(re.findall(r"agent/knowledge/[A-Za-z0-9._-]+/", ln)) >= 2:
+            if len(re.findall(r".agov/knowledge/[A-Za-z0-9._-]+/", ln)) >= 2:
                 multi.append("第 %d 行" % (i + 1))
         check("AGENTS.md 场景入口不逐库列路由（建议）", True,
               "" if not multi else
@@ -400,10 +400,10 @@ def main() -> int:
               ("建议补充：" + "；".join(missing_advice)) if missing_advice else "")
 
     # 3b 知识库骨架与库结构（_ 开头目录不计入正式库）
-    kdir = target / "agent" / "knowledge"
+    kdir = target / ".agov" / "knowledge"
     readme_ok = (kdir / "README.md").is_file()
     check("知识库骨架就位", readme_ok,
-          "" if readme_ok else "缺少 agent/knowledge/README.md")
+          "" if readme_ok else "缺少 .agov/knowledge/README.md")
     bad_libs = []
     if kdir.is_dir():
         for lib in sorted(kdir.iterdir()):
@@ -459,7 +459,7 @@ def main() -> int:
         check("知识库触发清单（可选）", True, "未配置 triggers.json，跳过")
 
     # 4 自检（同时比对产物基线用例数，防止旧规则层被误判为已同步）
-    selftest = target / "agent" / "hook" / "selftest.py"
+    selftest = target / ".agov" / "hook" / "selftest.py"
     if selftest.exists():
         proc = run([sys.executable, str(selftest)], target)
         tail = (proc.stdout or "").strip().splitlines()
@@ -467,7 +467,7 @@ def main() -> int:
         ok = proc.returncode == 0
         m = re.search(r"(\d+)/(\d+)\s*通过", detail)
         actual = int(m.group(1)) if m else None
-        ref_self = skill_root / "assets" / "agent" / "hook" / "selftest.py"
+        ref_self = skill_root / "assets" / ".agov" / "hook" / "selftest.py"
         baseline = None
         if ref_self.is_file():
             ref_text = ref_self.read_text(encoding="utf-8", errors="replace")
@@ -479,18 +479,18 @@ def main() -> int:
                           actual, baseline, detail))
         check("selftest 全过", ok, detail)
 
-    docs_selftest = target / "agent" / "docs" / "selftest_docs.py"
+    docs_selftest = target / ".agov" / "docs" / "selftest_docs.py"
     if docs_selftest.exists():
         proc = run([sys.executable, str(docs_selftest)], target)
         tail = (proc.stdout or "").strip().splitlines()
         check("文档层自检全过", proc.returncode == 0, tail[-1] if tail else "")
 
     # 5 闸门行为：plan 拒、build 放
-    gate = target / "agent" / "hook" / "gate.py"
-    mode = target / "agent" / "hook" / "mode.py"
+    gate = target / ".agov" / "hook" / "gate.py"
+    mode = target / ".agov" / "hook" / "mode.py"
     if gate.exists() and mode.exists():
         with tempfile.TemporaryDirectory(prefix="agkit-verify-") as state:
-            env = {"AGENT_KIT_STATE": state, "AGENT_KIT_HOST": "0"}
+            env = {"AGENT_GOVERNANCE_STATE": state, "AGENT_GOVERNANCE_HOST": "0"}
             event = json.dumps({"tool": "Write", "tool_input": {"file_path": "x.txt"}})
             deny = run([sys.executable, str(gate)], target, stdin=event, env=env)
             check("plan 下写操作被拒（退出码 2）", deny.returncode == 2,
@@ -507,12 +507,12 @@ def main() -> int:
 
     warnings = []
     product_changelog = skill_root / "CHANGELOG.md"
-    target_changelog = target / "agent" / "CHANGELOG.md"
+    target_changelog = target / ".agov" / "CHANGELOG.md"
     prod_date = _top_changelog_date(product_changelog)
     tgt_date = _top_changelog_date(target_changelog)
     if prod_date and (not tgt_date or tgt_date < prod_date):
         warnings.append(
-            "目标 agent/CHANGELOG.md 顶部为 %s，落后于产物 %s；可用产物 scripts/install.py --only hook|docs --force 同步"
+            "目标 .agov/CHANGELOG.md 顶部为 %s，落后于产物 %s；可用产物 scripts/install.py --only hook|docs --force 同步"
             % (tgt_date or "缺失", prod_date))
     dirty = _protected_dirty(target)
     if dirty:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""从规则真源生成对外标识页 docs/what-is-agent-kit.html。
+"""从规则真源生成对外标识页 docs/what-is-agent-governance.html。
 
-页面内嵌的判定正则、注入文案与拦截样例全部来自 agent/hook/mode.py 与 gate.py，
+页面内嵌的判定正则、注入文案与拦截样例全部来自 .agov/hook/mode.py 与 gate.py，
 避免对外标识页与真实规则悄悄漂移。
 
 用法：
@@ -18,9 +18,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOK_DIR = ROOT / "agent" / "hook"
+HOOK_DIR = ROOT / ".agov" / "hook"
 TEMPLATE = ROOT / "tools" / "whatis_template.html"
-OUTPUT = ROOT / "docs" / "what-is-agent-kit.html"
+OUTPUT = ROOT / "docs" / "what-is-agent-governance.html"
 PLACEHOLDER = "/*__WHATIS_DATA__*/null"
 
 # 与 mode.py 逐字一致的外层文案（生成时校验 mode.py 源码确实包含这些片段）
@@ -37,9 +37,9 @@ SRC_TOKENS = (
 )
 
 PENDING_FIXTURE = (
-    "挂起账本 2 项：P-901[proposed] 补全示例项目的知识库触发摘要→agent/knowledge；"
-    "P-902[proposed] 复核示例宿主工具覆盖清单→agent/hook/README.md"
-    "（完整：py -3 agent/hook/pending.py list）"
+    "挂起账本 2 项：P-901[proposed] 补全示例项目的知识库触发摘要→.agov/knowledge；"
+    "P-902[proposed] 复核示例宿主工具覆盖清单→.agov/hook/README.md"
+    "（完整：py -3 .agov/hook/pending.py list）"
 )
 BRIEF_FIXTURE = (
     "新会话摘要（来自 export/00-索引.md）：文档总数：88（非历史 86 / 历史 2） | "
@@ -81,8 +81,8 @@ GATE_SAMPLES = [
      "note": "远端配置变更一律拒绝（prompt injection 外泄主路径之一）。"},
     {"id": "reset-hard", "label": "整仓还原", "command": "git reset --hard",
      "note": "整仓还原/历史改写归用户。"},
-    {"id": "protected-write", "label": "写受保护路径", "command": "echo hi > agent/hook/gate.py",
-     "note": "agent/hook、agent/state 对 agent 只读，任何模式都拒绝写入。"},
+    {"id": "protected-write", "label": "写受保护路径", "command": "echo hi > .agov/hook/gate.py",
+     "note": ".agov/hook、.agov/state 对 agent 只读，任何模式都拒绝写入。"},
     {"id": "commit-plan", "label": "plan 下提交", "command": "git commit -m \"checkpoint\"",
      "note": "commit 需要 build 授权轮；plan 只读不提交。"},
     {"id": "install-plan", "label": "plan 下装依赖", "command": "pip install requests",
@@ -169,7 +169,7 @@ def build_data() -> dict:
     return {
         "meta": {
             "generator": "tools/build_whatis.py",
-            "source": "agent/hook/mode.py · agent/hook/gate.py",
+            "source": ".agov/hook/mode.py · .agov/hook/gate.py",
             "fixtureNote": "挂起账本与首轮摘要为示例文本（实际内容由仓库状态动态生成）",
         },
         "rules": rules,
@@ -197,7 +197,7 @@ def render_html(data: dict) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="生成 / 校验 what-is-agent-kit 页面")
+    parser = argparse.ArgumentParser(description="生成 / 校验 what-is-agent-governance 页面")
     parser.add_argument("--check", action="store_true", help="只比对，不写文件；不一致退出 1")
     parser.add_argument("--dump-data", action="store_true", help="打印内嵌 JSON 数据")
     args = parser.parse_args()

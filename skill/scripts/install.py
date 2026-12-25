@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""把 agent-kit 装进目标仓库。零依赖，可重复执行。
+"""把 agent-governance 装进目标仓库。零依赖，可重复执行。
 
 用法：
   python scripts/install.py --target <repo> [--dry-run]
-  python scripts/install.py --target <repo> --force        # 覆盖已存在的 agent/ 文件
+  python scripts/install.py --target <repo> --force        # 覆盖已存在的 .agov/ 文件
   python scripts/install.py --target <repo> --host none    # 只拷代码，不写 hook 配置
   python scripts/install.py --target <repo> --host codex   # 只写 .codex/hooks.json
-  python scripts/install.py --target <repo> --only hook    # 只更新 agent/hook，不动 hooks.json/.gitignore/AGENTS.md
+  python scripts/install.py --target <repo> --only hook    # 只更新 .agov/hook，不动 hooks.json/.gitignore/AGENTS.md
   python scripts/install.py --target <repo> --only hook,docs  # 只更新指定组件（hook/docs/knowledge）
   python scripts/install.py --target <repo> --append-agents  # 向已有 AGENTS.md 追加缺失章节
 """
@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -28,7 +29,7 @@ import _installation as installation
 
 HERE = Path(__file__).resolve().parents[1]
 ASSETS = HERE / "assets"
-SKILL_PLACEHOLDER = "<agent-kit-skill>"
+SKILL_PLACEHOLDER = "<agent-governance-installer>"
 
 # 宿主 → hook 配置文件（模板来自 assets/hooks/<host>.json）
 HOST_FILES = installation.HOST_FILES
@@ -37,6 +38,7 @@ HOST_COMMAND_FIELDS = {
     "codex": ("command", "commandWindows"),
     "workbuddy": ("command",),
 }
+# 旧版 hook 命令（agent/hook/...）：保留用于原位升级识别与替换为 .agov/hook/...
 LEGACY_HOOK_SCRIPTS = {
     "UserPromptSubmit": "agent/hook/mode.py set --stdin-json",
     "PreToolUse": "agent/hook/gate.py",
@@ -47,30 +49,34 @@ def workbuddy_v1_command(event: str) -> str:
     """上一版 WorkBuddy 模板命令：从 cwd 的 Git 根定位脚本（hook 子进程 cwd 非仓库根，已弃用）。"""
     script, tail = (("agent/hook/mode.py", " set --stdin-json")
                     if event == "UserPromptSubmit" else ("agent/hook/gate.py", ""))
+    old_host = "AGENT_KIT_HOST"
+    old_adapter = "AGENT_KIT_ADAPTER"
     return (
         'root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); '
         '[ -f "$root/%s" ] || exit 0; '
         'py=; for p in python3 python; do c=$(command -v "$p" 2>/dev/null); '
         'case "$c" in ""|*[Ww]indows[Aa]pps*) ;; *) py="$c"; break;; esac; done; '
-        'if [ -n "$py" ]; then AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy '
-        '"$py" -X utf8 "$root/%s"%s; else AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy '
+        'if [ -n "$py" ]; then ' + old_host + '=1 ' + old_adapter + '=workbuddy '
+        '"$py" -X utf8 "$root/%s"%s; else ' + old_host + '=1 ' + old_adapter + '=workbuddy '
         'py -3 -X utf8 "$root/%s"%s; fi'
     ) % (script, script, tail, script, tail)
 
 
+_OLD_HOST = "AGENT_KIT_HOST"
+_OLD_ADAPTER = "AGENT_KIT_ADAPTER"
 LEGACY_HOOK_COMMANDS = {
     "trae": {
-        event: {"$env:AGENT_KIT_HOST='1'; py -3 " + script}
+        event: {"$env:" + _OLD_HOST + "='1'; py -3 " + script}
         for event, script in LEGACY_HOOK_SCRIPTS.items()
     },
     "codex": {
-        event: {"AGENT_KIT_HOST=1 py -3 " + script,
-                "$env:AGENT_KIT_HOST='1'; py -3 " + script}
+        event: {_OLD_HOST + "=1 py -3 " + script,
+                "$env:" + _OLD_HOST + "='1'; py -3 " + script}
         for event, script in LEGACY_HOOK_SCRIPTS.items()
     },
     "workbuddy": {
-        event: {"AGENT_KIT_HOST=1 AGENT_KIT_ADAPTER=workbuddy py -3 " + script,
-                "AGENT_KIT_HOST=1 py -3 " + script,
+        event: {_OLD_HOST + "=1 " + _OLD_ADAPTER + "=workbuddy py -3 " + script,
+                _OLD_HOST + "=1 py -3 " + script,
                 workbuddy_v1_command(event)}
         for event, script in LEGACY_HOOK_SCRIPTS.items()
     },
@@ -120,7 +126,7 @@ def relative_skill_dir(target: Path) -> str:
 
 
 def fill_skill_placeholder(text: str, target: Path) -> str:
-    """把模板里的 <agent-kit-skill> 回填为相对本仓库的技能包路径（幂等，不写绝对路径）。"""
+    """把模板里的 <agent-governance-installer> 回填为相对本仓库的技能包路径（幂等，不写绝对路径）。"""
     rel = relative_skill_dir(target)
     if not rel:
         return text
@@ -130,8 +136,8 @@ def fill_skill_placeholder(text: str, target: Path) -> str:
 def render_upstream(text: str, assets: Path) -> str:
     """填充接入说明模板：只取产物内稳定信息，不写本机绝对路径或当前时间。"""
     values = {
-        "{{VERSION}}": _changelog_date(assets / "agent" / "CHANGELOG.md"),
-        "{{SELFTEST}}": _selftest_baseline(assets / "agent" / "hook" / "selftest.py"),
+        "{{VERSION}}": _changelog_date(assets / ".agov" / "CHANGELOG.md"),
+        "{{SELFTEST}}": _selftest_baseline(assets / ".agov" / "hook" / "selftest.py"),
         "{{SNAPSHOT}}": _snapshot_digest(assets / "SNAPSHOT.txt"),
     }
     for key, value in values.items():
@@ -147,13 +153,13 @@ def put_file(target, path, data, dry, publication=None):
 
 
 def ensure_upstream(target: Path, dry: bool, publication=None) -> tuple:
-    """生成/刷新 agent/UPSTREAM.md（接入清单）；返回 (结果说明, 是否有变化)。"""
+    """生成/刷新 .agov/UPSTREAM.md（接入清单）；返回 (结果说明, 是否有变化)。"""
     src = ASSETS / "UPSTREAM.md.template"
     if not src.is_file():
         return "缺少模板 assets/UPSTREAM.md.template（请用重新打包的产物）", False
     text = render_upstream(src.read_text(encoding="utf-8"), ASSETS)
     text = fill_skill_placeholder(text, target)
-    dst = target / "agent" / "UPSTREAM.md"
+    dst = target / ".agov" / "UPSTREAM.md"
     old = dst.read_text(encoding="utf-8", errors="replace") if dst.is_file() else None
     if old == text:
         return "已存在，未改动", False
@@ -162,9 +168,9 @@ def ensure_upstream(target: Path, dry: bool, publication=None) -> tuple:
 
 
 def copy_agent(target: Path, dry: bool, force: bool, only=None, publication=None) -> tuple:
-    """only: 组件名列表（hook/docs/knowledge）；None 表示全量复制 agent/。"""
-    src_root = ASSETS / "agent"
-    dst = target / "agent"
+    """only: 组件名列表（hook/docs/knowledge）；None 表示全量复制 .agov/。"""
+    src_root = ASSETS / ".agov"
+    dst = target / ".agov"
     copied, skipped = [], []
     files = []
     if only:
@@ -258,10 +264,26 @@ def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -
     return "；".join(messages) if messages else "已存在，未改动"
 
 
-def _strip_adapter(cmd: str) -> str:
-    """去掉命令里的 AGENT_KIT_ADAPTER 声明，用于匹配旧版未声明 adapter 的分发命令。"""
+def _canon_cmd(cmd: str) -> str:
+    """把旧项目名/旧目录/旧环境变量命令归一为新命名，便于识别历史分发钩子。"""
     text = str(cmd or "")
+    for old, new in (
+        ("AGENT_KIT_HOST", "AGENT_GOVERNANCE_HOST"),
+        ("AGENT_KIT_ADAPTER", "AGENT_GOVERNANCE_ADAPTER"),
+        ("agent-kit requires", "agent-governance requires"),
+        ("agent/hook", ".agov/hook"),
+        ("agent\\hook", ".agov\\hook"),
+    ):
+        text = text.replace(old, new)
+    return text
+
+
+def _strip_adapter(cmd: str) -> str:
+    """去掉命令里的 adapter 声明，用于匹配旧版未声明 adapter 的分发命令。"""
+    text = _canon_cmd(cmd)
+    text = re.sub(r"AGENT_GOVERNANCE_ADAPTER=\S+\s+", "", text)
     text = re.sub(r"AGENT_KIT_ADAPTER=\S+\s+", "", text)
+    text = re.sub(r"\$env:AGENT_GOVERNANCE_ADAPTER\s*=\s*'[^']*';\s*", "", text)
     text = re.sub(r"\$env:AGENT_KIT_ADAPTER\s*=\s*'[^']*';\s*", "", text)
     return text
 
@@ -396,7 +418,7 @@ def parse_hosts(text: str):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="install agent-kit into a repo",
+    p = argparse.ArgumentParser(description="install agent-governance into a repo",
                                 allow_abbrev=False)
     p.add_argument("--target", required=True, help="目标仓库根目录")
     p.add_argument("--host", default=DEFAULT_HOSTS,
@@ -407,7 +429,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "none 只拷代码；默认 %s" % DEFAULT_HOSTS)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--rollback", action="store_true", help="在人工终端恢复未完成安装的文件")
-    p.add_argument("--force", action="store_true", help="覆盖已存在的 agent/ 文件")
+    p.add_argument("--force", action="store_true", help="覆盖已存在的 .agov/ 文件")
     p.add_argument("--only", default="",
                    help="只更新指定组件（逗号分隔：hook,docs,knowledge）；"
                         "跳过 hooks.json/.gitignore/AGENTS.md 与自检")
@@ -415,8 +437,60 @@ def build_parser() -> argparse.ArgumentParser:
                    help="已存在 AGENTS.md 时追加缺失章节（默认不改原文）")
     p.add_argument("--no-verify", action="store_true")
     p.add_argument("--skill-dir", default="",
-                   help="技能包根目录（默认取 AGENT_KIT_SKILL_DIR 或本脚本所在包）")
+                   help="技能包根目录（默认取 AGENT_GOVERNANCE_SKILL_DIR 或本脚本所在包）")
     return p
+
+
+LEGACY_DIR_NAME = "agent"
+NEW_DIR_NAME = ".agov"
+
+
+def migrate_legacy(target: Path, dry: bool) -> str:
+    """旧版 installed agent/ → .agov/ 自动迁移并删除旧目录；保留用户内容，重写 AGENTS.md 路径。"""
+    legacy = target / LEGACY_DIR_NAME
+    new = target / NEW_DIR_NAME
+    if not legacy.is_dir():
+        return ""
+    markers = ("hook/gate.py", "hook/_common.py", "docs/ai_doc.py", "CHANGELOG.md")
+    if not any((legacy / m).is_file() for m in markers):
+        return ""
+    if dry:
+        return "dry-run：将迁移旧 agent/ → .agov/"
+    moved = 0
+    if not new.exists():
+        os.replace(legacy, new)
+        moved = 1
+    else:
+        for src in sorted(legacy.rglob("*")):
+            if src.is_dir():
+                continue
+            rel = src.relative_to(legacy)
+            dst = new / rel
+            if dst.exists():
+                continue
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(src, dst)
+            moved += 1
+        shutil.rmtree(legacy, ignore_errors=True)
+    agents = target / "AGENTS.md"
+    if agents.is_file():
+        try:
+            text = agents.read_text(encoding="utf-8", errors="replace")
+            new_text = text.replace("agent/", ".agov/")
+            if new_text != text:
+                agents.write_text(new_text, encoding="utf-8", newline="\n")
+        except OSError:
+            pass
+    gitdir = target / ".git"
+    if gitdir.is_dir():
+        old_state = gitdir / "agent-kit"
+        new_state = gitdir / "agent-governance"
+        if old_state.is_dir() and not new_state.exists():
+            try:
+                os.replace(old_state, new_state)
+            except OSError:
+                pass
+    return "已迁移旧 agent/ → .agov/（%d 项）" % moved
 
 
 def main() -> int:
@@ -449,20 +523,23 @@ def main() -> int:
         say("--host 不支持：%s（可选：trae,codex,workbuddy,none）" % args.host)
         return 2
 
-    src_agent = ASSETS / "agent"
+    src_agent = ASSETS / ".agov"
     if not src_agent.is_dir():
         say("安装源缺失：%s" % src_agent)
         say("  这是源仓库的 skill/scripts/install.py，尚未打包，无法直接安装。")
-        say("  请先打包：py -3 tools/package.py --to ..\\agent-kit-skill")
-        say("  再用产物目录执行：py -3 ..\\agent-kit-skill\\scripts\\install.py --target <repo> ...")
+        say("  请先打包：py -3 tools/package.py --to ..\\agent-governance-installer")
+        say("  再用产物目录执行：py -3 ..\\agent-governance-installer\\scripts\\install.py --target <repo> ...")
         return 2
 
     say("目标：%s%s" % (target, "（dry-run，不落盘）" if args.dry_run else ""))
+    migrated = migrate_legacy(target, args.dry_run)
+    if migrated:
+        say("[0/5] %s" % migrated)
     if only:
-        say("模式：--only %s（只更新这些组件，跳过 hooks.json/.gitignore/AGENTS.md，仍刷新 agent/UPSTREAM.md）" % ",".join(only))
+        say("模式：--only %s（只更新这些组件，跳过 hooks.json/.gitignore/AGENTS.md，仍刷新 .agov/UPSTREAM.md）" % ",".join(only))
     plan = installation.Publication(target)
     copied, skipped = copy_agent(target, args.dry_run, args.force, only or None, plan)
-    say("\n[1/5] agent/")
+    say("\n[1/5] .agov/")
     say("  复制 %d 个文件" % len(copied))
     for rel in copied:
         say("    + %s" % rel)
@@ -474,7 +551,7 @@ def main() -> int:
     if skipped:
         say("  跳过 %d 个已存在文件（--force 可覆盖）" % len(skipped))
 
-    say("\n[2/5] 接入清单 agent/UPSTREAM.md")
+    say("\n[2/5] 接入清单 .agov/UPSTREAM.md")
     upstream_result, upstream_changed = ensure_upstream(target, args.dry_run, plan)
     say("  %s" % upstream_result)
 
@@ -509,16 +586,16 @@ def main() -> int:
         for rel in copied:
             parts = rel.replace("\\", "/").split("/")
             if parts[0] in ("hook", "docs", "knowledge"):
-                path = "agent/" + parts[0]
+                path = ".agov/" + parts[0]
             elif rel == "CHANGELOG.md":
-                path = "agent/CHANGELOG.md"
+                path = ".agov/CHANGELOG.md"
             else:
-                path = "agent/" + rel
+                path = ".agov/" + rel
             if path not in changed:
                 changed.append(path)
     else:
         if copied:
-            changed.append("agent")
+            changed.append(".agov")
         for host, result in hook_results:
             if host not in HOST_FILES:
                 if result and not result.startswith(("已存在", "已跳过", "缺少")):
@@ -533,8 +610,8 @@ def main() -> int:
         if agents_result.startswith(("已生成", "已追加")):
             changed.append("AGENTS.md")
 
-    if upstream_changed and "agent" not in changed and "agent/UPSTREAM.md" not in changed:
-        changed.append("agent" if (not only and copied) else "agent/UPSTREAM.md")
+    if upstream_changed and ".agov" not in changed and ".agov/UPSTREAM.md" not in changed:
+        changed.append(".agov" if (not only and copied) else ".agov/UPSTREAM.md")
 
     source = _snapshot_digest(ASSETS / "SNAPSHOT.txt")
     host_actions = {}
@@ -546,7 +623,7 @@ def main() -> int:
                 ("已存在", "已跳过", "缺少")) else result)
     record = installation.inventory(plan, ASSETS, only or installation.COMPONENTS, source, host_actions)
     plan.put(installation.INVENTORY, installation.encode(record))
-    if installation.INVENTORY in plan.files and "agent" not in changed:
+    if installation.INVENTORY in plan.files and ".agov" not in changed:
         changed.append(installation.INVENTORY.as_posix())
     if not args.dry_run:
         plan.apply({"package": source, "only": sorted(only), "hosts": sorted(hosts),
@@ -564,8 +641,8 @@ def main() -> int:
         rerun = 'py -3 "%s" --target "%s"' % (script, target)
         if only:
             rerun += " --only %s --force --host none" % ",".join(only)
-        msg = ("chore(agent-kit): 同步 %s 组件" % ",".join(only)) if only else \
-            "chore(agent-kit): 安装或升级 agent-kit"
+        msg = ("chore(agent-governance): 同步 %s 组件" % ",".join(only)) if only else \
+            "chore(agent-governance): 安装或升级 agent-governance"
         say("\n人工终端交接（复制执行）：")
         say("  # 重新执行安装（本次已执行完成）：")
         say("  " + rerun)
@@ -574,8 +651,8 @@ def main() -> int:
 
     if only:
         say("\n下一步：")
-        say("  1. 更新 hook 后跑 python agent/hook/selftest.py 与 doctor.py 确认")
-        say("  2. 按 agent/CHANGELOG.md 当前条目完成 AGENTS.md 等手工同步"
+        say("  1. 更新 hook 后跑 python .agov/hook/selftest.py 与 doctor.py 确认")
+        say("  2. 按 .agov/CHANGELOG.md 当前条目完成 AGENTS.md 等手工同步"
             "（--force 时 CHANGELOG.md 已同步）")
         say("  3. 按上方人工终端交接命令提交受保护路径改动（agent 不提交受保护路径）")
         return 0
@@ -583,13 +660,13 @@ def main() -> int:
     say("\n下一步：")
     say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）；WorkBuddy 确认用户级 settings.json 的 hooks 已加载（CLI 用 /hooks 审核；配置改动后重启 WorkBuddy 或开新会话确认）")
     say("  2. 填 AGENTS.md 的 {{占位符}}，只写命令与非常规约定")
-    say("  3. 跑 python agent/hook/selftest.py 与 doctor.py")
+    say("  3. 跑 python .agov/hook/selftest.py 与 doctor.py")
     say("  4. 按上方人工终端交接命令提交改动（agent 不提交受保护路径）")
 
     if args.dry_run or args.no_verify:
         return 0
 
-    selftest = target / "agent" / "hook" / "selftest.py"
+    selftest = target / ".agov" / "hook" / "selftest.py"
     if selftest.exists():
         say("\n自检：")
         env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")

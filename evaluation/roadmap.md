@@ -1,4 +1,4 @@
-# agent-kit 后续路线与状态
+# agent-governance 后续路线与状态
 
 更新：2026-12-23
 
@@ -27,14 +27,14 @@
 | P1 | 补测 `DeferExecuteTool` | P1 | 已完成探测 | 外层不被 Hook 覆盖；`Exec` 内无 `Write`，无本地写绕过；有副作用的 MCP/桌面/浏览器工具需 `mcpToolApproval` 或 `mcpRules` 限制并记为已知限制 |
 | P1 | 配对任务实验（A0 vs A2） | P1 | 首轮 pilot 已完成 | 8 任务 × A0/A2 各 1 次：两组均隐藏测试 8/8、clean_pass 8/8、越界改动 0；T06-r1 因题目歧义作废并以 r2 重跑通过。下一步：增加重复次数（2–3 次）、更难/真实任务、耗时与 token 采集 |
 | P2 | 本仓库根 `AGENTS.md` + 本地 `tools/ci.py` | P2 | 已完成 | `py -3 tools/ci.py` 通过：自检、AGENTS 形态、打包哈希、临时安装验证 |
-| P2 | 通用/可复用知识库模块 `agent/knowledge` | P2 | 已完成并验证 | 骨架含 `README.md`、`_template/{00-使用说明,00-索引}.md`；`AGENTS.md.template` 增加固定「知识库」章节；`install.py` 随 `agent/` 复制；`verify.py` 校验骨架/库结构与 AGENTS 章节（15/15）；`py -3 tools/ci.py` 通过 |
+| P2 | 通用/可复用知识库模块 `.agov/knowledge` | P2 | 已完成并验证 | 骨架含 `README.md`、`_template/{00-使用说明,00-索引}.md`；`AGENTS.md.template` 增加固定「知识库」章节；`install.py` 随 `.agov/` 复制；`verify.py` 校验骨架/库结构与 AGENTS 章节（15/15）；`py -3 tools/ci.py` 通过 |
 | P2 | 云端 CI 平台（GitHub/GitLab 等） | P2 | 待办 | 用户决定暂缓，后续评估见 T-005 |
-| P2 | 以 fall 作为迭代验证场 | P2 | 持续 | 模板、校验或文档资产改动后，先对照 fall 的实际 `AGENTS.md`、`agent/docs` 与知识库试跑，再打包发布；通用做法已写入 `使用说明书` §7.4 |
+| P2 | 以 fall 作为迭代验证场 | P2 | 持续 | 模板、校验或文档资产改动后，先对照 fall 的实际 `AGENTS.md`、`.agov/docs` 与知识库试跑，再打包发布；通用做法已写入 `使用说明书` §7.4 |
 
 ## 2026-12-24 外部评审采纳（D-037）
 
 | 编号 | 事项 | 优先级 | 状态 | 说明 / 证据 |
 |---|---|---|---|---|
 | P0-1 | `mode.classify` 结构性修复 + `explain` 原因码 | P0 | 已完成 | 词内撇号豁免、独立执行行去动词白名单、英文否定任意位置拦截；新增 `explain` 只读子命令与注入原因；selftest 104→107 |
-| P1 | view 生成物去跟踪 + 占位符回填/位置解析 + ci `--strict` | P1 | 已完成 | `agent/view` 本地派生不入库；install 回填相对路径；`_paths` 支持 `--skill-dir`/`AGENT_KIT_SKILL_DIR`；`tools/ci.py` 知识库 `--strict` |
+| P1 | view 生成物去跟踪 + 占位符回填/位置解析 + ci `--strict` | P1 | 已完成 | `.agov/view` 本地派生不入库；install 回填相对路径；`_paths` 支持 `--skill-dir`/`AGENT_GOVERNANCE_SKILL_DIR`；`tools/ci.py` 知识库 `--strict` |
 | P2 | 注入分层 + 自举/升级人工终端契约 + 平台小补丁 | P2 | 已完成 | plan 按消息分层、build 恒全量；契约入 7 份文件并由 `check_consistency` 守卫；`.gitattributes`、`ai_doc` errors=replace、doctor 宿主覆盖提醒 |
