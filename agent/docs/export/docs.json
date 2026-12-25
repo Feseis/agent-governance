@@ -4056,7 +4056,7 @@
           "seq": 2,
           "kind": "决策",
           "heading": "决策",
-          "body": "按用户确认先执行 P0 零风险清理，其余批次登记 P-057 跟踪。\n\nP0 已执行：1) 删除 tools/ 下 13 个已全部应用的 .patch（codex-feedback、feedback-auth-diagnostics、mode-classify-scope、mode-negation-words、p046-pending-race、p050-plan-shell、p055-feedback-calls、p055-feedback-selftest-fix、release-reminder、runtime-hook、workbuddy-adapter、workbuddy-multi-settings、workbuddy-user-settings）；2) 删除 tools/apply_hook_patch.py（一次性脚本，替换项均已落地）；3) 删除 docs/workflow.html（陈旧副本，无引用）；4) tools/release.py 去掉清单应用机制（删 --manifest、_read_manifest/_rewrite_manifest/apply_manifest 与 DEFAULT_MANIFEST/MANIFEST_HEADER，默认提交说明改「校验并重建产物」），保留校验→重建产物→更新宿主→自动提交线性流程，规则层补丁改由人工终端自行 git apply 后再运行；5) tools/ci.py 去掉 candidate_ci 与 --candidate（其引用的 tools/runtime-hook.patch 已删）；6) AGENTS.md、docs/使用说明书.md、skill/references/01-模型与边界.md 同步为人工终端 git apply + tools/release.py；7) skill/CHANGELOG.md 顶部补条目。\n\n未纳入本轮：agent/hook 属受保护路径，agent/hook/README.md 仍引用 apply_hook_patch.py，mode.py 发布提醒仍读 tools/pending-patches.txt（保留空清单文件，缺条目时不触发）；随 P-057 后续补丁清理。后续批次：P1 判定简化（mode.py 极简、gate/cmd_policy 去重）、P2 去重与死码（校验去重、preview/selftest_docs 收拢）、P3 文档合并（说明书/AGENTS/references/prompts）、P4 记录体系（pending todo kind 与 T-xxx 双轨、T 正文不复述 P、回执真源唯一化）。\n验证（T0+T1 轻量）：py -3 -m compileall -q agent tools skill/scripts、selftest.py 107/107、selftest_docs.py 39/39、check_consistency.py、ci.py 全部通过；release.py --help 与 --dry-run 正常。删除后按 R11 修正 D-039/D-041/D-044/D-046/T-015/T-028/T-030 锚点并重建 export 与 agent/view；D-046 校验命令改为 check_consistency.py，避免 check --verify 递归执行 ci.py。\n验证（T0+T1 轻量）：py -3 -m compileall -q agent tools skill/scripts、selftest.py 107/107、selftest_docs.py 39/39、check_consistency.py、ci.py 全部通过；release.py --help 与 --dry-run 正常。删除后按 R11 修正 D-039/D-041/D-044/D-046/T-015/T-028/T-030 锚点并重建 export 与 agent/view；D-046 校验命令改为 check_consistency.py，避免 check --verify 递归执行 ci.py。"
+          "body": "按用户确认先执行 P0 零风险清理，其余批次登记 P-057 跟踪。\n\nP0 已执行：1) 删除 tools/ 下 13 个已全部应用的 .patch（codex-feedback、feedback-auth-diagnostics、mode-classify-scope、mode-negation-words、p046-pending-race、p050-plan-shell、p055-feedback-calls、p055-feedback-selftest-fix、release-reminder、runtime-hook、workbuddy-adapter、workbuddy-multi-settings、workbuddy-user-settings）；2) 删除 tools/apply_hook_patch.py（一次性脚本，替换项均已落地）；3) 删除 docs/workflow.html（陈旧副本，无引用）；4) tools/release.py 去掉清单应用机制（删 --manifest、_read_manifest/_rewrite_manifest/apply_manifest 与 DEFAULT_MANIFEST/MANIFEST_HEADER，默认提交说明改「校验并重建产物」），保留校验→重建产物→更新宿主→自动提交线性流程，规则层补丁改由人工终端自行 git apply 后再运行；5) tools/ci.py 去掉 candidate_ci 与 --candidate（其引用的 tools/runtime-hook.patch 已删）；6) AGENTS.md、docs/使用说明书.md、skill/references/01-模型与边界.md 同步为人工终端 git apply + tools/release.py；7) skill/CHANGELOG.md 顶部补条目。\n\n未纳入本轮：agent/hook 属受保护路径，agent/hook/README.md 仍引用 apply_hook_patch.py，mode.py 发布提醒仍读 tools/pending-patches.txt（保留空清单文件，缺条目时不触发）；随 P-057 后续补丁清理。后续批次：P1 判定简化（mode.py 极简、gate/cmd_policy 去重）、P2 去重与死码（校验去重、preview/selftest_docs 收拢）、P3 文档合并（说明书/AGENTS/references/prompts）、P4 记录体系（pending todo kind 与 T-xxx 双轨、T 正文不复述 P、回执真源唯一化）。\n验证（T0+T1 轻量）：py -3 -m compileall -q agent tools skill/scripts、selftest.py 107/107、selftest_docs.py 39/39、check_consistency.py、ci.py 全部通过；release.py --help 与 --dry-run 正常。删除后按 R11 修正 D-039/D-041/D-044/D-046/T-015/T-028/T-030 锚点并重建 export 与 agent/view；D-046 校验命令改为 check_consistency.py，避免 check --verify 递归执行 ci.py。\n验证（T0+T1 轻量）：py -3 -m compileall -q agent tools skill/scripts、selftest.py 107/107、selftest_docs.py 39/39、check_consistency.py、ci.py 全部通过；release.py --help 与 --dry-run 正常。删除后按 R11 修正 D-039/D-041/D-044/D-046/T-015/T-028/T-030 锚点并重建 export 与 agent/view；D-046 校验命令改为 check_consistency.py，避免 check --verify 递归执行 ci.py。\nP-057 随 P0 完成关闭；后续 P1-P4 与受保护 agent/hook/README.md 清理改挂 P-058（open）。\nP-057 随 P0 完成关闭；后续 P1-P4 与受保护 agent/hook/README.md 清理改挂 P-058（open）。"
         }
       ],
       "outgoing": [],
@@ -4197,6 +4197,16 @@
         {
           "rev": 7,
           "ts": "2026-12-25T12:48:55",
+          "op": "update"
+        },
+        {
+          "rev": 8,
+          "ts": "2026-12-25T12:49:23",
+          "op": "update"
+        },
+        {
+          "rev": 9,
+          "ts": "2026-12-25T12:49:34",
           "op": "update"
         }
       ]
