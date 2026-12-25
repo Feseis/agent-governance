@@ -71,13 +71,12 @@ def _():
     eq(mode.classify("DO"), "plan", "DO")
 
 
-@case("3 否定/代码块/空消息 → plan")
+@case("3 代码块/空消息/无标记 → plan")
 def _():
-    eq(mode.classify("不要 do"), "plan", "不要 do")
-    eq(mode.classify("do not do"), "plan", "do not do")
-    eq(mode.classify("```\ndo\n```"), "plan", "fence")
+    eq(mode.classify("```\ndo\n```"), "plan", "末尾不是 do 标记")
     eq(mode.classify(""), "plan", "empty")
     eq(mode.classify("帮我看看"), "plan", "无 do")
+    eq(mode.classify("不要 do"), "build", "do 只是开关，否定词不拦截")
 
 
 # ------------------------------------------------------------------ 4-7 模式闸门
@@ -464,18 +463,18 @@ def _():
     eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
 
 
-@case("35 do 支持中文句读分隔与 /do，拒绝英文问句误触发")
+@case("35 do 支持中文句读分隔与 /do，只认末词标记")
 def _():
     eq(mode.classify("优化。do"), "build", "优化。do")
     eq(mode.classify("优化，do"), "build", "优化，do")
     eq(mode.classify("优化 /do"), "build", "优化 /do")
     eq(mode.classify("/do"), "build", "/do")
-    eq(mode.classify("What should I do"), "plan", "英文问句")
-    eq(mode.classify("How do I do"), "plan", "英文问句含助动词")
+    eq(mode.classify("What should I do"), "build", "末词标记即开关")
+    eq(mode.classify("How do I do"), "build", "末词标记即开关")
     eq(mode.classify("swarm it。do"), "build", "swarm it。do")
     eq(mode.classify("swarm it do"), "build", "swarm it do")
     eq(mode.classify("swarm it /do"), "build", "swarm it /do")
-    eq(mode.classify("不要do"), "plan", "不要do")
+    eq(mode.classify("不要do"), "plan", "do 前须独立分隔")
     eq(mode.classify("do。"), "plan", "do。")
 
 
@@ -615,8 +614,8 @@ def _():
         mode="build")
     eq(code, C.DENY, "mode.py 仍应被拒")
 
-    eq(mode.classify('修复“"C:\\tmp"” do'), "build", "成对中文引号")
-    eq(mode.classify("优化“说明 do"), "plan", "未闭合中文引号")
+    eq(mode.classify('修复“"C:\\tmp"” do'), "build", "引号不再拦截")
+    eq(mode.classify("优化“说明 do"), "build", "未闭合引号不再拦截")
 
 
 @case("42 Shell 复合只读命令与 PowerShell 输出命令放行")
@@ -2567,16 +2566,14 @@ def _():
     eq("Get-Content -Encoding UTF8" in result[3], True, result[3])
 
 
-@case("102 长日志后独立执行行与否定、问句、引号、围栏")
+@case("102 末词标记不受长日志/问句/否定影响")
 def _():
     log = "which file can I move to here?\n" * 300
     for marker in (" do", " /do"):
-        for ok_msg in ("请修复这个问题。", "只看日志。", "请修复 page.py 的 bug。"):
-            eq(mode.classify(log + ok_msg + marker), "build", ok_msg)
-        for msg in ("不要", "What should I", log + "修复这个问题吗", log + "请不要修改",
-                    '“' + log + "执行", "'''" + log + "继续",
-                    chr(96) * 3 + "\n" + log + "修复"):
-            eq(mode.classify(msg + marker), "plan", msg[-22:])
+        for ok_msg in ("请修复这个问题。", "只看日志。", "请修复 page.py 的 bug。",
+                       "不要", "What should I", "修复这个问题吗", "请不要修改",
+                       '“' + "执行", "'''" + "继续", chr(96) * 3 + "\n修复"):
+            eq(mode.classify(log + ok_msg + marker), "build", ok_msg[-22:])
 
 
 @case("103 消息槽证据与固定上下文预算，消息原文不入槽")
@@ -2608,54 +2605,21 @@ def _():
         eq(proc_guard.clear_scope(exited=True), 1)
 
 
-@case("105 classify 撇号/独立行/否定边界与 explain 原因码")
+@case("105 极简判定边界与 explain 原因码")
 def _():
-    log3 = "can't build\ncan't test\ncan't run\n"
-    for extra in ("请你收尾。", "请你同步。", "只看日志。"):
-        eq(mode.classify(log3 + extra + " do"), "build", extra)
-    eq(mode.classify("can't build\ncan't test\n请你收尾。 /do"), "build", "/do")
-    eq(mode.classify(log3 + "请修复 page.py 的 bug。 do"), "build", "混合末行")
-    eq(mode.classify("'''" + log3 + "继续 do"), "plan", "孤立引号仍保守")
-    eq(mode.classify("log: users'\n请你收尾。 do"), "plan", "末尾撇号按未闭合引号")
-    eq(mode.classify(log3 + "please don't fix it. do"), "plan", "英文否定任意位置")
-    eq(mode.classify(log3 + "请修复 don't 的问题。 do"), "plan", "独立行英文否定")
-    eq(mode.classify(log3 + "请不要修改。 do"), "plan", "中文否定独立行")
-    eq(mode.classify(log3 + "修复这个问题吗。 do"), "plan", "中文疑问独立行")
-    eq(mode.classify("What should I do"), "plan", "英文问句")
-    eq(mode.classify("优化。do"), "build", "既有")
     eq(mode.classify("帮我改这个 do"), "build", "既有")
-    eq(mode.classify_detail("修复 don't do"), ("plan", "negation"), "原因码")
-    eq(mode.classify_detail("can't\n请你收尾。 do"), ("build", "ok"), "原因码 ok")
+    eq(mode.classify("优化。do"), "build", "既有")
+    eq(mode.classify_detail("请你收尾。 do"), ("build", "ok"), "原因码 ok")
     eq(mode.classify_detail("do。"), ("plan", "no-marker"), "原因码 no-marker")
-    # 结构剥离：长文本引用、日志正文与成对围栏不参与否定/引号误伤
-    eq(mode.classify("log: no errors\nfix bug do"), "build", "日志末行英文否定不误伤")
-    eq(mode.classify("<long_text_quote>don't care, no errors</long_text_quote>修复问题 do"),
-       "build", "行内长文本引用不误伤")
-    eq(mode.classify("<long_text_quote>no errors</long_text_quote>\n修复问题 do"),
-       "build", "换行长文本引用不误伤")
-    eq(mode.classify("```\ndon't\n```\n请修复问题 do"), "build", "成对围栏内否定不误伤")
-    eq(mode.classify("<long_text_quote>```\nlog</long_text_quote>修复问题 do"),
-       "build", "引用块内未闭合围栏不误伤")
-    eq(mode.classify("<long_text_quote>ok</long_text_quote>fix bug do"),
-       "build", "长文本引用后接英文指令")
-    eq(mode.classify_detail("<long_text_quote>ok</long_text_quote>请不要修改。 do"),
-       ("plan", "standalone-negation"), "指令区中文否定")
-    eq(mode.classify_detail("<long_text_quote>ok</long_text_quote>please don't fix it. do"),
-       ("plan", "negation"), "指令区英文否定")
-    eq(mode.classify_detail("```\nfix bug do"), ("plan", "fence"), "未配对围栏原因码")
-    eq(mode.classify_detail("请不要修改。 do"), ("plan", "standalone-negation"),
-       "单行中文否定原因码")
-    # 中文否定按词判定：先剥离非否定固定搭配再匹配，宁误拒不漏拒
-    eq(mode.classify("T-002就先不管吧。 do"), "build", "不管 误拒修复")
-    eq(mode.classify("顺便看下特别的地方。 do"), "build", "特别 误拒修复")
-    eq(mode.classify("别人负责的那块先跳过。 do"), "build", "别人 误拒修复")
-    eq(mode.classify("这个方案不错。 do"), "build", "不错 误拒修复")
-    eq(mode.classify("特别 do"), "build", "末词前 特别 不算否定")
-    eq(mode.classify("不同步了。 do"), "plan", "不同步仍按否定")
-    eq(mode.classify("这个办法不管用。 do"), "plan", "不管用仍按否定")
-    eq(mode.classify("改动不多。 do"), "plan", "不多 仍按否定（宁误拒）")
-    eq(mode.classify("别改这个。 do"), "plan", "别改仍按否定")
-    eq(mode.classify_detail("T-002就先不管吧。 do"), ("build", "ok"), "误拒修复原因码")
+    eq(mode.classify_detail(""), ("plan", "empty"), "原因码 empty")
+    eq(mode.classify("do。"), "plan", "句读结尾非标记")
+    eq(mode.classify("Do"), "plan", "大小写敏感")
+    eq(mode.classify("看看能不能找到问题 do"), "build", "否定词不拦截")
+    eq(mode.classify("本轮不改代码 do"), "build", "范围限定不拦截")
+    eq(mode.classify("不要 do"), "build", "do 只是开关")
+    eq(mode.classify("What should I do"), "build", "英文问句不再拦截")
+    eq(mode.classify("```\ndo\n```"), "plan", "末尾不是标记")
+    eq(mode.classify("修复 don't 的问题 do"), "build", "英文否定不拦截")
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         mode.cmd_explain(argparse.Namespace(message="请你收尾。 do"))
@@ -2664,12 +2628,21 @@ def _():
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         mode.cmd_explain(argparse.Namespace(message="'未闭合 do"))
-    if "plan（quote）" not in out.getvalue():
-        raise AssertionError("explain 未闭合原因异常：%s" % out.getvalue())
+    if "build（ok）" not in out.getvalue():
+        raise AssertionError("explain 未闭合不再拦截：%s" % out.getvalue())
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        mode.cmd_explain(argparse.Namespace(message="帮我看看"))
+    if "plan（no-marker）" not in out.getvalue():
+        raise AssertionError("explain 无标记原因异常：%s" % out.getvalue())
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
          "tool_input": {"command": 'py -3 agent/hook/mode.py explain "x"'}}, mode="plan")
     eq(code, C.ALLOW, "plan 下 explain 应放行：%s" % rule)
+    eq(gate.decide({"tool": "shell", "command": "py -3 tools/check_consistency.py"},
+                   mode="plan")[0], C.ALLOW, "plan 下一致性校验只读放行")
+    eq(gate.decide({"tool": "shell", "command": "py -3 tools/ci.py"},
+                   mode="plan")[0], C.DENY, "plan 下 ci.py 非只读仍拒")
 
 
 @case("106 注入分层：按消息触发改动契约与外搜提醒，build 与默认全量兜底")
@@ -2704,40 +2677,6 @@ def _():
     if "问答确认≠授权" not in ctx or "验证档" not in ctx:
         raise AssertionError("plan 基础契约不应省略：%s" % ctx)
 
-    orig_release = mode._release_reminder
-    try:
-        mode._release_reminder = lambda root=None: "发布提醒：测试条目"
-        ctx = ctx_for("看看这个文件")
-        if "发布提醒：测试条目" not in ctx:
-            raise AssertionError("待应用补丁发布提醒应注入上下文：%s" % ctx)
-    finally:
-        mode._release_reminder = orig_release
-    eq(mode._release_reminder, orig_release, "发布提醒实现应恢复")
-
-    with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
-        tools = root / "tools"
-        tools.mkdir()
-        manifest = tools / "pending-patches.txt"
-        manifest.write_text("tools/demo.patch\n", encoding="utf-8")
-        eq(mode._release_reminder(root), "", "无 release.py 且有清单条目应为空")
-        (tools / "release.py").write_text("", encoding="utf-8")
-        manifest.unlink()
-        eq(mode._release_reminder(root), "", "有 release.py 无清单应为空")
-        manifest.write_text("# 注释\n\n   \n# 另一条\n", encoding="utf-8")
-        eq(mode._release_reminder(root), "", "清单仅注释/空行应为空")
-        manifest.write_text("# 注释\ntools/a.patch\ntools/b.patch\n", encoding="utf-8")
-        text = mode._release_reminder(root)
-        if "2 项" not in text or "py -3 tools/release.py" not in text:
-            raise AssertionError("两行条目应提醒 2 项：%r" % text)
-        manifest.write_text("  tools/a.patch  \n\n\ttools/b.patch\t\n", encoding="utf-8")
-        if "2 项" not in mode._release_reminder(root):
-            raise AssertionError("首尾空白条目仍应计数：%r" % mode._release_reminder(root))
-
-    text = mode.render_context("plan", release="发布提醒：测试")
-    if "发布提醒：测试" not in text or "问答确认≠授权" not in text:
-        raise AssertionError("release 文本应并入上下文且保留基础契约：%s" % text)
-
     ctx = ctx_for("帮我改 classify")
     if "结构判定" not in ctx or "外搜" in ctx:
         raise AssertionError("改动类消息应注入结构判定且不注入外搜：%s" % ctx)
@@ -2750,14 +2689,12 @@ def _():
     ctx = ctx_for("日志 can't\n请你收尾。 do")
     if "结构判定" not in ctx or "判定原因" in ctx:
         raise AssertionError("修复后独立行 build 不应给误拒原因：%s" % ctx)
-    ctx = ctx_for("修复 don't 的 bug do")
-    if "判定原因" not in ctx or "验证档" not in ctx:
-        raise AssertionError("plan 被拒应注入判定原因：%s" % ctx)
+    ctx = ctx_for("帮我看看")
+    if "判定原因" in ctx:
+        raise AssertionError("无标记不再注入判定原因：%s" % ctx)
     for m in ("plan", "build"):
         if len(mode.render_context(m)) > 400:
             raise AssertionError("默认全量注入仍应 ≤400：%d" % len(mode.render_context(m)))
-        if "发布提醒" in mode.render_context(m):
-            raise AssertionError("默认 render_context 不应含发布提醒：%s" % mode.render_context(m))
     ctx = ctx_for("看看这个文件")
     if "授权来源" not in ctx or "问答回复不授予写权限" not in ctx:
         raise AssertionError("注入应显示授权来源与问答不授权提示：%s" % ctx)

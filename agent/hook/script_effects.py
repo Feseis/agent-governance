@@ -54,6 +54,7 @@ CANONICAL = {
     "agent/hook/selftest.py": "_plain_read",
     "agent/docs/ai_doc.py": "_ai_doc_spec",
     "agent/docs/selftest_docs.py": "_plain_read",
+    "tools/check_consistency.py": "_plain_read",
     "scripts/verify.py": "_plain_read",
     "scripts/check_knowledge.py": "_plain_read",
     "scripts/install.py": "_install_spec",

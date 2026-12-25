@@ -18,7 +18,7 @@
 |---|---|---|
 | `_common.py` | 事件解析（`script` 仅 shell 类工具读取）、受保护路径判定、状态读写、审计（脱敏 + `cmd_len` + `rules` 规则层指纹） | 被其他脚本 import |
 | `shell_lex.py` | 引号/转义感知的词法层：分段、`Word` 模板与动态标记（活跃变量/命令替换/通配）、重定向目标；引号内字面量、bare 通配与活跃语法单一真源 | 被 cmd_policy/script_effects/fs_guard import |
-| `mode.py` | 末词判定（剥离 `<long_text_quote>` 引用块与成对代码围栏后的指令区，取指令区最后非空行做否定/疑问检查；围栏奇偶在剥离引用后的文本上检查；引号/中文引号只在指令区检查；`do` 标记仍按完整消息末尾匹配）、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；WorkBuddy 适配：`UserPromptSubmit` 用 `workbuddy:<sid>` 会话槽（无 `turn_id`，不绑轮次），`is_internal_continuation=true` 的内部续跑消息不改写槽、不输出上下文；`classify`/`explain` 只读诊断，plan 被拒原因附在注入上下文；触发摘要委托 `trigger_digest.py`；`hint` 为可注入短约束，`note` 仅人读不注入；上下文按消息分层：plan 基础含问答确认≠授权、挂起登记/摘要与验证档，改动类消息加结构判定契约（触发条件/根因/边界矩阵），检索类消息加外搜提醒，build 恒全量；交付可见性提醒（声称界面/编辑器可见须核对入口可达与目标可见）；发布提醒：仅当仓库根同时存在 `tools/release.py` 且 `tools/pending-patches.txt` 有非注释条目时，`UserPromptSubmit` 上下文追加一行待人工终端执行 `tools/release.py` 的提醒，下游仓库无 `tools/` 不触发，`release.py` 应用后清空清单提醒消失 | 用户消息到达时 |
+| `mode.py` | 末词判定（去尾空白后末词独立 `do` 或 `/do` → build，其余 plan；不做否定/问句/引号/围栏/长文本判断）、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；WorkBuddy 适配：`UserPromptSubmit` 用 `workbuddy:<sid>` 会话槽（无 `turn_id`，不绑轮次），`is_internal_continuation=true` 的内部续跑消息不改写槽、不输出上下文；`classify`/`explain` 只读诊断；触发摘要委托 `trigger_digest.py`；`hint` 为可注入短约束，`note` 仅人读不注入；上下文按消息分层：plan 基础含问答确认≠授权、挂起登记/摘要与验证档，改动类消息加结构判定契约（触发条件/根因/边界矩阵），检索类消息加外搜提醒，build 恒全量；交付可见性提醒（声称界面/编辑器可见须核对入口可达与目标可见） | 用户消息到达时 |
 | `trigger_digest.py` | 触发摘要单一预算渲染器（mode/doctor/check_knowledge 共用）：固定骨架（全部库 id + 精简尾注）后按优先级分配预算，hint 均衡水位分配（完整/截断 `…`/极少预算时显式省略并记录），再填 scope/actions/entry；返回 `text` 与 hint 覆盖元数据 | 被 mode/doctor/check_knowledge import |
 | `pending.py` | 会话挂起账本（状态目录 `pending.jsonl`）：遗留项/延后取舍/占位/限制/上游框架缺陷/被阻塞验证；plan 可用 `add`/`list`，`resolve`/`drop` 仅 build；摘要预算内优先全文，放不下改全部 `P-xxx[kind]` 短标签不丢编号 | 发现遗留/阻塞项或收尾时 |
 | `cmd_policy.py` | 命令分析：委托 `shell_lex` 分段/分词/重定向，动词 → 能力（read/write/delete/state/exec/eval/unknown）与写/删目标 | 被 gate / fs_guard import |
@@ -35,11 +35,9 @@
 
 ## 消息、补丁和并发
 
-粘贴英文日志后，另起一行写明中文执行要求，例如“请修复这个问题。do”。判定先剥离 `<long_text_quote>` 引用块与成对代码围栏，取剩余指令区的最后一个非空行检查中文否定/疑问与英文否定/助动词；围栏奇偶在剥离引用后的文本上检查，未闭合围栏仍判 plan；引号与中文引号只在指令区检查，词内撇号（如 `can't`）不计入引号配对；`do` 标记仍按完整消息末尾匹配。否定和疑问保留只读：中文先剥离非否定固定搭配（`不管`/`特别`/`别人`/`不错` 等）再按 `不`/`别`/`勿`/`禁止`/`是否`/`吗`/`?` 匹配，`不用`/`不必`/`不同步`/`不多做`/`不管用` 仍判 plan。判 plan 有原因码：`mode.py explain "<消息>"` 直接查看，宿主消息被拒时原因也会附在注入上下文。新会话槽只保留消息摘要哈希，不保存原话尾部。doctor 分列消息槽和工具审计，并按当前数据估算固定、常规和首轮注入字符数。
+`do` 只是启用 build 的标志：消息去尾空白后末词是独立 `do` 或 `/do` 即 build，其余一律 plan（不做否定/问句/引号/围栏/长文本判断）。`do` 标记区分大小写且不能被字母粘连，末尾句读（如 `do。`）不算标记。判 plan 的原因码只有 `empty` 与 `no-marker`：`mode.py explain "<消息>"` 可直接查看。新会话槽只保留消息摘要哈希，不保存原话尾部。doctor 分列消息槽和工具审计，并按当前数据估算固定、常规和首轮注入字符数。
 
 完整的 apply_patch 补丁即使用 command 字段传递，也只分析声明的增改删和移动目标。缺少目标或混入独立命令时拒绝。Shell 中的命令照常检查。Windows 读取中文文件可用 Get-Content -Encoding UTF8。已登记的 Python 入口支持 -X utf8，其他解释器参数仍按原策略处理。
-
-规则层补丁待人工终端应用时，`mode.py` 的 `UserPromptSubmit` 上下文追加一行发布提醒：仅当仓库根同时存在 `tools/release.py` 且 `tools/pending-patches.txt` 有非注释条目时触发，提醒待应用项数与人工终端命令 `py -3 tools/release.py`；下游仓库没有 `tools/` 不触发，`release.py` 应用后清空清单条目，提醒随之消失。清单缺失或读取异常按无提醒处理，不影响授权判定。
 
 pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关闭，再追加并同步。超时、重号、坏行会报错，先人工核对原始记录。锁文件可以保留，进程退出自动释放。不要让新旧版本同时写同一账本。
 
@@ -89,7 +87,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 网络红线对仅指向本机回环（`127.0.0.1`、`localhost`、`::1`）的 HTTP 客户端命令放行（仅非 plan 且非依赖安装）；含 `@` 的伪装与外网目标照常拒绝。
 删除红线按分段解析：一次可点名多个具体文件；禁止目录、通配符、递归、受保护路径；重定向（如 `2>/dev/null`）与后续 `; ls dir` 不再影响删除目标判定。
 
-**plan 是单向门**：`mode.py` 本身在受保护路径里，agent 在 plan 与 build 下都无法改动治理文件。出口只有两个——用户下一条以 `do`（或 `/do`）结尾的消息（`UserPromptSubmit` 重设），或人工在终端执行 `mode.py set`（会写成通配会话 `*`）。该只读约束同样适用于源仓库自举与升级：改 `agent/hook` 由人工终端应用补丁（`tools/apply_hook_patch.py`）或人工编辑；`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 下只做 `--only docs` 与文档数据。
+**plan 是单向门**：`mode.py` 本身在受保护路径里，agent 在 plan 与 build 下都无法改动治理文件。出口只有两个——用户下一条以 `do`（或 `/do`）结尾的消息（`UserPromptSubmit` 重设），或人工在终端执行 `mode.py set`（会写成通配会话 `*`）。该只读约束同样适用于源仓库自举与升级：改 `agent/hook` 由人工终端 `git apply <补丁>` 后运行 `tools/release.py`，或人工编辑；`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 下只做 `--only docs` 与文档数据。
 
 ## 事件约定
 
