@@ -37,7 +37,7 @@ READ_SIMPLE = {
     "test-path", "resolve-path", "get-filehash", "get-command", "get-process",
     "select-object", "sort-object", "where-object", "measure-object",
     "format-table", "format-list", "convertto-json",
-    "date", "get-date", "netstat",
+    "date", "get-date", "netstat", "javap",
     "true", "false", ":",
 }
 
@@ -59,7 +59,12 @@ EXEC_VERBS = {"python", "python3", "py", "node", "ruby", "perl", "php",
 POSIX_SHELL_VERBS = {"bash", "sh", "zsh", "dash", "cmd"}
 
 GIT_READ_SUBCMDS = {"status", "log", "diff", "show", "describe", "rev-parse",
-                    "ls-files", "blame"}
+                    "ls-files", "blame", "check-ignore"}
+
+# xargs 的带值选项：解析被调命令前先跳过选项与其值（-0/-r/-t/-p 无值）。
+XARGS_VALUE_FLAGS = {"-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a",
+                     "--max-args", "--max-procs", "--replace", "--delimiter",
+                     "--eof", "--max-lines", "--max-chars", "--arg-file"}
 
 CONTROL_FLOW_WORDS = {
     "for", "while", "until", "if", "case", "select", "function",
@@ -551,6 +556,71 @@ def _finalize_targets(info: dict, env: dict) -> None:
     info["unresolved_raw"] = unresolved_raw
 
 
+def _xargs_cap(args: list) -> str:
+    """xargs 后接的显式命令为只读白名单命令时按只读处理；否则保持拒绝。"""
+    i = 0
+    while i < len(args):
+        raw = args[i]
+        if getattr(raw, "is_dynamic", lambda: False)():
+            return "unknown"
+        a = strip_quotes(raw).strip()
+        low = a.lower()
+        if low in XARGS_VALUE_FLAGS:
+            i += 2
+            continue
+        if low.startswith("-"):
+            i += 1
+            continue
+        break
+    if i >= len(args):
+        return "unknown"
+    raw = args[i]
+    if getattr(raw, "is_dynamic", lambda: False)():
+        return "unknown"
+    verb = verb_of(strip_quotes(raw))
+    if verb in READ_SIMPLE or verb == "find":
+        return "read"
+    return "unknown"
+
+
+def _ps_block_cap(seg: str, cwd: str = None, env: dict = None) -> str:
+    """PowerShell ForEach-Object 脚本块：块内全部命令只读才按只读处理。"""
+    start, end = seg.find("{"), seg.rfind("}")
+    if start < 0 or end <= start:
+        return "unknown"
+    inner = seg[start + 1:end].strip()
+    if not inner:
+        return "read"
+    sub = analyze(inner)
+    if sub.get("ok") and sub.get("segments") and sub.get("all_read"):
+        return "read"
+    return "unknown"
+
+
+def _merge_ps_blocks(segs: list) -> list:
+    """把跨管道断开的 PowerShell 脚本块（`{... | ...}`）合并回同一段再分类。"""
+    out, i = [], 0
+    while i < len(segs):
+        s = segs[i]
+        low = s.strip().lower()
+        if ("{" in s and "}" not in s
+                and (low.startswith("foreach-object") or low.startswith("where-object")
+                     or low.startswith("select-object"))):
+            parts = [s]
+            i += 1
+            while i < len(segs):
+                parts.append(segs[i])
+                if "}" in segs[i]:
+                    i += 1
+                    break
+                i += 1
+            out.append(" | ".join(parts))
+        else:
+            out.append(s)
+            i += 1
+    return out
+
+
 def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
     parsed = L.parse_segment(seg)
     tokens = parsed["tokens"]
@@ -649,6 +719,10 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
             cap = "read"
     elif verb in READ_SIMPLE:
         cap = "read"
+    elif verb == "xargs":
+        cap = _xargs_cap(args)
+    elif verb == "foreach-object":
+        cap = _ps_block_cap(seg, cwd, env)
     else:
         cap = "unknown"
 
@@ -671,6 +745,7 @@ def analyze(cmd: str) -> dict:
     segs = split_segments(cmd)
     if segs is None:
         return {"ok": False, "segments": [], "all_read": False}
+    segs = _merge_ps_blocks(segs)
     cwd = str(C.repo_root())
     env = {}
     stack = []

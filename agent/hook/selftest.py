@@ -450,7 +450,8 @@ def _():
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
-    for cmd in ("git branch", "git branch -a", "git remote -v", "git diff HEAD~1"):
+    for cmd in ("git branch", "git branch -a", "git remote -v", "git diff HEAD~1",
+                "git check-ignore -v a.txt"):
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
@@ -462,6 +463,20 @@ def _():
     code, rule, _, _ = gate.decide({"tool": "run_command",
                                     "tool_input": {"command": cmd}}, mode="plan")
     eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    for cmd in (
+            "Get-ChildItem agent/docs/export | ForEach-Object {Get-Content -Encoding UTF8 $_.FullName | Select-String \"^# \"}",
+            "find editor -name \"*.java\" | xargs wc -l | sort -n | tail -30",
+            "javap -cp x.jar -c com.A | sed -n 1,5p",
+            "git check-ignore -v a.txt"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    for cmd in ("ForEach-Object {Remove-Item a.txt}",
+                "xargs rm -f",
+                "find . -name x | xargs rm"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
 
 
 @case("35 do 支持中文句读分隔与 /do，只认末词标记")
@@ -2247,6 +2262,38 @@ def _():
         if need not in out3:
             raise AssertionError("doctor 挂起项输出缺 %s：%s" % (need, out3))
 
+    # 两代轮转读取、--denies --group 聚合与 --json 输出
+    rotated = TMP / "audit.1.jsonl"
+    old_recs = [
+        {"tool": "Bash", "mode": "plan", "decision": "deny", "rule": "R-PLAN-SHELL",
+         "reason": "轮转拒绝", "host": True, "session": "s",
+         "cmd": "grep -n foo bar.txt", "cmd_len": 18,
+         "rules": "oldrev000001", "ts": "2026-12-18T09:00:00"},
+        {"tool": "Bash", "mode": "plan", "decision": "allow", "rule": "",
+         "reason": "", "host": True, "session": "s", "cmd": "ls", "cmd_len": 2,
+         "rules": "oldrev000001", "ts": "2026-12-18T09:01:00"},
+    ]
+    rotated.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in old_recs) + "\n",
+        encoding="utf-8")
+    proc4 = subprocess.run(
+        [sys.executable, str(HERE / "doctor.py"), "--denies", "--group", "--last", "0"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    out4 = proc4.stdout or ""
+    for need in ("拒绝/异常聚合：3 条", "按命令形态", "只读命令误拒候选：1 条",
+                 "grep -n foo bar.txt"):
+        if need not in out4:
+            raise AssertionError("doctor --denies --group 输出缺 %s：%s" % (need, out4))
+    proc5 = subprocess.run(
+        [sys.executable, str(HERE / "doctor.py"), "--stats", "--denies", "--json"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    data = json.loads(proc5.stdout or "{}")
+    if data.get("stats", {}).get("total") != 5:
+        raise AssertionError("doctor --json 两代统计应为 5：%s" % proc5.stdout)
+    if len(data.get("denies", {}).get("records", [])) != 3:
+        raise AssertionError("doctor --json 拒绝记录应为 3：%s" % proc5.stdout)
+    rotated.unlink()
+
 
 @case("78 触发摘要统一预算渲染：多库长 hint 不静默丢弃，矩阵边界不丢库")
 def _():
@@ -3005,6 +3052,15 @@ def _():
             raise AssertionError("feedback 调用次数分布与会话数不一致：%r" % agg)
         if not agg.get("hosts"):
             raise AssertionError("feedback 缺宿主分布：%r" % agg)
+        rep_out = io.StringIO()
+        with contextlib.redirect_stdout(rep_out):
+            rc = FB.cmd_report(argparse.Namespace(since=""))
+        rep_text = rep_out.getvalue()
+        if rc != 0 or "使用反馈数据底稿" not in rep_text or "事件数" not in rep_text:
+            raise AssertionError("feedback report 输出异常：%r" % rep_text)
+        import cmd_policy as CP
+        if not CP.analyze("py -3 agent/hook/feedback.py report --since 2026-12-25")["all_read"]:
+            raise AssertionError("feedback report 应判定为只读")
         # 传入 cfg 时 feedback_write 不二次读配置
         cfg_ok = {**C.DEFAULT_CONFIG, "feedback_enabled": True}
         with patch.object(C, "load_config", side_effect=AssertionError("不应二次读配置")):

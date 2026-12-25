@@ -370,7 +370,7 @@ def _feedback_spec(args: list, env: dict) -> dict:
     sub = first_positional(args, value_flags=("--since", "--out"))
     if not sub:
         return {"cap": "exec"}
-    if sub in ("summary", "status"):
+    if sub in ("summary", "status", "report"):
         return {"cap": "read", "subcmd": sub}
     if sub == "export":
         vals, _flags = parse_cli(args[1:], value_flags=("--out",), bool_flags=("--include-cmd",))

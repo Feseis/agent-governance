@@ -28,8 +28,8 @@
 | `script_effects.py` | 治理脚本效果单一真源（子命令/写面/选项解析/脚本身份） | 被 cmd_policy 调用 |
 | `proc_guard.py` | 长时进程登记与残留检查（running/exited/stale 状态机） | 被 gate 调用 / 收尾时手动 |
 | `selftest.py` | 107 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
-| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy 用户级 `settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`/`--feedback`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
-| `feedback.py` | 自反馈事件流只读聚合 `summary`（按宿主/会话工具调用次数/四类诊断）、`status` 与 `export --out` 导出（默认不含命令摘要） | 复盘反馈、收尾统计 |
+| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy 用户级 `settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`/`--feedback`/`--group`/`--json`（只读，不写状态；读 `audit.1.jsonl`+`audit.jsonl` 两代） | 装完、怀疑没生效、复盘反馈时 |
+| `feedback.py` | 自反馈事件流只读聚合 `summary`（按宿主/会话工具调用次数/四类诊断）、`report`（M-001 反馈数据底稿 Markdown）、`status` 与 `export --out` 导出（默认不含命令摘要） | 复盘反馈、收尾统计 |
 | `host_runtime.py` | Codex 宿主观察事件适配与诊断归并（PermissionRequest/PostToolUse/SubagentStart/SessionStart，只读摘要注入） | Codex 宿主调用时 |
 | `sqlite_ro.py` | 受控只读 sqlite 查询（URI `mode=ro` + `query_only` + authorizer 仅允许读；单条 SQL、拒绝点命令与写函数、行数上限）；plan/build 只读放行 | 需要只读取数时（替代直接 `sqlite3`） |
 
@@ -46,7 +46,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 1. 事件里没有工具名 → 拒绝（`R-GATE-NOEVENT`）。
 2. 只读工具 → 放行。带动作语义的宿主工具（如 `Schedule`）只放行白名单 action（`get`/`list`），其余按写工具；动作缺失按未知处理。
 3. 命令分析（`cmd_policy.analyze`）：按引号感知分段，剥离重定向与空设备（`/dev/null`、`nul`），得到每段能力：
-   - `read`：只读动词/子命令（文件查看、git 只读子命令、PowerShell 只读 cmdlet、白名单治理脚本等）；
+   - `read`：只读动词/子命令（文件查看、git 只读子命令含 `check-ignore`、PowerShell 只读 cmdlet、`javap`、`xargs` 后接只读白名单命令、`ForEach-Object` 脚本块内全部只读、白名单治理脚本等）；
    - `write`：显式写/变更命令、写向真实文件的重定向、只读动词的写出口（`sort -o`、`uniq <in> <out>`、`xxd in outfile`、`git --output`）；
    - `delete`：删除类动词；
    - `state`：治理脚本写状态/改模式或执行条目命令（`mode.py set/reset`、`proc_guard check/record/clear`、`ai_doc check --verify`）；
@@ -81,8 +81,8 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 - POSIX shell / cmd 包装器（Codex 常见 `bash -lc "…"`、`sh -c …`、`cmd /c …`）：同样解包后交回 `analyze()`，仅内层全只读才判 `read`；脚本文件、`-s`、裸解释器、`cmd /k` 与嵌套包装器维持 `exec`。不解包会让 plan 下所有只读命令被拒，闸门等于失效。
 - 补丁式写工具（Codex `apply_patch`）：从补丁文本的 `*** Add|Update|Delete File:` 与 `*** Move to:` 取真实写/删目标，按目标判定受保护路径与删除红线；只对名字含 `patch` 的工具生效，`Write/Edit` 正文里出现补丁文本不算目标。
 
-`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符，并记录 `cmd_len`（原始长度，判断是否截断）；`reason` 写入前同样脱敏（≤300）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；`cmd` 是摘要不是完整命令日志，拒绝复核依赖 `reason` 里的决定性目标/片段。复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹分布）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N]`；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
-静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed，解释器执行时保留受保护路径行内扫描）；PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；对抗式绕过请用 OS/容器沙箱。
+`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符，并记录 `cmd_len`（原始长度，判断是否截断）；`reason` 写入前同样脱敏（≤300）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；`cmd` 是摘要不是完整命令日志，拒绝复核依赖 `reason` 里的决定性目标/片段。复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹/日期/指纹×规则分布，读 `audit.1.jsonl`+`audit.jsonl` 两代）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N] [--group]`（`--group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果）；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
+静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed，解释器执行时保留受保护路径行内扫描）；PowerShell `ForEach-Object` 脚本块仅在块内命令全部只读时放行（跨管道断开的 `{... | ...}` 先合并再判定），其他 PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；`xargs` 仅后接只读白名单命令时放行；对抗式绕过请用 OS/容器沙箱。
 `ai_doc.py` 在 plan 下只放行 `--read-only` 形式；非 `--read-only` 的只读子命令在 build 放行。
 `scripts/verify.py`、`scripts/check_knowledge.py` 属诊断脚本，放行；`python -c`、任意自定义脚本、`sh -c` 不静态判定为只读（设计拒绝，需进入 build）。
 网络红线对仅指向本机回环（`127.0.0.1`、`localhost`、`::1`）的 HTTP 客户端命令放行（仅非 plan 且非依赖安装）；含 `@` 的伪装与外网目标照常拒绝。
@@ -167,7 +167,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 
 本版 Codex 接线将授权绑定到 UserPromptSubmit 和 PreToolUse 中的会话、轮次标识。缺少标识、不同轮次或冲突的消息均按 plan 处理。PermissionRequest 只记录请求，PostToolUse 只记录宿主报告，输出和审批未知时留空。诊断只关联同一调用标识，不从允许、权限模式或接线文件推断实际权限。运行状态无法写入时从宿主输出查看失败。SubagentStart 与压缩后的 SessionStart 只注入只读摘要。宿主接线变更需人工复核并重新信任。
 
-运行 python agent/hook/doctor.py --diagnostic 查看版本化证据。--stats 与 --denies 继续读取规则分布和拒绝原因，旧审计仍可读取。
+运行 python agent/hook/doctor.py --diagnostic 查看版本化证据。--stats 与 --denies 继续读取规则分布和拒绝原因，旧审计仍可读取；--group 按规则/指纹/命令形态聚合拒绝并标出只读命令误拒候选，--json 输出结构化结果，二者都读 `audit.1.jsonl` 与 `audit.jsonl` 两代。
 
 ## 宿主工具覆盖检查
 
@@ -225,6 +225,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 - `feedback.py summary [--since ...]`（`doctor.py --feedback` 同源）：按类型、宿主（`adapter`）、消息判定、拒绝规则、工具、按会话工具调用次数（`calls_by_session`/`call_counts`：会话数/总调用/均值/最大/分布桶）聚合；诊断分未触发、工具未覆盖、记录丢失、过期未核对、宿主异常。
 - 诊断边界：`lost` 只统计 audit 两代窗口内（`ts >= 最早 audit 时间`）仍查不到对应 `call` 的 policy 事件；窗口外或无 audit 文件/无有效 ts 计入 `expired`，不误报丢失。`untriggered` 仅当有 prompt 无 policy 且最新 prompt 之后存在 `host=true` 审计记录时为 1；纯文本轮不误报（仅降级提示）。旧事件无 `session` 不计入会话调用分布。
 - `feedback.py export --out <文件> [--include-cmd]` 写文件（人工终端或 build）；默认不含命令摘要。
+- `feedback.py report [--since ...]`（只读）输出 M-001 反馈数据底稿 Markdown：事件数、宿主、消息判定、拒绝规则、工具调用、会话调用分布与诊断；审计聚合与误拒候选另跑 `doctor.py --stats --denies --group`。`cmd_digest` 为脱敏后的命令摘要（默认截断 120 字符，仍可能含业务路径，回传前人工确认）。
 - `readonly_tools` 只扩展 consult 放行面，不能降级已知 write/shell/delegate 工具；`delegate_readonly_adapters` 仅在实测委托内部仍触发 `PreToolUse` 时登记。
 
 ## 排障
@@ -232,6 +233,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 - 被拒但不知道原因：gate 加 `--explain` 运行、`mode.py explain "<消息>"` 看判 plan 的原因码，或在 `audit.jsonl` 里搜 `"decision":"deny"`。
 - 怀疑根本没接上：`python agent/hook/doctor.py`。
 - 看放行/拒绝统计：`python agent/hook/doctor.py --stats`。
+- 看拒绝聚合与误拒候选：`python agent/hook/doctor.py --denies --group --since <时间窗>`（`--json` 取结构化结果，读两代审计）。
 - 判定过严：先跑 `selftest.py`，确认是用例没覆盖还是规则写错。
 - 临时放开网络：`mode.py set --msg "... do" --allow-download`，或改 `config.json` 的 `allow_network`。
 

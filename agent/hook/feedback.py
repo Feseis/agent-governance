@@ -252,6 +252,49 @@ def cmd_summary(args) -> int:
     return 0
 
 
+def cmd_report(args) -> int:
+    """只读输出 M-001 反馈数据底稿（Markdown）：统计自动生成，判断由模型补充。"""
+    since = ""
+    if args.since:
+        since = _since_arg(args.since)
+        if not since:
+            print("[feedback] --since 格式应为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]",
+                  file=sys.stderr)
+            return 2
+    events = load_events(since)
+    info = aggregate(events)
+    print("# 使用反馈数据底稿（自动生成，只读）")
+    print("")
+    print("- 时间窗：%s" % (("自 %s" % since) if since else "全部"))
+    print("- 事件数：%d" % info["events"])
+    print("- 按类型：`%s`" % json.dumps(info["by_kind"], ensure_ascii=False))
+    if info.get("hosts"):
+        print("- 宿主：`%s`" % json.dumps(info["hosts"], ensure_ascii=False))
+    if info["prompts_by_mode"]:
+        print("- 消息判定：`%s`" % json.dumps(info["prompts_by_mode"], ensure_ascii=False))
+    if info["prompts_by_rule"]:
+        print("- 判定原因：`%s`" % json.dumps(info["prompts_by_rule"], ensure_ascii=False))
+    if info["policy_by_decision"]:
+        print("- 工具判定：`%s`" % json.dumps(info["policy_by_decision"], ensure_ascii=False))
+    if info["denies_by_rule"]:
+        print("- 拒绝规则：`%s`" % json.dumps(info["denies_by_rule"], ensure_ascii=False))
+    if info["tools"]:
+        print("- 工具调用：`%s`" % json.dumps(info["tools"], ensure_ascii=False))
+    cc = info.get("call_counts") or {}
+    if cc.get("sessions"):
+        print("- 会话调用：%d 个会话 / %d 次调用，均值 %.1f，最大 %d；分布 `%s`" % (
+            cc["sessions"], cc["calls"], cc["avg"], cc["max"],
+            json.dumps(cc["distribution"], ensure_ascii=False)))
+    diag = info["diagnosis"]
+    print("- 诊断：未触发=%d 工具未覆盖=%d 记录丢失=%d 过期未核对=%d 宿主异常=%d" % (
+        diag["untriggered"], len(diag["uncovered"]), diag["lost"],
+        diag.get("expired", 0), len(diag["host_errors"])))
+    print("")
+    print("> 审计拒绝聚合与只读命令误拒候选另跑：")
+    print("> `py -3 agent/hook/doctor.py --stats --denies --group --since <时间窗>`")
+    return 0
+
+
 def cmd_status(_args) -> int:
     cfg = C.load_config()
     base = C.state_dir(create=False) / C.FEEDBACK_DIR
@@ -306,6 +349,9 @@ def main() -> int:
     s.set_defaults(func=cmd_summary)
     st = sub.add_parser("status", help="只读查看反馈记录状态")
     st.set_defaults(func=cmd_status)
+    rp = sub.add_parser("report", help="只读输出 M-001 反馈数据底稿（Markdown）")
+    rp.add_argument("--since", default="")
+    rp.set_defaults(func=cmd_report)
     e = sub.add_parser("export", help="导出事件（默认不含命令摘要）")
     e.add_argument("--out", required=True)
     e.add_argument("--since", default="")

@@ -141,63 +141,252 @@ def _audit_records(path: Path, since: str = "", rules: str = "") -> list:
     return out
 
 
-def audit_stats(sd: Path, since: str = "", rules: str = "") -> int:
-    path = Path(sd) / C.AUDIT_NAME
-    if not path.exists():
-        print("还没有审计记录")
-        return 0
-    records = _audit_records(path, since, rules)
+def _audit_sources(sd: Path) -> list:
+    """审计文件按旧→新排列：轮转文件 audit.1.jsonl 在前，当前 audit.jsonl 在后。"""
+    base = Path(sd)
+    return [p for p in (base / "audit.1.jsonl", base / C.AUDIT_NAME) if p.exists()]
+
+
+def _all_audit_records(sd: Path, since: str = "", rules: str = "") -> list:
+    """读轮转与当前两代审计；同一行重复出现时只计一次。"""
+    out, seen = [], set()
+    for path in _audit_sources(sd):
+        for raw, rec in _audit_records(path, since, rules):
+            if raw in seen:
+                continue
+            seen.add(raw)
+            out.append((raw, rec))
+    return out
+
+
+def stats_data(sd: Path, since: str = "", rules: str = "") -> dict:
+    """审计统计的结构化结果（--stats 与 --json 共用）。"""
+    records = _all_audit_records(sd, since, rules)
     decisions = defaultdict(int)
     by_rule = defaultdict(int)
     by_rev = defaultdict(int)
+    by_day = defaultdict(int)
+    cross = defaultdict(int)
     for _raw, rec in records:
         d = rec.get("decision") or "unknown"
         decisions[d] += 1
+        rev = rec.get("rules") or "(无指纹/旧规则层)"
+        by_rev[rev] += 1
+        day = str(rec.get("ts") or "")[:10] or "(无时间)"
+        by_day[day] += 1
         if d in ("deny", "error"):
-            by_rule[rec.get("rule") or "(无规则名)"] += 1
-        by_rev[rec.get("rules") or "(无指纹/旧规则层)"] += 1
+            rule = rec.get("rule") or "(无规则名)"
+            by_rule[rule] += 1
+            cross[(rev, rule)] += 1
+    return {
+        "total": len(records),
+        "allow": decisions.get("allow", 0),
+        "deny": decisions.get("deny", 0),
+        "error": decisions.get("error", 0),
+        "by_rule": dict(sorted(by_rule.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_rules": dict(sorted(by_rev.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_day": dict(sorted(by_day.items())),
+        "denies_by_rules_rule": [
+            {"rules": rev, "rule": rule, "count": n}
+            for (rev, rule), n in sorted(cross.items(),
+                                         key=lambda kv: (-kv[1], kv[0][0], kv[0][1]))
+        ],
+    }
+
+
+def audit_stats(sd: Path, since: str = "", rules: str = "") -> int:
+    if not _audit_sources(sd):
+        print("还没有审计记录")
+        return 0
+    data = stats_data(sd, since, rules)
     scope = []
     if since:
         scope.append("自 %s" % since)
     if rules:
         scope.append("指纹 %s" % rules)
     print("审计统计：%d 条%s" % (
-        len(records), ("（%s）" % "，".join(scope)) if scope else ""))
+        data["total"], ("（%s）" % "，".join(scope)) if scope else ""))
     print("  放行 %d / 拒绝 %d / 异常 %d" % (
-        decisions.get("allow", 0), decisions.get("deny", 0), decisions.get("error", 0)))
-    if by_rule:
+        data["allow"], data["deny"], data["error"]))
+    if data["by_rule"]:
         print("按规则：")
-        for rule, n in sorted(by_rule.items(), key=lambda kv: (-kv[1], kv[0])):
+        for rule, n in data["by_rule"].items():
             print("  %-24s %d" % (rule, n))
-    if by_rev:
+    if data["by_rules"]:
         current = C.rules_rev()
         print("按规则指纹：")
-        for rev, n in sorted(by_rev.items(), key=lambda kv: (-kv[1], kv[0])):
+        for rev, n in data["by_rules"].items():
             tag = "（当前）" if rev == current else "（旧规则层）"
             print("  %-24s %d%s" % (rev, n, tag))
+    if data["by_day"]:
+        print("按日期：")
+        for day, n in data["by_day"].items():
+            print("  %-24s %d" % (day, n))
+    if data["denies_by_rules_rule"]:
+        print("按指纹×规则（拒绝/异常）：")
+        for item in data["denies_by_rules_rule"]:
+            print("  %-16s %-24s %d" % (item["rules"], item["rule"], item["count"]))
     return 0
 
 
-def audit_denies(sd: Path, since: str = "", rules: str = "", last: int = 20) -> int:
-    path = Path(sd) / C.AUDIT_NAME
-    if not path.exists():
+def _segments_of(cmd: str, P) -> list:
+    """引号感知分段（委托 cmd_policy/shell_lex）；失败返回空列表。"""
+    try:
+        segs = P.split_segments(cmd)
+    except Exception:
+        return []
+    return [str(s).strip() for s in (segs or []) if str(s).strip()]
+
+
+def _cmd_shape(cmd: str) -> str:
+    """命令形态：跳过前导 cd/赋值段后的首个动词（小写），用于拒绝聚类。"""
+    text = (cmd or "").strip()
+    if not text:
+        return "(无命令)"
+    try:
+        import cmd_policy as P
+        parts = _segments_of(text, P)
+    except Exception:
+        parts = []
+    if not parts:
+        parts = [p.strip() for p in re.split(r"\|\||&&|[|;\n]", text) if p.strip()]
+    for seg in parts:
+        m = re.match(r"([A-Za-z_][\w.-]*)", seg)
+        verb = m.group(1).lower() if m else ""
+        if verb in ("cd", "pushd", "set-location", "sl") or re.match(
+                r"^[A-Za-z_][A-Za-z0-9_]*=", seg):
+            continue
+        return verb or seg[:24]
+    return "(无命令)"
+
+
+def _readonly_lead(cmd: str) -> bool:
+    """整条命令（跳过前导 cd/赋值）是否各段都落在只读白名单，用于标记误拒候选。"""
+    text = (cmd or "").strip()
+    if not text or "$(" in text or "`" in text:
+        return False
+    if re.search(r"(?im)(^|[;&|]\s*)(for|if|while|until|switch|function|try|catch)\b",
+                 text):
+        return False
+    try:
+        import cmd_policy as P
+    except Exception:
+        return False
+    write_words = r"(?i)\b(remove-item|rm|del|erase|set-content|out-file|add-content|clear-content|move-item|copy-item|new-item|mkdir|rename-item|tee-object|sed\s+-i)\b"
+    if re.search(write_words, text):
+        return False
+    extra_verbs = {"sort", "uniq", "find", "javap", "foreach-object"}
+    extra_git = {"check-ignore"}
+    parts = _segments_of(text, P)
+    if not parts:
+        return False
+    for seg in parts:
+        m = re.match(r"([A-Za-z_][\w.-]*)(.*)", seg, re.S)
+        if not m:
+            return False
+        verb = m.group(1).lower()
+        rest = m.group(2)
+        if verb in ("cd", "pushd", "set-location", "sl") or re.match(
+                r"^[A-Za-z_][A-Za-z0-9_]*=", seg):
+            continue
+        if verb == "git":
+            words = [t for t in rest.split() if not t.startswith("-")]
+            if not (words and (words[0].lower() in P.GIT_READ_SUBCMDS
+                               or words[0].lower() in extra_git)):
+                return False
+        elif verb == "xargs":
+            words = [t for t in rest.split() if not t.startswith("-")]
+            if not (words and (words[0].lower() in P.READ_SIMPLE
+                               or words[0].lower() in extra_verbs)):
+                return False
+        elif verb == "find":
+            if re.search(r"(?i)(-delete|-exec\s+(rm|del|remove-item))", rest):
+                return False
+        elif verb == "sed":
+            if any(t == "-i" or t.startswith("--in-place") for t in rest.split()):
+                return False
+        elif verb not in P.READ_SIMPLE and verb not in extra_verbs:
+            return False
+    return True
+
+
+def denies_data(sd: Path, since: str = "", rules: str = "", last: int = 20,
+                group: bool = False) -> dict:
+    """拒绝/异常记录的结构化结果（--denies 与 --json 共用）。"""
+    records = [(raw, rec) for raw, rec in _all_audit_records(sd, since, rules)
+               if rec.get("decision") in ("deny", "error")]
+    shown = records[-last:] if last > 0 else records
+    items = []
+    for _raw, rec in shown:
+        items.append({
+            "ts": rec.get("ts") or "", "decision": rec.get("decision") or "",
+            "rule": rec.get("rule") or "", "rules": rec.get("rules") or "",
+            "mode": rec.get("mode") or "", "tool": rec.get("tool") or "",
+            "cmd": rec.get("cmd") or "", "reason": rec.get("reason") or "",
+        })
+    out = {"total": len(records), "records": items}
+    if group:
+        by_rule = defaultdict(int)
+        by_rev = defaultdict(int)
+        by_shape = defaultdict(int)
+        suspects = []
+        for _raw, rec in records:
+            rule = rec.get("rule") or "(无规则名)"
+            by_rule[rule] += 1
+            by_rev[rec.get("rules") or "(无指纹/旧规则层)"] += 1
+            cmd = rec.get("cmd") or ""
+            by_shape[_cmd_shape(cmd)] += 1
+            if rule in ("R-PLAN-SHELL", "R-PLAN-CMD") and _readonly_lead(cmd):
+                suspects.append({
+                    "ts": rec.get("ts") or "", "rule": rule,
+                    "rules": rec.get("rules") or "", "cmd": cmd[:160],
+                })
+        out["group"] = {
+            "by_rule": dict(sorted(by_rule.items(), key=lambda kv: (-kv[1], kv[0]))),
+            "by_rules": dict(sorted(by_rev.items(), key=lambda kv: (-kv[1], kv[0]))),
+            "by_shape": dict(sorted(by_shape.items(), key=lambda kv: (-kv[1], kv[0]))),
+            "readonly_suspects": suspects,
+        }
+    return out
+
+
+def audit_denies(sd: Path, since: str = "", rules: str = "", last: int = 20,
+                 group: bool = False) -> int:
+    if not _audit_sources(sd):
         print("还没有审计记录")
         return 0
-    records = [(raw, rec) for raw, rec in _audit_records(path, since, rules)
-               if rec.get("decision") in ("deny", "error")]
-    if not records:
+    data = denies_data(sd, since, rules, last, group)
+    if not data["total"]:
         print("无拒绝/异常记录")
         return 0
-    shown = records[-last:] if last > 0 else records
-    print("拒绝/异常记录：过滤后 %d 条，显示 %d 条" % (len(records), len(shown)))
-    for _raw, rec in shown:
-        print("  %s | %s | %s | mode=%s | rules=%s | cmd_len=%s" % (
-            rec.get("ts") or "-", rec.get("decision") or "-",
-            rec.get("rule") or "-", rec.get("mode") or "-",
-            rec.get("rules") or "(无指纹)", rec.get("cmd_len") or "-"))
-        if rec.get("reason"):
+    if group:
+        g = data["group"]
+        print("拒绝/异常聚合：%d 条" % data["total"])
+        print("按规则：")
+        for rule, n in g["by_rule"].items():
+            print("  %-24s %d" % (rule, n))
+        print("按规则指纹：")
+        for rev, n in g["by_rules"].items():
+            print("  %-24s %d" % (rev, n))
+        print("按命令形态：")
+        for shape, n in g["by_shape"].items():
+            print("  %-24s %d" % (shape, n))
+        suspects = g["readonly_suspects"]
+        print("只读命令误拒候选：%d 条" % len(suspects))
+        for item in suspects:
+            print("  %s | %s | %s | %s" % (
+                item["ts"], item["rule"], item["rules"] or "(无指纹)", item["cmd"]))
+        return 0
+    shown = data["records"]
+    print("拒绝/异常记录：过滤后 %d 条，显示 %d 条" % (data["total"], len(shown)))
+    for rec in shown:
+        print("  %s | %s | %s | mode=%s | rules=%s" % (
+            rec["ts"] or "-", rec["decision"] or "-",
+            rec["rule"] or "-", rec["mode"] or "-",
+            rec["rules"] or "(无指纹)"))
+        if rec["reason"]:
             print("      reason: %s" % rec["reason"])
-        if rec.get("cmd"):
+        if rec["cmd"]:
             print("      cmd: %s" % rec["cmd"])
     return 0
 
@@ -218,6 +407,10 @@ def main() -> int:
                    help="只读输出版本化宿主证据；空值表示未知")
     p.add_argument("--feedback", action="store_true",
                    help="只读输出自反馈事件摘要与四类诊断（未触发/未覆盖/记录丢失/宿主异常）")
+    p.add_argument("--group", action="store_true",
+                   help="按规则/指纹/命令形态聚合拒绝记录，并标出只读命令误拒候选（配合 --denies）")
+    p.add_argument("--json", dest="as_json", action="store_true",
+                   help="以 JSON 输出 --stats/--denies 结果")
     args = p.parse_args()
 
     since = ""
@@ -262,11 +455,21 @@ def main() -> int:
         return feedback_mod.cmd_summary(argparse.Namespace(since=since))
     if args.stats or args.denies:
         sd_stats = C.state_dir(create=False)
+        last = 20 if args.last is None else args.last
+        if args.as_json:
+            out = {}
+            if args.stats:
+                out["stats"] = stats_data(sd_stats, since=since, rules=args.rules)
+            if args.denies:
+                out["denies"] = denies_data(sd_stats, since=since, rules=args.rules,
+                                            last=last, group=args.group)
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0
         if args.stats:
             audit_stats(sd_stats, since=since, rules=args.rules)
         if args.denies:
             audit_denies(sd_stats, since=since, rules=args.rules,
-                         last=(20 if args.last is None else args.last))
+                         last=last, group=args.group)
         return 0
 
     ok = True
