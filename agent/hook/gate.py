@@ -62,7 +62,7 @@ GIT_WRAPPER_VERBS = {"powershell", "pwsh", "cmd"}
 
 
 def _git_policy_deny(seg: dict, mode: str = "plan"):
-    """git 策略：默认不推送（plan 拒 push）；build 授权后允许普通 push；force/remote/rewrite 仍拒。"""
+    """git 策略：plan 拒 push；build 允许普通 push（自动 commit 后直接 push）；force/remote/rewrite 仍拒。"""
     verb = (seg.get("verb") or "").lower()
     raw = (seg.get("raw") or "")[:120]
     if verb == "git":
@@ -78,8 +78,8 @@ def _git_policy_deny(seg: dict, mode: str = "plan"):
                         "强制推送仍由用户决定，agent 不执行 force push：%s" % raw,
                         "普通 push 可在 build 授权轮执行；force push 请用户在人工终端执行")
             return (C.DENY, "R-GIT-PUSH",
-                    "默认不推送，需用户消息末词 do 授权后执行 git push：%s" % raw,
-                    "当前为 plan（默认不推送）；用户消息末词加 do 后再推送")
+                    "plan 下不推送；自动 commit 后直接 push 在 build 授权轮执行：%s" % raw,
+                    "当前为 plan（只读）；用户消息末词加 do 进入 build 后自动 commit 并直接 push")
         if sub.startswith("remote ") and sub.split(" ", 1)[1] in GIT_REMOTE_MUTATIONS:
             return (C.DENY, "R-GIT-REMOTE",
                     "禁止修改 git 远端配置：%s" % raw,
@@ -115,8 +115,8 @@ def _git_policy_deny(seg: dict, mode: str = "plan"):
                         "普通 push 可在 build 授权轮执行；force push 请用户在人工终端执行")
             else:
                 return (C.DENY, "R-GIT-PUSH",
-                        "默认不推送，需用户消息末词 do 授权后执行 git push：%s" % raw,
-                        "当前为 plan（默认不推送）；用户消息末词加 do 后再推送")
+                        "plan 下不推送；自动 commit 后直接 push 在 build 授权轮执行：%s" % raw,
+                        "当前为 plan（只读）；用户消息末词加 do 进入 build 后自动 commit 并直接 push")
         if GIT_REMOTE_RAW_RE.search(raw_text):
             return (C.DENY, "R-GIT-REMOTE",
                     "禁止修改 git 远端配置：%s" % raw,

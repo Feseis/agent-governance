@@ -53,7 +53,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
    - `exec`：任意脚本与解释器（`python -c`、未知 `-m` 模块、自定义脚本、`sh -c` 等）；
    - `eval`：含 `$(`、反引号、`<(`、`>(` 等命令替换；
    - `unknown`：其他；引号未闭合直接判为解析失败（fail-closed）。
-3b. git 策略（默认不推送）：plan 下 `git push` 拒绝（`R-GIT-PUSH`）；build 下普通 `git push` 放行，force push（`--force`/`-f`/`--force-with-lease`）仍拒（`R-GIT-PUSH`）；`git remote add/remove/rm/rename/set-url/set-branches/set-head/prune` 拒绝（`R-GIT-REMOTE`）；`git reset`、`git checkout/restore/switch`（`-b`/`-c` 创建分支豁免）、`git stash`（`list`/`show` 豁免）、`git apply/merge/rebase/cherry-pick/revert/clean/am` 拒绝（`R-GIT-REWRITE`）；powershell/cmd 包装段做同样规则的字符串兜底。`git add`/`git commit` 等本地操作在 build 放行。
+3b. git 策略：plan 下 `git push` 拒绝（`R-GIT-PUSH`）；build 下普通 `git push` 放行（自动 commit 后直接 push），force push（`--force`/`-f`/`--force-with-lease`）仍拒（`R-GIT-PUSH`）；`git remote add/remove/rm/rename/set-url/set-branches/set-head/prune` 拒绝（`R-GIT-REMOTE`）；`git reset`、`git checkout/restore/switch`（`-b`/`-c` 创建分支豁免）、`git stash`（`list`/`show` 豁免）、`git apply/merge/rebase/cherry-pick/revert/clean/am` 拒绝（`R-GIT-REWRITE`）；powershell/cmd 包装段做同样规则的字符串兜底。`git add`/`git commit` 等本地操作在 build 放行。
 4. 状态写判定（所有模式）：命中 `state` 段即拒（`R-STATE-WRITE`），状态与条目 verify 只由宿主事件、人工终端或 CI 管理。
 5. 未解析写目标判定：`write` 段的写目标含变量动态展开、通配或命令替换时拒（`R-UNRESOLVED-TARGET`），原因指出动词与未解析目标片段；同命令内 `VAR=字面量` / PowerShell `$var = 字面量` 可静态传播。heredoc/here-string 数据区不当作写目标；PowerShell `-Value`/`-Encoding` 等选项值与 `{...}`/`@(...)`/`@{...}`/类型字面量等表达式不作为写目标（`Set-Content -Path x -Value "{@(...)[$i]}"` 放行，`-Path $ROOT/x` 仍拒）；`bash <<EOF` 等交给解释器执行的正文仍保留受保护路径行内扫描；plan 下含数据区的命令维持 fail-closed（`R-PLAN-SHELL`）。
 5b. 挂起账本写限制：build 下 `pending.py add --kind proposed|todo` 拒绝（`R-PENDING-PROPOSED`），跨轮待办直接 `ai_doc.py new --kind todo` 或 `promote-pending`；plan 仍可登记 `proposed`。
