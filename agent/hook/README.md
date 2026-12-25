@@ -60,10 +60,10 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 6. 受保护路径判定（所有模式）：只读段永远放行；`write`/`delete` 段只看声明或解析出的真实写入/删除/移动目标；`exec`/`eval`/`unknown` 段看命令里的路径参数（build 下 `exec`/`eval` 另做行内路径字样兜底）。路径按 realpath 比较，覆盖 `..`、反斜杠、盘符、大小写、8.3 短名与符号链接/junction。命中即拒（`R-PLAN-PROTECTED` / `R-PROTECTED`）。`protected_paths` 配置优先：即使对白名单脚本，真实写目标落在受保护范围仍拒。plan 下含控制流（`for/while/if` 等）的命令先归因 `R-PLAN-SHELL`（控制流提示），不再被循环头/体里的路径字样误判 `R-PLAN-PROTECTED`；build 下仍保留受保护路径 token 兜底。
 7. plan 模式下：
    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
-   - 已知写命令（gradle/git 写/pip/curl 等）→ 拒绝（`R-PLAN-CMD`）；
+   - 已知写/安装命令（gradle 构建、git 写、pip/npm 等依赖安装）→ 拒绝（`R-PLAN-CMD`）；
    - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only`，控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；PowerShell 管道别名 `select`（`select Name` / `select -Last 22` / `select -First 10`）仅当参数为只读属性名或 Select-Object 参数时归一为 `select-object` 只读，POSIX `select x in ...; do ... done` 仍按控制流拒绝；拒绝原因附命中分段（控制流段或首个非只读段，截断 120 字符）；
-   - 未知工具 → 拒绝（`R-PLAN-UNKNOWN`）。
-8. 删除红线、网络红线（与模式无关）。
+   - `Agent`/`DeferExecuteTool`/`SendMessage`/`TeamCreate` 等委托类默认放行（plan/build 都可用），子代理内部工具沿用同一会话模式；`mcp__*` 等未知工具仍拒绝（`R-PLAN-UNKNOWN`）。
+8. 删除红线；联网只限制依赖安装/拉取（`pip/npm/apt/git clone|fetch|pull` 等未授权仍拒 `R-NET-NOAUTH`）；HTTP 访问资料（curl/iwr/irm/WebFetch 等）默认放行，写盘/上传按普通写操作处理。
 9. 登记长时进程，放行。
 
 所有拒绝的 hint 末尾附统一动作：被拒即停，不拆命令、不换工具/语言重试，说明原因与方案，仅需写入或执行时申请 `do`。
@@ -81,11 +81,11 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 - POSIX shell / cmd 包装器（Codex 常见 `bash -lc "…"`、`sh -c …`、`cmd /c …`）：同样解包后交回 `analyze()`，仅内层全只读才判 `read`；脚本文件、`-s`、裸解释器、`cmd /k` 与嵌套包装器维持 `exec`。不解包会让 plan 下所有只读命令被拒，闸门等于失效。
 - 补丁式写工具（Codex `apply_patch`）：从补丁文本的 `*** Add|Update|Delete File:` 与 `*** Move to:` 取真实写/删目标，按目标判定受保护路径与删除红线；只对名字含 `patch` 的工具生效，`Write/Edit` 正文里出现补丁文本不算目标。
 
-`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符，并记录 `cmd_len`（原始长度，判断是否截断）；`reason` 写入前同样脱敏（≤300）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；`cmd` 是摘要不是完整命令日志，拒绝复核依赖 `reason` 里的决定性目标/片段。复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹/日期/指纹×规则分布，读 `audit.1.jsonl`+`audit.jsonl` 两代）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N] [--group]`（`--group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果）；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
+`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符；feedback 的 `policy` 事件另存 `reason`、`hint`、`tool_kind`、`cmd_full` 与 `cmd_len`（`cmd_digest` 兼容保留）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹/日期/指纹×规则分布，读 `audit.1.jsonl`+`audit.jsonl` 两代）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N] [--group]`（`--group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果）；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
 静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed，解释器执行时保留受保护路径行内扫描）；PowerShell `ForEach-Object` 脚本块仅在块内命令全部只读时放行（跨管道断开的 `{... | ...}` 先合并再判定），其他 PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；`xargs` 仅后接只读白名单命令时放行；对抗式绕过请用 OS/容器沙箱。
 `ai_doc.py` 在 plan 下只放行 `--read-only` 形式；非 `--read-only` 的只读子命令在 build 放行。
 `scripts/verify.py`、`scripts/check_knowledge.py` 属诊断脚本，放行；`python -c`、任意自定义脚本、`sh -c` 不静态判定为只读（设计拒绝，需进入 build）。
-网络红线对仅指向本机回环（`127.0.0.1`、`localhost`、`::1`）的 HTTP 客户端命令放行（仅非 plan 且非依赖安装）；含 `@` 的伪装与外网目标照常拒绝。
+网络策略：资料访问（curl/wget/Invoke-WebRequest/iwr/irm 等只读请求，含外网）默认放行，plan/build 都可用（写盘 `-o`/`-OutFile`、上传/POST 按写操作判定）；依赖安装与拉取仍需 `--allow-download` 或 `allow_network`。`gh` 仅只读子命令（auth status、repo/pr/issue/release/run view|list）、`node --version`、`du`、`tasklist` 等纳入只读白名单。
 删除红线按分段解析：一次可点名多个具体文件；禁止目录、通配符、递归、受保护路径；重定向（如 `2>/dev/null`）与后续 `; ls dir` 不再影响删除目标判定。
 
 **plan 是单向门**：`mode.py` 本身在受保护路径里，agent 在 plan 与 build 下都无法改动治理文件。出口只有两个——用户下一条以 `do`（或 `/do`）结尾的消息（`UserPromptSubmit` 重设），或人工在终端执行 `mode.py set`（会写成通配会话 `*`）。该只读约束同样适用于源仓库自举与升级：改 `agent/hook` 由人工终端 `git apply <补丁>` 后运行 `tools/release.py`，或人工编辑；`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 下只做 `--only docs` 与文档数据。
@@ -180,8 +180,8 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 | `Read` / `Grep` / `Glob` / `Write` / `Edit` / `Shell` | 是 | 按规则放行或拒绝；Shell 在审计中记作 `RunCommand` |
 | `DeleteFile` | **否** | plan 下也可删除文件，**删除红线与 plan 写保护存在绕过缺口** |
 | `TodoWrite` | 否 | 只改待办列表，不碰文件系统，风险低 |
-| `Agent` | 否（外层） | 可启动子代理；子代理内部的 `Write` 等工具仍会触发 hook 并被拒 |
-| `DeferExecuteTool` | 未测 | plan 下 gate 拒绝；build 下可委托延迟工具，需限制其文件写类 MCP |
+| `Agent` | 否（外层） | plan/build 都放行；子代理内部工具沿用同一会话模式（未覆盖宿主的内部写靠宿主沙箱/审批兜底） |
+| `DeferExecuteTool` | 未测 | plan/build 都按委托类放行；内部工具是否触发 hook 需宿主兜底 |
 | `Schedule` | 是 | 仅 `action=get/list` 在 plan 放行；`create/update/pause/resume/delete/trigger` 仅 build |
 
 对未覆盖的写/删工具：在宿主侧禁用，或用 OS 只读权限/容器沙箱隔离；不要只依赖 hook。
@@ -206,7 +206,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 |---|---|
 | `modes/s-<hash>.json` | 每个会话一个槽：`{mode, msg_sha, session_id, ts, host_prompt, authorized_download}` |
 | `modes/manual.json` | 人工终端通配槽（`session_id="*"`） |
-| `config.json` | `{mode_ttl_min, allow_network, protected_paths, proc_nopid_stale_hours, proc_retention_days}`；`mode_ttl_min: 0` = 不按时间过期；无 pid 登记超 `proc_nopid_stale_hours`（默认 2）标 stale 默认忽略，`exited/stale` 超 `proc_retention_days`（默认 30）保存时清理 |
+| `config.json` | `{mode_ttl_min, allow_network, protected_paths, proc_nopid_stale_hours, proc_retention_days, feedback_enabled, feedback_retention_days, feedback_max_mb, feedback_capture_cmd, feedback_capture_prompt, readonly_tools}`；`mode_ttl_min: 0` = 不按时间过期；无 pid 登记超 `proc_nopid_stale_hours`（默认 2）标 stale 默认忽略，`exited/stale` 超 `proc_retention_days`（默认 30）保存时清理 |
 | `audit.jsonl` | 每次判定的追加日志（含放行，带 mode / rule / host / session 会话指纹 / cmd 命令摘要，超过 2MB 轮转） |
 | `procs.json` | 登记的进程 |
 
@@ -220,13 +220,13 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 
 ## 自反馈事件流与诊断
 
-`_common.feedback_write()` 在判定热路径静默追加 `<state_dir>/feedback/events-YYYY-MM-DD.jsonl`，只记哈希与脱敏摘要、不记消息原文；默认开启，`config.json` 用 `feedback_enabled`、`feedback_retention_days`（默认 30 天）、`feedback_max_mb`（默认 20MB，当天文件不删）、`feedback_capture_cmd`（默认记脱敏命令摘要）控制。事件类型：`prompt`/`mode`/`policy`/`observe`/`error`；`policy` 带 `adapter`、`session` 指纹与 `auth_source`（`slot`/`manual`/`none`，手工 `--mode` 另带 `override`）。
+`_common.feedback_write()` 在判定热路径静默追加 `<state_dir>/feedback/events-YYYY-MM-DD.jsonl`，默认记录脱敏摘要与用户消息上下文（`feedback_capture_prompt` 可关；本地状态目录，不入库）；默认开启，`config.json` 用 `feedback_enabled`、`feedback_retention_days`（默认 30 天）、`feedback_max_mb`（默认 20MB，当天文件不删）、`feedback_capture_cmd`（默认记脱敏命令摘要）、`feedback_capture_prompt`（默认记脱敏用户消息全文）控制。事件类型：`prompt`/`mode`/`policy`/`observe`/`error`；`policy` 带 `adapter`、`session` 指纹、`auth_source`（`slot`/`manual`/`none`）、`tool_kind`、`reason`、`hint`、`cmd_digest`、`cmd_full`（≤4000 字符）与 `cmd_len`；`prompt` 带 `prompt_text`（默认开启）；`observe` 带 `session`、`rules`、`exit_code`。写失败/裁剪计数记在 `feedback/.health.json`（best-effort）。
 
-- `feedback.py summary [--since ...]`（`doctor.py --feedback` 同源）：按类型、宿主（`adapter`）、消息判定、拒绝规则、工具、按会话工具调用次数（`calls_by_session`/`call_counts`：会话数/总调用/均值/最大/分布桶）聚合；诊断分未触发、工具未覆盖、记录丢失、过期未核对、宿主异常。
+- `feedback.py summary [--since ...] [--json]`（`doctor.py --feedback` 同源）：按类型、宿主（`adapter`）、消息判定、拒绝规则、工具、按会话工具调用次数（`calls_by_session`/`call_counts`：会话数/总调用/均值/最大/分布桶）聚合；诊断分未触发、工具未覆盖、记录丢失、过期未核对、宿主异常。
 - 诊断边界：`lost` 只统计 audit 两代窗口内（`ts >= 最早 audit 时间`）仍查不到对应 `call` 的 policy 事件；窗口外或无 audit 文件/无有效 ts 计入 `expired`，不误报丢失。`untriggered` 仅当有 prompt 无 policy 且最新 prompt 之后存在 `host=true` 审计记录时为 1；纯文本轮不误报（仅降级提示）。旧事件无 `session` 不计入会话调用分布。
-- `feedback.py export --out <文件> [--include-cmd]` 写文件（人工终端或 build）；默认不含命令摘要。
-- `feedback.py report [--since ...]`（只读）输出 M-001 反馈数据底稿 Markdown：事件数、宿主、消息判定、拒绝规则、工具调用、会话调用分布与诊断；审计聚合与误拒候选另跑 `doctor.py --stats --denies --group`。`cmd_digest` 为脱敏后的命令摘要（默认截断 120 字符，仍可能含业务路径，回传前人工确认）。
-- `readonly_tools` 只扩展 consult 放行面，不能降级已知 write/shell/delegate 工具；`delegate_readonly_adapters` 仅在实测委托内部仍触发 `PreToolUse` 时登记。
+- `feedback.py export --out <文件> [--include-cmd] [--include-context]` 写文件（人工终端或 build）；默认不含命令摘要/上下文，`--include-context` 才带 `prompt_text`。
+- `feedback.py denies [--since ...] [--group] [--json]`（只读）按规则/指纹/工具/原因聚合拒绝事件；`report [--since ...] [--json]`（只读）输出 M-001 反馈数据底稿；`status` 显示上下文开关、最近事件与健康计数。
+- `readonly_tools` 只扩展 consult 放行面，不能降级已知 write/shell/delegate 工具；委托类（Agent 等）已默认放行并继承会话模式，`delegate_readonly_adapters` 仅保留兼容配置。
 
 ## 排障
 
@@ -235,7 +235,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 - 看放行/拒绝统计：`python agent/hook/doctor.py --stats`。
 - 看拒绝聚合与误拒候选：`python agent/hook/doctor.py --denies --group --since <时间窗>`（`--json` 取结构化结果，读两代审计）。
 - 判定过严：先跑 `selftest.py`，确认是用例没覆盖还是规则写错。
-- 临时放开网络：`mode.py set --msg "... do" --allow-download`，或改 `config.json` 的 `allow_network`。
+- 依赖安装授权：`mode.py set --msg "... do" --allow-download`，或改 `config.json` 的 `allow_network`；资料访问默认已放行，无需授权。
 
 ## 自检
 

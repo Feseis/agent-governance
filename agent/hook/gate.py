@@ -280,15 +280,8 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
         return (C.ALLOW, "", "", "")
     if kind == "consult":                    # 只读咨询/插件发现：不碰文件系统，plan 也放行
         return (C.ALLOW, "", "", "")
-    if kind == "delegate" and mode == "plan":
-        adapters = {str(a).strip().lower() for a in
-                    (config.get("delegate_readonly_adapters") or [])}
-        if C.host_adapter() in adapters:
-            return (C.ALLOW, "", "", "")
-        return _with_stop((C.DENY, "R-PLAN-UNKNOWN",
-                           "plan 模式下委托类工具需宿主覆盖验证或 do 授权（tool=%s）" % tool,
-                           "只读咨询/插件发现改用只读工具；宿主委托内部工具覆盖未验证时保持拒绝，"
-                           "或在 config.json 的 delegate_readonly_adapters 登记已验证适配器"))
+    if kind == "delegate":                   # 子代理/委托类默认放行；子代理内部工具沿用同一会话模式
+        return (C.ALLOW, "", "", "")
 
     guards = C.protected_guards(config)
     analysis = None

@@ -83,6 +83,7 @@ def main() -> int:
     meta = row.get("runtime") or {}
     C.feedback_write("observe", adapter=meta.get("adapter"), phase=args.event,
                      tool=row.get("tool"), call=meta.get("call"),
+                     session=row.get("session") or None, rules=row.get("rules"),
                      approval=meta.get("approval"), approval_result=meta.get("approval_result"),
                      execution=meta.get("execution"), exit_code=meta.get("exit_code"))
     output = {"systemMessage": failure} if failure else {}

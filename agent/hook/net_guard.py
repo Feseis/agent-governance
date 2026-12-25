@@ -1,4 +1,4 @@
-"""网络红线：未经显式授权不发起下载或依赖拉取。"""
+"""网络策略：访问资料默认放行；依赖安装/外网拉取默认需显式授权。"""
 from __future__ import annotations
 
 import re
@@ -70,10 +70,10 @@ def check(event: dict) -> tuple:
         pass
     if authorized(event):
         return None
-    if (C.matches_any(cmd, HTTP_PATTERNS)
-            and not C.matches_any(cmd, INSTALL_PATTERNS)
-            and loopback_target(cmd)):
-        return None
-    return (C.DENY, "R-NET-NOAUTH",
-            "未授权的网络/依赖下载",
-            "本机回环(127.0.0.1/localhost) HTTP 已放行；外网或依赖下载需授权：执行 mode.py set --msg '... do' --allow-download，或改 config.json 的 allow_network")
+    # 访问资料（HTTP 客户端请求）默认放行；写盘/上传由普通写操作与模式判定约束。
+    # 只有依赖安装/拉取仍需显式授权。
+    if C.matches_any(cmd, INSTALL_PATTERNS):
+        return (C.DENY, "R-NET-NOAUTH",
+                "未授权的依赖安装/拉取",
+                "依赖安装默认需授权：mode.py set --msg '... do' --allow-download，或改 config.json 的 allow_network；资料访问（curl/WebFetch 等）默认已放行")
+    return None

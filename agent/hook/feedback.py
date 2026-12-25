@@ -1,13 +1,14 @@
 """自反馈事件流：本地静默记录使用数据，供只读聚合与导出分析。
 
 事件写入由 `_common.feedback_write` 完成（判定热路径不 import 本模块），
-文件位于 `<state_dir>/feedback/events-YYYY-MM-DD.jsonl`，只记哈希与脱敏摘要，
-不记消息原文；默认开启，可在 `config.json` 用 `feedback_enabled: false` 关闭。
+文件位于 `<state_dir>/feedback/events-YYYY-MM-DD.jsonl`，默认记录脱敏摘要与用户消息上下文
+（`feedback_capture_prompt` 可关）；默认开启，可在 `config.json` 用 `feedback_enabled: false` 关闭。
 
 用法：
-  python agent/hook/feedback.py summary [--since YYYY-MM-DD[THH:MM]]
+  python agent/hook/feedback.py summary [--since YYYY-MM-DD[THH:MM]] [--json]
   python agent/hook/feedback.py status
-  python agent/hook/feedback.py export --out <文件> [--include-cmd]
+  python agent/hook/feedback.py export --out <文件> [--include-cmd] [--include-context]
+  python agent/hook/feedback.py denies [--since ...] [--group] [--json]
 
 summary/status 为只读；export 写文件，plan 下需 build 或人工终端执行。
 """
@@ -22,7 +23,7 @@ from pathlib import Path
 
 import _common as C
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def event_files() -> list:
@@ -213,6 +214,9 @@ def cmd_summary(args) -> int:
             return 2
     events = load_events(since)
     info = aggregate(events)
+    if getattr(args, "json", False):
+        print(json.dumps(info, ensure_ascii=False))
+        return 0
     print("自反馈摘要：%d 条事件%s" % (
         info["events"], ("（自 %s）" % since) if since else ""))
     print("  按类型：%s" % (json.dumps(info["by_kind"], ensure_ascii=False) if info["by_kind"] else "无"))
@@ -263,6 +267,10 @@ def cmd_report(args) -> int:
             return 2
     events = load_events(since)
     info = aggregate(events)
+    if getattr(args, "json", False):
+        print(json.dumps({"schema": SCHEMA_VERSION, "since": since, "summary": info},
+                         ensure_ascii=False))
+        return 0
     print("# 使用反馈数据底稿（自动生成，只读）")
     print("")
     print("- 时间窗：%s" % (("自 %s" % since) if since else "全部"))
@@ -308,9 +316,36 @@ def cmd_status(_args) -> int:
     print("反馈记录：%s" % ("开启" if cfg.get("feedback_enabled") is not False else "关闭"))
     print("  目录：%s（%s）" % (base, "存在" if base.is_dir() else "尚未创建"))
     print("  文件：%d 个，共 %d 字节" % (len(files), total))
-    print("  保留：%s 天 / %s MB；命令摘要：%s" % (
+    print("  保留：%s 天 / %s MB；命令摘要：%s；消息上下文：%s" % (
         cfg.get("feedback_retention_days"), cfg.get("feedback_max_mb"),
-        "开启" if cfg.get("feedback_capture_cmd", True) else "关闭"))
+        "开启" if cfg.get("feedback_capture_cmd", True) else "关闭",
+        "开启" if cfg.get("feedback_capture_prompt", True) else "关闭"))
+    latest = ""
+    for path in files:
+        try:
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(rec, dict) and str(rec.get("ts") or "") > latest:
+                    latest = str(rec.get("ts") or "")
+        except OSError:
+            continue
+    print("  最近事件：%s" % (latest or "无"))
+    health = base / C.FEEDBACK_HEALTH_NAME
+    if health.is_file():
+        try:
+            data = json.loads(health.read_text(encoding="utf-8"))
+            print("  健康：写失败 %s 次，裁剪 %s 个文件/%s 字节，最近错误=%s" % (
+                data.get("write_errors", 0), data.get("pruned_files", 0),
+                data.get("pruned_bytes", 0), data.get("last_error") or "无"))
+        except Exception:
+            print("  健康：文件不可读")
+    else:
+        print("  健康：无写入失败/裁剪记录")
     return 0
 
 
@@ -325,14 +360,22 @@ def cmd_export(args) -> int:
             print("[feedback] --since 格式应为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]", file=sys.stderr)
             return 2
     events = load_events(since)
+    def _strip(rec):
+        drop = {"cmd_digest", "cmd_full", "reason", "hint"}
+        if not args.include_context:
+            drop.add("prompt_text")
+        return {k: v for k, v in rec.items() if k not in drop}
+    if args.include_cmd:
+        kept = [e if args.include_context else
+                {k: v for k, v in e.items() if k != "prompt_text"} for e in events]
+    else:
+        kept = [_strip(e) for e in events]
     payload = {
         "schema": SCHEMA_VERSION,
         "exported_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "rules": C.rules_rev(),
         "summary": aggregate(events),
-        "events": events if args.include_cmd else [
-            {k: v for k, v in e.items() if k != "cmd_digest"} for e in events
-        ],
+        "events": kept,
     }
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -341,22 +384,82 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_denies(args) -> int:
+    """按规则/指纹/工具/原因聚合拒绝事件，供误拒排查。"""
+    since = ""
+    if getattr(args, "since", ""):
+        since = _since_arg(args.since)
+        if not since:
+            print("[feedback] --since 格式应为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]",
+                  file=sys.stderr)
+            return 2
+    events = load_events(since)
+    den = [e for e in events if e.get("kind") == "policy"
+           and e.get("decision") in ("deny", "error")]
+    by_rule, by_fp, by_tool, by_reason = (defaultdict(int), defaultdict(int),
+                                          defaultdict(int), defaultdict(int))
+    for e in den:
+        by_rule[e.get("rule") or "(无规则)"] += 1
+        by_fp[e.get("rules") or "(无指纹)"] += 1
+        by_tool[e.get("tool") or "(无工具)"] += 1
+        reason = str(e.get("reason") or e.get("rule") or "")
+        by_reason[reason[:120]] += 1
+    summary = {
+        "schema": SCHEMA_VERSION,
+        "since": since,
+        "events": len(events),
+        "denies": len(den),
+        "by_rule": dict(sorted(by_rule.items(), key=lambda kv: -kv[1])),
+        "by_fingerprint": dict(sorted(by_fp.items(), key=lambda kv: -kv[1])),
+        "by_tool": dict(sorted(by_tool.items(), key=lambda kv: -kv[1])),
+        "by_reason": dict(sorted(by_reason.items(), key=lambda kv: -kv[1])),
+        "recent": [
+            {k: e.get(k) for k in ("ts", "adapter", "session", "rules", "tool", "mode",
+                                   "rule", "reason", "hint", "cmd_full", "cmd_digest")
+             if e.get(k) is not None}
+            for e in den[-30:]
+        ],
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+    print("拒绝聚合：%d 条拒绝 / %d 条事件%s" % (
+        summary["denies"], summary["events"], ("（自 %s）" % since) if since else ""))
+    print("  按规则：%s" % json.dumps(summary["by_rule"], ensure_ascii=False))
+    print("  按指纹：%s" % json.dumps(summary["by_fingerprint"], ensure_ascii=False))
+    print("  按工具：%s" % json.dumps(summary["by_tool"], ensure_ascii=False))
+    for e in summary["recent"][-15:]:
+        cmd = e.get("cmd_full") or e.get("cmd_digest") or ""
+        print("  %s | %s | %s | %s | %s" % (
+            e.get("ts"), e.get("rules"), e.get("tool"), e.get("rule"),
+            str(cmd).replace("\n", " ")[:160]))
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="agent-kit 自反馈事件流", allow_abbrev=False)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("summary", help="只读聚合摘要与四类诊断")
     s.add_argument("--since", default="")
+    s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_summary)
     st = sub.add_parser("status", help="只读查看反馈记录状态")
     st.set_defaults(func=cmd_status)
     rp = sub.add_parser("report", help="只读输出 M-001 反馈数据底稿（Markdown）")
     rp.add_argument("--since", default="")
+    rp.add_argument("--json", action="store_true")
     rp.set_defaults(func=cmd_report)
-    e = sub.add_parser("export", help="导出事件（默认不含命令摘要）")
+    e = sub.add_parser("export", help="导出事件（默认不含命令摘要/上下文）")
     e.add_argument("--out", required=True)
     e.add_argument("--since", default="")
     e.add_argument("--include-cmd", dest="include_cmd", action="store_true")
+    e.add_argument("--include-context", dest="include_context", action="store_true")
     e.set_defaults(func=cmd_export)
+    dn = sub.add_parser("denies", help="只读聚合拒绝事件")
+    dn.add_argument("--since", default="")
+    dn.add_argument("--group", action="store_true")
+    dn.add_argument("--json", action="store_true")
+    dn.set_defaults(func=cmd_denies)
     args = p.parse_args()
     return args.func(args)
 

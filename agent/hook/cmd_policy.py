@@ -37,9 +37,12 @@ READ_SIMPLE = {
     "test-path", "resolve-path", "get-filehash", "get-command", "get-process",
     "select-object", "sort-object", "where-object", "measure-object",
     "format-table", "format-list", "convertto-json",
-    "date", "get-date", "netstat", "javap",
+    "date", "get-date", "netstat", "javap", "du", "tasklist",
     "true", "false", ":",
 }
+
+HTTP_READ_VERBS = {"curl", "wget", "invoke-webrequest", "iwr",
+                   "invoke-restmethod", "irm"}
 
 DELETE_VERBS = {"rm", "rmdir", "rd", "del", "erase", "remove-item", "ri",
                 "unlink", "trash-put"}
@@ -59,7 +62,7 @@ EXEC_VERBS = {"python", "python3", "py", "node", "ruby", "perl", "php",
 POSIX_SHELL_VERBS = {"bash", "sh", "zsh", "dash", "cmd"}
 
 GIT_READ_SUBCMDS = {"status", "log", "diff", "show", "describe", "rev-parse",
-                    "ls-files", "blame", "check-ignore"}
+                    "ls-files", "blame", "check-ignore", "count-objects"}
 
 # xargs 的带值选项：解析被调命令前先跳过选项与其值（-0/-r/-t/-p 无值）。
 XARGS_VALUE_FLAGS = {"-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a",
@@ -348,7 +351,8 @@ def _git_cap(args: list, env: dict) -> dict:
     if sub == "branch":
         if not tail:
             return {"cap": "read", "subcmd": low}
-        allowed = {"-a", "-r", "-v", "--all", "--list", "--show-current"}
+        allowed = {"-a", "-r", "-v", "-vv", "--all", "--list", "--show-current",
+                   "--verbose", "-av", "-rv", "-avv"}
         return {"cap": "read" if all(x in allowed for x in tail) else "unknown",
                 "subcmd": low}
     if sub == "remote":
@@ -364,9 +368,115 @@ def _git_cap(args: list, env: dict) -> dict:
             return {"cap": "read", "subcmd": subcmd}
         return {"cap": "unknown", "subcmd": subcmd}
     if sub == "config":
-        return {"cap": "read" if len(tail) >= 2 and tail[0] == "--get" else "unknown",
-                "subcmd": low}
+        if any(a in ("--add", "--replace-all", "--unset", "--unset-all",
+                     "--remove-section", "--rename-section", "--edit", "-e")
+               for a in tail):
+            return {"cap": "unknown", "subcmd": low}
+        readonly = ("--get", "--get-all", "--get-regexp", "--get-urlmatch",
+                    "--list", "-l")
+        if tail and (tail[0] in readonly or tail[0].startswith("--get=")
+                     or tail[0].startswith("--get-regexp=")):
+            return {"cap": "read", "subcmd": low}
+        return {"cap": "unknown", "subcmd": low}
     return {"cap": "unknown", "subcmd": low}
+
+
+def _gh_cap(args: list) -> str:
+    """gh 只读子命令白名单；其余（issue create、pr merge 等）仍未知。”"""
+    toks = [str(a) for a in args if not str(a).startswith("-")]
+    if not toks:
+        return "read" if any(str(a) in ("--version", "-h", "--help") for a in args) else "unknown"
+    pairs = {("auth", "status"), ("repo", "view"), ("repo", "list"),
+             ("pr", "view"), ("pr", "list"), ("pr", "status"),
+             ("issue", "view"), ("issue", "list"), ("release", "view"),
+             ("release", "list"), ("run", "view"), ("run", "list")}
+    if len(toks) >= 2 and (toks[0].lower(), toks[1].lower()) in pairs:
+        return "read"
+    return "unknown"
+
+
+def _node_cap(args: list) -> str:
+    """仅 node --version / -v 视为只读；执行脚本走 exec。”
+    """
+    if args and all(str(a) in ("--version", "-v") for a in args):
+        return "read"
+    return "exec"
+
+
+def _http_cap(verb: str, args: list, env: dict) -> dict:
+    """网络访问资料默认按只读；写盘/上传/POST 等按写操作处理。”
+
+    - curl 默认只读；-o/--output 等写文件目标作为显式写目标，-O 目标动态 unresolved；
+    - wget 默认下载到当前目录按写处理；--spider / -O - 为只读；
+    - Invoke-WebRequest / iwr / Invoke-RestMethod / irm 无 -OutFile/写方法时只读。
+    """
+    raw = [str(a) for a in args]
+    low = [a.lower() for a in raw]
+    write_flags = {"-o", "--output", "-T", "--upload-file", "-d", "--data",
+                   "--data-raw", "--data-binary", "--data-urlencode", "-F", "--form",
+                   "--cookie-jar", "-c", "--dump-header", "-D", "--trace",
+                   "--trace-ascii", "--stderr", "-K", "--config"}
+    if verb == "curl":
+        if any(a in write_flags for a in low):
+            targets, unresolved = [], False
+            i = 0
+            while i < len(args):
+                a = low[i]
+                if a in ("-o", "--output"):
+                    if i + 1 < len(args):
+                        val, unres = expand_target(args[i + 1], env or {})
+                        targets.append(val)
+                        unresolved = unresolved or unres
+                    else:
+                        unresolved = True
+                    i += 2
+                    continue
+                if a.startswith("--output="):
+                    val, unres = expand_target(raw[i].split("=", 1)[1], env or {})
+                    targets.append(val)
+                    unresolved = unresolved or unres
+                i += 1
+            if "-O" in [str(x) for x in args] or "--remote-name" in low:
+                unresolved = True
+            return {"cap": "write", "targets": targets, "unresolved": unresolved}
+        for i, a in enumerate(low):
+            if a in ("-x", "--request"):
+                method = low[i + 1] if i + 1 < len(low) else ""
+                if method not in ("get", "head", "options", ""):
+                    return {"cap": "write", "targets": []}
+            if a.startswith("--request="):
+                method = a.split("=", 1)[1]
+                if method not in ("get", "head", "options", ""):
+                    return {"cap": "write", "targets": []}
+        return {"cap": "read"}
+    if verb == "wget":
+        if "--spider" in low:
+            return {"cap": "read"}
+        for i, a in enumerate(low):
+            if a in ("-o", "--output-document") and i + 1 < len(low):
+                dest = raw[i + 1].strip().strip('"').strip("'")
+                if dest in ("-", "/dev/stdout"):
+                    return {"cap": "read"}
+                val, unres = expand_target(args[i + 1], env or {})
+                return {"cap": "write", "targets": [val], "unresolved": unres}
+        return {"cap": "write", "targets": []}
+    # PowerShell HTTP 客户端
+    if any(a in ("-outfile", "-infile", "-body", "--outfile") for a in low):
+        targets, unresolved = [], False
+        for i, a in enumerate(low):
+            if a in ("-outfile", "--outfile") and i + 1 < len(args):
+                val, unres = expand_target(args[i + 1], env or {})
+                targets.append(val)
+                unresolved = unresolved or unres
+        return {"cap": "write", "targets": targets, "unresolved": unresolved}
+    for i, a in enumerate(low):
+        if a == "-method" and i + 1 < len(low):
+            if low[i + 1] not in ("get", "head", "options"):
+                return {"cap": "write", "targets": []}
+        if a.startswith("-method="):
+            if a.split("=", 1)[1] not in ("get", "head", "options"):
+                return {"cap": "write", "targets": []}
+    return {"cap": "read"}
 
 
 def _sed_cap(args: list) -> str:
@@ -680,6 +790,13 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         spec = _git_cap([strip_quotes(a) for a in args], env)
         cap, declared, unresolved = spec.get("cap", "unknown"), spec.get("targets"), spec.get("unresolved", False)
         subcmd = spec.get("subcmd", "")
+    elif verb == "gh":
+        cap = _gh_cap(args)
+    elif verb == "node":
+        cap = _node_cap([str(a) for a in args])
+    elif verb in HTTP_READ_VERBS:
+        spec = _http_cap(verb, args, env)
+        cap, declared, unresolved = spec.get("cap", "unknown"), spec.get("targets"), spec.get("unresolved", False)
     elif verb in ("powershell", "pwsh"):
         cap = _powershell_cap(args, cwd, env)
     elif verb in POSIX_SHELL_VERBS:

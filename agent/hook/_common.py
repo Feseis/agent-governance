@@ -35,15 +35,16 @@ DEFAULT_CONFIG = {
     "protected_paths": [".git", "agent/hook", "agent/state"],
     "proc_nopid_stale_hours": 2,   # 无 pid 进程登记超过该时长视为 stale（默认忽略）
     "proc_retention_days": 30,     # exited/stale 记录保留天数，超过后保存时清理
-    # 自反馈事件流（本地、静默、可关）：只记哈希/摘要，不记消息原文
+    # 自反馈事件流（本地、静默、可关）：默认记录脱敏摘要与用户消息上下文
     "feedback_enabled": True,
     "feedback_retention_days": 30,
     "feedback_max_mb": 20,
     "feedback_capture_cmd": True,
+    "feedback_capture_prompt": True,   # 用户消息全文（本地状态目录，脱敏，不入库）
     # 人工终端维护的只读工具扩展白名单（插件/咨询类）；plan 下放行并记审计
     "readonly_tools": [],
-    # 已验证"委托内部工具仍触发 PreToolUse"的宿主适配器（如 ["workbuddy"]）；
-    # 为空时 Agent/DeferExecuteTool/SendMessage 在 plan 仍按未知拒绝
+    # 兼容保留：委托类（Agent/DeferExecuteTool/SendMessage）现默认放行并继承会话模式，
+    # 该配置不再参与判定（旧配置字段保留避免升级报错）
     "delegate_readonly_adapters": [],
 }
 
@@ -839,11 +840,36 @@ def audit(record: dict) -> str:
 
 
 FEEDBACK_DIR = "feedback"
+FEEDBACK_HEALTH_NAME = ".health.json"
+FEEDBACK_CMD_MAX = 4000
 
 
 def feedback_dir():
     """反馈事件目录（只读定位，不创建）。"""
     return state_dir(create=False) / FEEDBACK_DIR
+
+
+def _feedback_health_update(base: Path, **fields) -> None:
+    """更新反馈事件流健康计数（best-effort，失败静默，不影响判定）。"""
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        path = base / FEEDBACK_HEALTH_NAME
+        data = {}
+        if path.is_file():
+            try:
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except Exception:
+                data = {}
+        for key, value in fields.items():
+            if key in ("pruned_files", "write_errors") and isinstance(value, int):
+                data[key] = int(data.get(key) or 0) + value
+            else:
+                data[key] = value
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def _prune_feedback(base: Path, cfg: dict) -> None:
@@ -857,6 +883,7 @@ def _prune_feedback(base: Path, cfg: dict) -> None:
     today = "events-%s.jsonl" % time.strftime("%Y-%m-%d")
     files = sorted(base.glob("events-*.jsonl"))
     keep, total = [], 0
+    pruned_files, pruned_bytes = 0, 0
     for f in sorted(files, key=lambda p: p.name, reverse=True):
         try:
             size = f.stat().st_size
@@ -866,6 +893,8 @@ def _prune_feedback(base: Path, cfg: dict) -> None:
         if f.name != today and (not fresh or total + size > max_bytes):
             try:
                 f.unlink()
+                pruned_files += 1
+                pruned_bytes += size
             except OSError:
                 pass
             continue
@@ -874,9 +903,16 @@ def _prune_feedback(base: Path, cfg: dict) -> None:
     for f in files:
         if f not in keep and f.name != today:
             try:
+                size = f.stat().st_size
                 f.unlink()
+                pruned_files += 1
+                pruned_bytes += size
             except OSError:
                 pass
+    if pruned_files:
+        _feedback_health_update(base, pruned_files=pruned_files,
+                                pruned_bytes=pruned_bytes,
+                                last_pruned=time.strftime("%Y-%m-%dT%H:%M:%S"))
 
 
 def feedback_write(kind: str, cfg: dict = None, **fields) -> str:
@@ -897,6 +933,13 @@ def feedback_write(kind: str, cfg: dict = None, **fields) -> str:
             _prune_feedback(base, cfg)
         return ""
     except Exception as exc:
+        try:
+            base = state_dir(create=False) / FEEDBACK_DIR
+            _feedback_health_update(
+                base, write_errors=1, last_error_ts=time.strftime("%Y-%m-%dT%H:%M:%S"),
+                last_error=type(exc).__name__)
+        except Exception:
+            pass
         return "反馈记录不可写（%s）" % type(exc).__name__
 
 
@@ -936,19 +979,29 @@ def emit(code: int, rule: str = "", reason: str = "", hint: str = "",
         else:
             print("[agent-hook] " + failure, file=sys.stderr)
     cfg = cfg if isinstance(cfg, dict) else load_config()
+    try:
+        tool_kind = classify_tool(record["tool"], event or {}, cfg)
+    except Exception:
+        tool_kind = ""
+    capture_cmd = bool(cfg.get("feedback_capture_cmd", True))
     feedback_write(
         "policy",
         cfg=cfg,
         adapter=host_adapter(),
         tool=record["tool"],
+        tool_kind=tool_kind or None,
         mode=mode,
         decision=decision,
         rule=rule or None,
+        reason=(redact_text(reason)[:500] if reason else None),
+        hint=(redact_text(hint)[:500] if hint else None),
         auth_source=(auth or {}).get("source") if isinstance(auth, dict) else None,
         turn_bound=(auth or {}).get("turn_bound") if isinstance(auth, dict) else None,
         call=record["runtime"].get("call"),
         session=record["session"] or None,
-        cmd_digest=(redact_cmd(cmd, 120) if (cmd and cfg.get("feedback_capture_cmd", True)) else None),
+        cmd_digest=(redact_cmd(cmd, 120) if (cmd and capture_cmd) else None),
+        cmd_full=(redact_cmd(cmd, FEEDBACK_CMD_MAX) if (cmd and capture_cmd) else None),
+        cmd_len=(len(cmd) if cmd else None),
         rules=record["rules"],
     )
 

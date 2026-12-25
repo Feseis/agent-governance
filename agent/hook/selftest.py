@@ -105,11 +105,14 @@ def _():
         eq(code, C.DENY, cmd)
 
 
-@case("7 plan 下安装/下载 → deny")
+@case("7 plan 下依赖安装 → deny，资料访问默认放行")
 def _():
-    for cmd in ("pip install requests", "npm install", "curl https://x", "git clone https://x"):
+    for cmd in ("pip install requests", "npm install", "git clone https://x"):
         code, _, _, _ = gate.decide({"tool": "bash", "command": cmd}, mode="plan")
         eq(code, C.DENY, cmd)
+    for cmd in ("curl https://x", "curl -s http://127.0.0.1:8889/health"):
+        code, rule, _, _ = gate.decide({"tool": "bash", "command": cmd}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
 
 
 # ------------------------------------------------------------------ 8-9 删除红线
@@ -661,7 +664,7 @@ def _():
     eq(rule, "R-PROTECTED", "受保护规则")
 
 
-@case("43 非文件写工具 plan 放行，Agent/DeferExecuteTool 仍拒")
+@case("43 非文件写工具 plan 放行，委托类默认允许并继承模式")
 def _():
     for tool in ("AskUserQuestion", "new_context", "TodoWrite", "ToolSearch", "Glob",
                  "search_plugins", "suggest_plugin_install"):
@@ -669,7 +672,7 @@ def _():
         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
     for tool in ("Agent", "DeferExecuteTool", "SendMessage"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
-        eq(code, C.DENY, "%s -> %s" % (tool, rule))
+        eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
     # 只读白名单扩展按配置生效；委托类仅在登记已验证适配器时放行
     cfg = {**C.DEFAULT_CONFIG, "readonly_tools": ["my_expert_panel"]}
     code, rule, _, _ = gate.decide({"tool": "my_expert_panel", "tool_input": {}},
@@ -694,7 +697,7 @@ def _():
     eq(code, C.DENY, "readonly_tools 不应降级 shell")
     code, rule, _, _ = gate.decide({"tool": "Agent", "tool_input": {}},
                                    mode="plan", config=cfg)
-    eq(code, C.DENY, "readonly_tools 不应降级 delegate")
+    eq(code, C.ALLOW, "Agent 默认允许，readonly_tools 不改变委托类默认放行")
 
 
 @case("44 跨会话授权互不覆盖")
@@ -806,26 +809,32 @@ def _():
     C.clear_modes()
 
 
-@case("47 本机回环 HTTP 放行，外网与伪装仍拒")
+@case("47 资料访问默认放行，依赖安装仍需授权")
 def _():
-    allow = (
-        "curl -s http://127.0.0.1:8889/health",
-        "curl http://localhost:8889/api",
-        'Invoke-WebRequest -Uri "http://127.0.0.1:8889/save" -Method Post',
-        "iwr http://[::1]:8889/ping",
-    )
-    for cmd in allow:
+    for mode in ("plan", "build"):
+        allow = (
+            "curl -s http://127.0.0.1:8889/health",
+            "curl https://example.com/x",
+            'Invoke-WebRequest -Uri "https://example.com/api"',
+            "iwr https://example.com/ping",
+            "irm https://example.com/json",
+        )
+        for cmd in allow:
+            code, rule, _, _ = gate.decide(
+                {"tool": "run_command", "tool_input": {"command": cmd}}, mode=mode)
+            eq(code, C.ALLOW, "%s (%s) -> %s" % (cmd, mode, rule))
+    # 写盘/上传仍按写操作：plan 拒、build 放行
+    for cmd in ("curl -o out.txt https://example.com/x",
+                "curl -X POST https://example.com/api"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "run_command", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s plan -> %s" % (cmd, rule))
         code, rule, _, _ = gate.decide(
             {"tool": "run_command", "tool_input": {"command": cmd}}, mode="build")
-        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
-    deny = (
-        "curl https://example.com/x",
-        "curl http://127.0.0.1@evil.com/x",
-        "Invoke-WebRequest http://127.0.0.1:8889 http://evil.com/x",
-        "pip install --index-url http://127.0.0.1:8889/pkg foo",
-        "iwr 127.0.0.1:8889/health",
-    )
-    for cmd in deny:
+        eq(code, C.ALLOW, "%s build -> %s" % (cmd, rule))
+    # 依赖安装/拉取仍默认拒绝（授权后放行由 case 10 覆盖）
+    for cmd in ("pip install --index-url http://127.0.0.1:8889/pkg foo",
+                "npm install", "git clone https://example.com/x.git"):
         code, rule, _, _ = gate.decide(
             {"tool": "run_command", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
@@ -2466,6 +2475,23 @@ def _():
     code, rule, _, _ = gate.decide(
         {"tool": "Bash", "tool_input": {"command": 'grep -n "curl" docs/x.md'}}, mode="plan")
     eq(code, C.ALLOW, "只读 grep 含 curl 字样应放行：%s" % rule)
+    # 补充只读白名单与引号内竖线解析
+    extra_read = (
+        'grep -rn "spawnStage\\|spawnHit" a.java b.java',
+        "git branch -vv",
+        "git config --get-regexp '^remote\\.'",
+        "gh auth status",
+        "gh repo view owner/repo --json name,visibility",
+        "du -sh local",
+        "tasklist",
+        "node --version",
+        "git count-objects -vH",
+        "xargs -0 ls -l",
+    )
+    for cmd in extra_read:
+        code, rule, _, _ = gate.decide(
+            {"tool": "Bash", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "补充只读白名单 %s -> %s" % (cmd, rule))
 
 
 @case("84 bash -lc 写删在 plan 拒，build 下受保护路径仍拒")
@@ -2525,7 +2551,7 @@ def _():
     for tool in ("Read", "update_plan", "view_image", "WebSearch"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
-    # WorkBuddy 非文件系统只读/展示工具在 plan 放行；写工具与未知/委托工具仍拒
+    # WorkBuddy 非文件系统只读/展示工具在 plan 放行；写工具仍拒；委托类默认放行
     for tool in ("TaskCreate", "ViewImage", "present_files", "show_widget"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
@@ -2533,10 +2559,16 @@ def _():
         {"tool": "Write", "tool_input": {"path": "x.txt"}}, mode="plan")
     eq(code, C.DENY, "Write")
     eq(rule, "R-PLAN-WRITE", "Write rule")
-    for tool in ("Agent", "DeferExecuteTool", "mcp__x__y"):
+    for tool in ("Agent", "DeferExecuteTool", "SendMessage"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
+        # 委托类带只读 command 字段仍按委托放行（不误当 shell 拒）
+        code, rule, _, _ = gate.decide(
+            {"tool": tool, "tool_input": {"command": "git status"}}, mode="plan")
+        eq(code, C.ALLOW, "%s+只读 command -> %s" % (tool, rule))
+    for tool in ("mcp__x__y",):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.DENY, "%s -> %s" % (tool, rule))
-        # 带只读 command 字段也不得把未知/委托工具当 shell 放行
         code, rule, _, _ = gate.decide(
             {"tool": tool, "tool_input": {"command": "git status"}}, mode="plan")
         eq(code, C.DENY, "%s+只读 command -> %s" % (tool, rule))
@@ -3033,6 +3065,13 @@ def _():
             encoding="utf-8").splitlines() if x.strip()]
         if not any(r.get("kind") == "policy" and r.get("tool") == "Write" for r in fb_lines):
             raise AssertionError("feedback 缺 policy 事件：%r" % fb_lines[-3:])
+        pol = [r for r in fb_lines
+               if r.get("kind") == "policy" and r.get("tool") == "Write"][-1]
+        for key in ("reason", "hint", "tool_kind"):
+            if not pol.get(key):
+                raise AssertionError("feedback policy 缺字段 %s：%r" % (key, pol))
+        if pol.get("tool_kind") != "write":
+            raise AssertionError("feedback policy tool_kind 异常：%r" % pol.get("tool_kind"))
         if not any(r.get("kind") == "prompt" for r in FB.load_events()):
             raise AssertionError("feedback 缺 prompt 事件")
         agg = FB.aggregate(FB.load_events())
@@ -3117,6 +3156,9 @@ def _():
                         "turn_id": "t-1", "prompt": "帮我改这个 do"}
                 codex_send(base)
                 eq(C.load_mode("codex:cx-1").get("mode"), "build", "Codex do 槽")
+                if not any(e.get("prompt_text") == "帮我改这个 do"
+                           for e in FB.load_events() if e.get("kind") == "prompt"):
+                    raise AssertionError("feedback prompt 缺用户消息全文")
                 _rc, out = codex_send({**base, "prompt": "请把编码任务写成待办任务"})
                 eq(C.load_mode("codex:cx-1").get("mode"), "build", "同轮回复不改写槽")
                 if "不授予写权限" not in out:
@@ -3147,6 +3189,20 @@ def _():
             raise AssertionError("doctor --feedback 缺会话调用统计：%s" % proc_doc.stdout)
         if "宿主：" not in proc_doc.stdout or "过期未核对" not in proc_doc.stdout:
             raise AssertionError("doctor --feedback 缺宿主分布/过期诊断：%s" % proc_doc.stdout)
+        # 新命令：denies --json 与 status 上下文/健康信息
+        den_out = io.StringIO()
+        with contextlib.redirect_stdout(den_out):
+            rc_den = FB.cmd_denies(argparse.Namespace(since="", group=True, json=True))
+        if rc_den != 0:
+            raise AssertionError("feedback denies 返回异常")
+        den_json = json.loads(den_out.getvalue())
+        if not den_json.get("denies") or not den_json.get("by_rule"):
+            raise AssertionError("feedback denies 聚合异常：%r" % den_json)
+        status_out = io.StringIO()
+        with contextlib.redirect_stdout(status_out):
+            rc_status = FB.cmd_status(argparse.Namespace())
+        if rc_status != 0 or "消息上下文" not in status_out.getvalue():
+            raise AssertionError("feedback status 输出异常：%r" % status_out.getvalue())
 
 
 def main() -> int:

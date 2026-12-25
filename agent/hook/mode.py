@@ -264,11 +264,17 @@ def cmd_set(args) -> int:
     mode, rule = classify_detail(msg)
     change, web = message_profile(msg)
 
+    def _prompt_ctx():
+        """用户消息上下文（默认本地记录，config feedback_capture_prompt=false 可关）。"""
+        if not cfg.get("feedback_capture_prompt", True):
+            return {}
+        return {"prompt_text": C.redact_text(msg)}
+
     if via_stdin and not session:
         # 宿主没给会话标识：无法绑定授权，不写任何槽、不扰动其它会话
         C.feedback_write("prompt", cfg=cfg, adapter=C.host_adapter(), source="no_session",
                          msg_sha=C.sha12(msg), msg_len=len(msg), mode="plan",
-                         rule=rule, change=change, web=web)
+                         rule=rule, change=change, web=web, **_prompt_ctx())
         _emit_context("plan", via_stdin, triggers=_trigger_summary(),
                       auth_line="授权来源：无会话/轮次身份，未绑定授权（按 plan 处理）。")
         return C.ALLOW
@@ -281,7 +287,8 @@ def cmd_set(args) -> int:
         kept = prev.get("mode") or "plan"
         C.feedback_write("prompt", cfg=cfg, adapter="codex", session=C.sha12(session),
                          turn=C.sha12(turn), msg_sha=C.sha12(msg), msg_len=len(msg),
-                         mode=kept, rule="same-turn-reply", source="same_turn_reply")
+                         mode=kept, rule="same-turn-reply", source="same_turn_reply",
+                         **_prompt_ctx())
         _emit_context(kept, via_stdin, triggers=_trigger_summary(),
                       reason="判定原因：同轮问答/续跑回复不授予写权限（保持上一轮授权，只改变任务范围）。",
                       auth_line="授权来源：沿用同轮上一轮（%s）；本条回复不授予写权限。" % kept)
@@ -314,7 +321,7 @@ def cmd_set(args) -> int:
                      session=C.sha12(session) if session else None,
                      turn=C.sha12(turn) if turn else None, msg_sha=C.sha12(msg),
                      msg_len=len(msg), mode=mode, rule=rule, change=change, web=web,
-                     source="user", briefed=briefed)
+                     source="user", briefed=briefed, **_prompt_ctx())
     C.feedback_write("mode", cfg=cfg, adapter=C.host_adapter(),
                      session=C.sha12(stored_session) if stored_session else None,
                      turn=C.sha12(turn) if turn else None, mode=mode, rule=rule,
