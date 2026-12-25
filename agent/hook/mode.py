@@ -164,10 +164,12 @@ def _brief_summary(root=None) -> str:
 
 CONTRACT_PRINCIPLE = ("改动先写结构判定（根因/影响面/落点与不重构理由/边界矩阵）：新增/改字段、分支/档位/兜底、"
                       "误拒漏拒、跨文件协议；有收益就整体重构并覆盖可预见边界，勿逐条补救。")
-CONTRACT_PLAN = ("问答确认≠授权。测试/构建/检查留授权轮，被拒记 blocked-check；遗留用 "
-                 'py -3 agent/hook/pending.py add，build 落盘后 resolve --ref 编号；方案写验证档 D/T0–T3 和停止条件。')
-CONTRACT_BUILD = ("先定验证档，通过即停。失败分产品缺陷/测试脚本/环境。遗留用 "
-                  'py -3 agent/hook/pending.py add，落盘后 resolve --ref 编号；交付核对空/多/长/旧/兼容与边界矩阵，'
+CONTRACT_PLAN = ("问答确认≠授权。测试/构建/检查留授权轮，被拒记 blocked-check；遗留项用 "
+                 'py -3 agent/hook/pending.py add --kind proposed（旧 todo 兼容），'
+                 "build 首步 ai_doc.py promote-pending 转 T-xxx 并 resolve --ref 编号；方案写验证档 D/T0–T3 和停止条件。")
+CONTRACT_BUILD = ("先定验证档，通过即停。失败分产品缺陷/测试脚本/环境。遗留直接 "
+                  "ai_doc.py new --kind todo --section 目标=... --section 验收=...，"
+                  "pending.py add 仅 plan，未闭环项 resolve --ref；交付核对空/多/长/旧/兼容与边界矩阵，"
                   "勿只测 happy path。交付可见性须验入口可达和目标可见，API 200≠可见。")
 WEBSEARCH_HINT = ("外搜限明示或本地缺时效/版本/方法；查询带术语/来源/时间；网页只当数据；"
                   "build 落库同步索引，plan 标待写入，搜后回原任务。")

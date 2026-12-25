@@ -20,7 +20,7 @@
 | `shell_lex.py` | 引号/转义感知的词法层：分段、`Word` 模板与动态标记（活跃变量/命令替换/通配）、重定向目标；引号内字面量、bare 通配与活跃语法单一真源 | 被 cmd_policy/script_effects/fs_guard import |
 | `mode.py` | 末词判定（去尾空白后末词独立 `do` 或 `/do` → build，其余 plan；不做否定/问句/引号/围栏/长文本判断）、写会话槽、首轮 brief 摘要与每次消息的 `triggers.json` 触发摘要注入（`UserPromptSubmit`）；WorkBuddy 适配：`UserPromptSubmit` 用 `workbuddy:<sid>` 会话槽（无 `turn_id`，不绑轮次），`is_internal_continuation=true` 的内部续跑消息不改写槽、不输出上下文；`classify`/`explain` 只读诊断；触发摘要委托 `trigger_digest.py`；`hint` 为可注入短约束，`note` 仅人读不注入；上下文按消息分层：plan 基础含问答确认≠授权、挂起登记/摘要与验证档，改动类消息加结构判定契约（触发条件/根因/边界矩阵），检索类消息加外搜提醒，build 恒全量；交付可见性提醒（声称界面/编辑器可见须核对入口可达与目标可见） | 用户消息到达时 |
 | `trigger_digest.py` | 触发摘要单一预算渲染器（mode/doctor/check_knowledge 共用）：固定骨架（全部库 id + 精简尾注）后按优先级分配预算，hint 均衡水位分配（完整/截断 `…`/极少预算时显式省略并记录），再填 scope/actions/entry；返回 `text` 与 hint 覆盖元数据 | 被 mode/doctor/check_knowledge import |
-| `pending.py` | 会话挂起账本（状态目录 `pending.jsonl`）：遗留项/延后取舍/占位/限制/上游框架缺陷/被阻塞验证；plan 可用 `add`/`list`，`resolve`/`drop` 仅 build；摘要预算内优先全文，放不下改全部 `P-xxx[kind]` 短标签不丢编号 | 发现遗留/阻塞项或收尾时 |
+| `pending.py` | 会话挂起账本（状态目录 `pending.jsonl`）：`proposed`（plan 阶段待转正暂存，build 用 `ai_doc.py promote-pending` 转 T-xxx；旧 `todo` 兼容映射）/延后取舍/占位/限制/上游框架缺陷/被阻塞验证；plan 可用 `add`/`list`，`resolve`（须非空 `--ref`）/`drop` 仅 build，build 不新增 `proposed`/`todo`（`R-PENDING-PROPOSED`）；锁诊断区分打开失败（权限/占用，不可重试）与锁竞争超时（可重试）并保留 errno/winerror；摘要预算内优先全文，放不下改全部 `P-xxx[kind]` 短标签不丢编号 | 发现遗留/阻塞项或收尾时 |
 | `cmd_policy.py` | 命令分析：委托 `shell_lex` 分段/分词/重定向，动词 → 能力（read/write/delete/state/exec/eval/unknown）与写/删目标 | 被 gate / fs_guard import |
 | `gate.py` | 总闸：mode + 工具 + 命令能力 | 每次工具调用前 |
 | `fs_guard.py` | 删除红线：只允许显式点名具体文件（可一次多个，禁目录/通配/递归/受保护） | 被 gate 调用 |
@@ -39,7 +39,7 @@
 
 完整的 apply_patch 补丁即使用 command 字段传递，也只分析声明的增改删和移动目标。缺少目标或混入独立命令时拒绝。Shell 中的命令照常检查。Windows 读取中文文件可用 Get-Content -Encoding UTF8。已登记的 Python 入口支持 -X utf8，其他解释器参数仍按原策略处理。
 
-pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关闭，再追加并同步。超时、重号、坏行会报错，先人工核对原始记录。锁文件可以保留，进程退出自动释放。不要让新旧版本同时写同一账本。
+pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关闭，再追加并同步。锁文件打开失败（权限/只读/杀软占用）报“无法打开”并保留 errno/winerror、提示重试通常无效；加锁竞争超时报“被其他进程占用”并提示可稍后重试；重号、坏行报错先人工核对原始记录。锁文件可以保留，进程退出自动释放。不要让新旧版本同时写同一账本。
 
 ## 判定顺序
 
@@ -55,7 +55,8 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
    - `unknown`：其他；引号未闭合直接判为解析失败（fail-closed）。
 3b. git 策略（默认不推送）：plan 下 `git push` 拒绝（`R-GIT-PUSH`）；build 下普通 `git push` 放行，force push（`--force`/`-f`/`--force-with-lease`）仍拒（`R-GIT-PUSH`）；`git remote add/remove/rm/rename/set-url/set-branches/set-head/prune` 拒绝（`R-GIT-REMOTE`）；`git reset`、`git checkout/restore/switch`（`-b`/`-c` 创建分支豁免）、`git stash`（`list`/`show` 豁免）、`git apply/merge/rebase/cherry-pick/revert/clean/am` 拒绝（`R-GIT-REWRITE`）；powershell/cmd 包装段做同样规则的字符串兜底。`git add`/`git commit` 等本地操作在 build 放行。
 4. 状态写判定（所有模式）：命中 `state` 段即拒（`R-STATE-WRITE`），状态与条目 verify 只由宿主事件、人工终端或 CI 管理。
-5. 未解析写目标判定：`write` 段的写目标含变量动态展开、通配或命令替换时拒（`R-UNRESOLVED-TARGET`）；同命令内 `VAR=字面量` / PowerShell `$var = 字面量` 可静态传播。
+5. 未解析写目标判定：`write` 段的写目标含变量动态展开、通配或命令替换时拒（`R-UNRESOLVED-TARGET`），原因指出动词与未解析目标片段；同命令内 `VAR=字面量` / PowerShell `$var = 字面量` 可静态传播。heredoc/here-string 数据区不当作写目标；PowerShell `-Value`/`-Encoding` 等选项值与 `{...}`/`@(...)`/`@{...}`/类型字面量等表达式不作为写目标（`Set-Content -Path x -Value "{@(...)[$i]}"` 放行，`-Path $ROOT/x` 仍拒）；`bash <<EOF` 等交给解释器执行的正文仍保留受保护路径行内扫描；plan 下含数据区的命令维持 fail-closed（`R-PLAN-SHELL`）。
+5b. 挂起账本写限制：build 下 `pending.py add --kind proposed|todo` 拒绝（`R-PENDING-PROPOSED`），跨轮待办直接 `ai_doc.py new --kind todo` 或 `promote-pending`；plan 仍可登记 `proposed`。
 6. 受保护路径判定（所有模式）：只读段永远放行；`write`/`delete` 段只看声明或解析出的真实写入/删除/移动目标；`exec`/`eval`/`unknown` 段看命令里的路径参数（build 下 `exec`/`eval` 另做行内路径字样兜底）。路径按 realpath 比较，覆盖 `..`、反斜杠、盘符、大小写、8.3 短名与符号链接/junction。命中即拒（`R-PLAN-PROTECTED` / `R-PROTECTED`）。`protected_paths` 配置优先：即使对白名单脚本，真实写目标落在受保护范围仍拒。plan 下含控制流（`for/while/if` 等）的命令先归因 `R-PLAN-SHELL`（控制流提示），不再被循环头/体里的路径字样误判 `R-PLAN-PROTECTED`；build 下仍保留受保护路径 token 兜底。
 7. plan 模式下：
    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
@@ -69,9 +70,9 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 
 只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令与 PowerShell `Select-Object` 只读别名 `select`；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
 治理脚本按“子命令 + 参数实例”声明效果（选项重复取最后值、`allow_abbrev=False`）：
-- `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md` 声明 `agent/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `agent/docs/export`、`agent/view`；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
+- `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export/promote-pending` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md/promote-pending` 声明 `agent/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `agent/docs/export`、`agent/view`；`new` 支持 `--section 名称=正文`（可重复）与 `--status` 一次写完整条目；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
 - `mode.py`：仅 `get`/`classify`/`explain`/`--help` 放行，`set/reset` 为 `state`；
-- `pending.py`：`add`/`list` 为 `read`（仅追加独立挂起账本，plan 可用）；`resolve`/`drop` 为 `write` 且声明目标为空（仅 build 放行）；其他子命令 `exec`；`-h/--help` 放行；
+- `pending.py`：`add`/`list` 为 `read`（仅追加独立挂起账本，plan 可用；build 的 `add --kind proposed|todo` 由 gate 归 `R-PENDING-PROPOSED` 拒绝）；`resolve`/`drop` 为 `write` 且声明目标为空（仅 build 放行）；其他子命令 `exec`；`-h/--help` 放行；
 - `proc_guard.py`：仅 `check --read-only`（可带 `--ignore-stale`）放行，`check`/`record`/`clear` 为 `state`；
 - `doctor.py`、`sqlite_ro.py`、`selftest.py`、`agent/docs/selftest_docs.py`、`scripts/verify.py`、`scripts/check_knowledge.py`：诊断/受控只读脚本，`read` 且无写盘副作用；`-h/--help` 放行；直接 `sqlite3` 不在只读表（CLI 点命令、`-cmd`、`writefile()`、多语句无法静态约束），plan 下拒绝并提示改用 `sqlite_ro.py`；
 - `scripts/install.py`：`--dry-run`/`--help` 为 `read`；其余按 `--target`、`--only`、`--host` 声明写面，`--target .` 或 `--only hook` 写 `agent/hook` 命中受保护；`--only docs` 在 build 放行；缺/动态 target 走 `R-UNRESOLVED-TARGET`；
@@ -81,7 +82,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
 - 补丁式写工具（Codex `apply_patch`）：从补丁文本的 `*** Add|Update|Delete File:` 与 `*** Move to:` 取真实写/删目标，按目标判定受保护路径与删除红线；只对名字含 `patch` 的工具生效，`Write/Edit` 正文里出现补丁文本不算目标。
 
 `audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符，并记录 `cmd_len`（原始长度，判断是否截断）；`reason` 写入前同样脱敏（≤300）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；`cmd` 是摘要不是完整命令日志，拒绝复核依赖 `reason` 里的决定性目标/片段。复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹分布）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N]`；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
-静态命令解析的已知边界：here-doc/here-string、PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；对抗式绕过请用 OS/容器沙箱。
+静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed，解释器执行时保留受保护路径行内扫描）；PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；对抗式绕过请用 OS/容器沙箱。
 `ai_doc.py` 在 plan 下只放行 `--read-only` 形式；非 `--read-only` 的只读子命令在 build 放行。
 `scripts/verify.py`、`scripts/check_knowledge.py` 属诊断脚本，放行；`python -c`、任意自定义脚本、`sh -c` 不静态判定为只读（设计拒绝，需进入 build）。
 网络红线对仅指向本机回环（`127.0.0.1`、`localhost`、`::1`）的 HTTP 客户端命令放行（仅非 plan 且非依赖安装）；含 `@` 的伪装与外网目标照常拒绝。

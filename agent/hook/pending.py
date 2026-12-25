@@ -2,17 +2,20 @@
 """会话挂起账本：记录未落盘的遗留项、延后取舍、占位入口、已知限制、框架缺陷与被阻塞验证。
 
 用法：
-  python agent/hook/pending.py add --kind todo --text "..." [--target ...]
+  python agent/hook/pending.py add --kind proposed --text "..." [--target ...]
   python agent/hook/pending.py list [--json] [--all]
   python agent/hook/pending.py resolve P-001 --ref T-005
   python agent/hook/pending.py drop P-001 --reason "..."
 
+类型：proposed（plan 阶段待转正暂存，build 用 ai_doc.py promote-pending 转 T-xxx；旧 todo 兼容映射）、
+deferred/placeholder/limit/defect/blocked-check。resolve 必须带非空 --ref。
 存储：状态目录下的 pending.jsonl（默认 <repo>/.git/agent-kit/，非 git 回落 agent/state/）。
 只追加事件，不改仓库、文档库或业务文件；plan 下只允许 add/list，resolve/drop 由 gate 限制在 build。
 """
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -23,7 +26,9 @@ from contextlib import contextmanager
 import _common as C
 
 PENDING_NAME = "pending.jsonl"
-KINDS = ("todo", "deferred", "placeholder", "limit", "defect", "blocked-check")
+KINDS = ("proposed", "deferred", "placeholder", "limit", "defect", "blocked-check")
+KIND_ALIASES = {"todo": "proposed"}      # 旧调用兼容：todo 统一归为 plan 暂存 proposed
+PENDING_LOCK_TIMEOUT = 5.0
 MAX_OPEN = 100
 MAX_TEXT = 240
 MAX_TARGET = 120
@@ -43,41 +48,68 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def _os_detail(exc: OSError) -> str:
+    bits = [type(exc).__name__]
+    if getattr(exc, "errno", None) is not None:
+        bits.append("errno=%s" % exc.errno)
+    if getattr(exc, "winerror", None) is not None:
+        bits.append("winerror=%s" % exc.winerror)
+    return " ".join(bits)
+
+
+def _try_lock(fh) -> None:
+    """尝试对已打开的锁文件加非阻塞排他锁；失败抛 OSError。"""
+    if os.name == "nt":
+        import msvcrt
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 @contextmanager
 def _writing():
-    """同一账本的读改写共用内核锁。文件保留，进程退出会自动释放锁。"""
+    """同一账本的读改写共用内核锁。文件保留，进程退出会自动释放锁。
+
+    分阶段报告：打开锁文件失败（权限/占用/只读目录）与加锁竞争超时给出不同提示，
+    保留 errno/winerror 与锁路径，并明确是否值得重试。
+    """
     lock = C.state_dir(create=True) / (PENDING_NAME + ".lock")
-    deadline = time.monotonic() + 5
-    # Windows 下多个写者同时首次创建锁文件时，打开可能瞬时失败（EACCES），
-    # 与等锁一样在截止时间内重试。
-    while True:
+    fh = None
+    for attempt in range(3):
         try:
             fh = lock.open("a+b")
             break
-        except (BlockingIOError, PermissionError) as exc:
-            if time.monotonic() >= deadline:
-                raise ValueError("挂起账本锁超时，请稍后重试") from exc
-            time.sleep(0.01)
+        except OSError as exc:
+            if attempt < 2 and isinstance(exc, (BlockingIOError, PermissionError)):
+                time.sleep(0.05)
+                continue
+            raise ValueError(
+                "挂起账本锁文件无法打开（%s）：%s；多为状态目录权限/只读/杀软占用，"
+                "重试通常无效，请人工检查或修复权限" % (_os_detail(exc), lock)) from exc
     try:
-        if os.name == "nt":
-            import msvcrt
-
-            def acquire():
-                fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            def acquire():
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        deadline = time.monotonic() + PENDING_LOCK_TIMEOUT
         while True:
             try:
-                acquire()
+                _try_lock(fh)
                 break
-            except (BlockingIOError, PermissionError) as exc:
+            except OSError as exc:
+                eno = getattr(exc, "errno", None)
+                win = getattr(exc, "winerror", None)
+                contention = (isinstance(exc, BlockingIOError)
+                              or eno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK)
+                              or win in (33, 36))
+                if not contention:
+                    raise ValueError(
+                        "挂起账本加锁失败（%s）：%s；非锁竞争，请检查状态目录/文件系统，重试无效"
+                        % (_os_detail(exc), lock)) from exc
                 if time.monotonic() >= deadline:
-                    raise ValueError("挂起账本锁超时，请稍后重试") from exc
-                time.sleep(0.01)
+                    raise ValueError(
+                        "挂起账本被其他进程占用：等待 %.1fs 未获得文件锁（%s；%s）；"
+                        "可能有并发 pending.py 写入，可稍后重试" % (
+                            PENDING_LOCK_TIMEOUT, lock, _os_detail(exc))) from exc
+                time.sleep(0.02)
         # 关闭文件释放锁，不删除锁文件，避免另一个写者拿到不同的锁。
         yield
     finally:
@@ -119,7 +151,7 @@ def _fold(events: list):
                 continue
             items[pid] = {
                 "id": pid,
-                "kind": str(ev.get("kind") or ""),
+                "kind": KIND_ALIASES.get(str(ev.get("kind") or ""), str(ev.get("kind") or "")),
                 "text": str(ev.get("text") or ""),
                 "target": str(ev.get("target") or ""),
                 "ts": str(ev.get("ts") or ""),
@@ -179,9 +211,9 @@ def _next_id(events: list) -> str:
 
 @_writing()
 def add_item(kind: str, text: str, target: str = "") -> dict:
-    kind = str(kind or "").strip()
+    kind = KIND_ALIASES.get(str(kind or "").strip(), str(kind or "").strip())
     if kind not in KINDS:
-        raise ValueError("kind 必须是 %s 之一" % "/".join(KINDS))
+        raise ValueError("kind 必须是 %s 之一（旧 todo 兼容映射为 proposed）" % "/".join(KINDS))
     text = _clean(text, MAX_TEXT, "text")
     target = _clean(target, MAX_TARGET, "target", required=False)
     _path, events = _load_events()
@@ -210,7 +242,7 @@ def _close(pid: str, ev: str, ref: str = "", reason: str = "") -> dict:
         raise ValueError("未找到打开状态的挂起项：%s" % pid)
     rec = {"ev": ev, "id": pid, "ts": _now()}
     if ev == "resolve":
-        rec["ref"] = _clean(ref, 80, "ref", required=False)
+        rec["ref"] = _clean(ref, 80, "ref（无引用请改用 drop --reason）")
     else:
         rec["reason"] = _clean(reason, MAX_TEXT, "reason")
     _append(rec)
@@ -302,7 +334,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser("add", allow_abbrev=False)
-    a.add_argument("--kind", required=True, choices=KINDS)
+    a.add_argument("--kind", required=True, choices=KINDS + tuple(KIND_ALIASES))
     a.add_argument("--text", required=True)
     a.add_argument("--target", default="")
 

@@ -465,6 +465,50 @@ def _cd_dest(verb: str, args: list, cwd: str) -> str:
     return os.path.normpath(os.path.join(cwd, dest))
 
 
+PS_VALUE_FLAGS = {
+    "-value", "-encoding", "-itemtype", "-type", "-language", "-inputobject",
+    "-property", "-stream", "-delimiter", "-width", "-erroraction",
+    "-warningaction", "-informationaction", "-verbose", "-debug", "-whatif", "-confirm",
+}
+PS_PATH_FLAGS = {"-path", "-literalpath", "-filepath", "-destination", "-outfile"}
+PS_CONTENT_VERBS = {"set-content", "add-content", "out-file", "clear-content", "tee-object"}
+
+
+def _ps_expr_like(token) -> bool:
+    """PowerShell 表达式/脚本块/类型字面量不是文件路径，不作为写目标。"""
+    s = strip_quotes(token).strip()
+    if not s:
+        return False
+    if s.startswith(("{", "@(", "@{", "}", "$(", "<(")):
+        return True
+    return bool(re.match(r"^\[[A-Za-z_][A-Za-z0-9_.]*\]::", s))
+
+
+def _write_operands(verb: str, args: list) -> list:
+    """写动词的目标参数：跳过 PowerShell 选项值与内容值（如 -Value），只留路径。"""
+    targets, positionals = [], []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        low = a.lower() if isinstance(a, str) else ""
+        if low in PS_PATH_FLAGS:
+            if i + 1 < len(args):
+                targets.append(args[i + 1])
+            i += 2
+            continue
+        if low in PS_VALUE_FLAGS:
+            i += 2
+            continue
+        if low.startswith("-"):
+            i += 1
+            continue
+        positionals.append(a)
+        i += 1
+    if verb in PS_CONTENT_VERBS:
+        return targets or positionals[:1]
+    return targets + positionals
+
+
 def _finalize_targets(info: dict, env: dict) -> None:
     """汇总该段真实写/删目标，并做静态变量展开。"""
     cap = info.get("cap")
@@ -490,12 +534,12 @@ def _finalize_targets(info: dict, env: dict) -> None:
     elif verb == "sed":
         raw_targets.extend(_operands(args))
     elif verb in WRITE_VERBS:
-        raw_targets.extend(_operands(args))
+        raw_targets.extend(_write_operands(verb, args))
     final = []
     unresolved = bool(info.get("unresolved_writes"))
     unresolved_raw = []
     for t in raw_targets:
-        if not str(t or "").strip():
+        if not str(t or "").strip() or _ps_expr_like(t):
             continue
         val, unres = expand_target(t, env)
         if unres:
@@ -524,6 +568,7 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         "tokens": tokens,
         "all_tokens": raw_tokens,
         "writes": writes,
+        "has_data_region": bool(parsed.get("has_data_region")),
         "assigns": assigns,
         "script": "",
         "subcmd": "",

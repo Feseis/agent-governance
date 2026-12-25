@@ -25,10 +25,12 @@ ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 AI_DOC_SUBCMDS = {
     "new", "get", "edit", "set", "link", "search", "list", "graph",
     "check", "dump", "load", "backup", "export", "import-md", "brief", "deliver",
+    "promote-pending",
 }
 AI_DOC_RO = {"search", "get", "list", "graph", "check", "brief"}
 AI_DOC_WRITE_FIXED = {
     "new": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
+    "promote-pending": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
     "edit": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
     "set": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],
     "link": ["agent/docs/docs.db", "agent/docs/docs.dump.sql", "agent/docs/export", "agent/view"],

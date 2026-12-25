@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import io
 import json
 import os
@@ -1069,7 +1070,7 @@ def _():
 
     # 文档写命令自动刷新 export/view：声明为写目标后，受保护配置应拦截
     for target in ("agent/docs/export", "agent/view"):
-        for sub in ("new", "edit", "set", "link", "import-md"):
+        for sub in ("new", "edit", "set", "link", "import-md", "promote-pending"):
             code, rule, _, _ = gate.decide(
                 {"tool": "RunCommand", "tool_input": {
                     "command": "py -3 agent/docs/ai_doc.py %s" % sub}},
@@ -1167,6 +1168,45 @@ def _():
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
         eq(rule, "R-UNRESOLVED-TARGET", cmd)
+
+    # 反馈误拒：PowerShell 表达式/内容值、heredoc/here-string 数据区不是写目标
+    allow_data = (
+        '$meta = @{ frames = @(1,0,1,0)[$index] }; '
+        'Set-Content -Path build/out.txt -Value "{@(1,0,1,0)[$index]}"',
+        "Set-Content -Path build/out.txt -Value @(1,0,1,0)[$index]",
+        "cat > build/notes.md <<'EOF'\n> -object-*，删除前手工备份\n> 其它\nEOF\n",
+        "py -3 - <<'PY'\nif x > c*0.25:\n    pass\nPY\n",
+        "$s = @'\n> -object-* 正文\n'@\nSet-Content -Path build/out.txt -Value $s",
+    )
+    for cmd in allow_data:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    for cmd, want in (("Set-Content -Path $ROOT/out.txt -Value x", "$ROOT"),
+                      ("cp a $SMOKE_DIR/data", "$SMOKE_DIR/data")):
+        code, rule, reason, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, "R-UNRESOLVED-TARGET", cmd)
+        if want not in reason or "：" not in reason:
+            raise AssertionError("拒绝原因应指明动词与未解析目标：%s" % reason)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "Set-Content -Path agent/hook/x.txt -Value y"}},
+        mode="build")
+    eq(code, C.DENY, "Set-Content 受保护目标仍拒")
+    eq(rule, "R-PROTECTED", "Set-Content 受保护目标归因")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "bash <<'EOF'\nrm -rf agent/hook\nEOF\n"}},
+        mode="build")
+    eq(code, C.DENY, "heredoc 交给 shell 执行时正文仍检查受保护路径")
+    eq(rule, "R-PROTECTED", "heredoc 正文受保护路径归因")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "cat <<EOF\nrm -rf build\nEOF"}}, mode="plan")
+    eq(code, C.DENY, "plan 下数据区仍 fail-closed")
+    eq(rule, "R-PLAN-SHELL", "plan 数据区归因")
 
 
 @case("59 plan 控制流保持拒绝并提示，赋值与只读管道放行")
@@ -1804,6 +1844,17 @@ def _():
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    for kind in ("proposed", "todo"):
+        cmd = "py -3 agent/hook/pending.py add --kind %s --text x" % kind
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "build 不新增 proposed/todo：%s" % cmd)
+        eq(rule, "R-PENDING-PROPOSED", cmd)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "py -3 agent/hook/pending.py add --kind proposed --text x"}},
+        mode="plan")
+    eq(code, C.ALLOW, "plan 可登记 proposed：%s" % rule)
     for cmd in ("py -3 agent/hook/pending.py resolve P-001 --ref T-001",
                 "py -3 agent/hook/pending.py drop P-001 --reason 已人工验证"):
         code, rule, _, _ = gate.decide(
@@ -1838,6 +1889,14 @@ def _():
         pass
 
     pending.add_item("todo", "后续补齐排序规则", target="tile-art")
+    empty_ref = pending.add_item("todo", "空引用应拒绝")
+    try:
+        pending.resolve_item(empty_ref["id"], "")
+        raise AssertionError("resolve 空 ref 应被拒绝")
+    except ValueError as exc:
+        if "不能为空" not in str(exc):
+            raise AssertionError("空 ref 报错异常：%s" % exc)
+    pending.drop_item(empty_ref["id"], reason="空引用改走 drop")
     compact = pending.summary(limit=1, max_chars=70)
     if "→tile-art" not in compact:
         raise AssertionError("挂起摘要压缩应保留 target：%s" % compact)
@@ -1863,6 +1922,41 @@ def _():
         raise AssertionError("plan 上下文缺少 blocked-check 提示：%s" % pctx)
     if pfile.exists():
         pfile.unlink()
+
+    # 锁诊断：打开失败（权限/占用）与锁竞争超时区分，保留 errno，明确是否可重试
+    with tempfile.TemporaryDirectory() as tmp, patch.object(C, "state_dir", return_value=Path(tmp)):
+        orig_open = Path.open
+
+        def deny_lock(self, *a, **kw):
+            if self.name == pending.PENDING_NAME + ".lock":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return orig_open(self, *a, **kw)
+
+        with patch.object(Path, "open", deny_lock):
+            try:
+                pending.add_item("proposed", "权限失败")
+                raise AssertionError("锁文件无法打开应报错")
+            except ValueError as exc:
+                msg = str(exc)
+                if "无法打开" not in msg or "errno=13" not in msg or "重试通常无效" not in msg:
+                    raise AssertionError("锁文件打开失败诊断异常：%s" % msg)
+        with patch.object(pending, "PENDING_LOCK_TIMEOUT", 0.03), patch.object(
+                pending, "_try_lock", side_effect=OSError(errno.EACCES, "locked")):
+            try:
+                pending.add_item("proposed", "竞争")
+                raise AssertionError("锁竞争超时应报错")
+            except ValueError as exc:
+                msg = str(exc)
+                if "被其他进程占用" not in msg or "可稍后重试" not in msg or "errno=13" not in msg:
+                    raise AssertionError("锁竞争诊断异常：%s" % msg)
+        with patch.object(pending, "_try_lock", side_effect=OSError(errno.EBADF, "bad fd")):
+            try:
+                pending.add_item("proposed", "非竞争")
+                raise AssertionError("非竞争加锁失败应报错")
+            except ValueError as exc:
+                msg = str(exc)
+                if "加锁失败" not in msg or "重试无效" not in msg or "errno=9" not in msg:
+                    raise AssertionError("非竞争加锁失败诊断异常：%s" % msg)
 
 
 @case("72 引号/转义词法：转义 $ 与引号内字面量、活跃语法边界")

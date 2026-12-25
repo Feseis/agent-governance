@@ -272,13 +272,150 @@ def has_glob(value) -> bool:
     return any(ch in str(value or "") for ch in "*?")
 
 
+def _mask_line_data(line: str):
+    """扫描一行顶层语法：识别 heredoc 起始与 PowerShell here-string 起始。
+
+    返回 (替换后的行, 待跳过数据区列表)。here-string 起始 `@'` / `@"` 在行尾时
+    替换为字面量 `''`，正文行由调用方跳过；heredoc 起始保留原样，正文行由调用方跳过。
+    """
+    out, pending = [], []
+    i, n = 0, len(line)
+    quote = None
+    while i < n:
+        ch = line[i]
+        if quote:
+            out.append(ch)
+            if quote == "'":
+                if ch == "'":
+                    quote = None
+                i += 1
+                continue
+            if ch == "\\" and i + 1 < n:
+                out.append(line[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+            i += 1
+            continue
+        if ch == "@" and i + 1 < n and line[i + 1] in ("'", '"'):
+            q = line[i + 1]
+            if not line[i + 2:].strip():
+                out.append("''")
+                pending.append(("herestring", q + "@", False))
+                i = n
+                continue
+        if ch == "<" and i + 1 < n and line[i + 1] == "<" and not line.startswith("<<<", i):
+            j = i + 2
+            strip_tabs = False
+            if j < n and line[j] == "-":
+                strip_tabs = True
+                j += 1
+            while j < n and line[j] in " \t":
+                j += 1
+            if j < n and line[j] in ("'", '"'):
+                q = line[j]
+                j += 1
+                start = j
+                while j < n and line[j] != q:
+                    j += 1
+                delim = line[start:j]
+                if j < n:
+                    j += 1
+            else:
+                start = j
+                while j < n and line[j] not in " \t\r\n;|&<>()":
+                    j += 1
+                delim = line[start:j]
+            if delim:
+                pending.append(("heredoc", delim, strip_tabs))
+            out.append(line[i:j])
+            i = j
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            out.append(ch)
+            out.append(line[i + 1])
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out), pending
+
+
+def _mask_data_regions(text: str) -> str:
+    """把 heredoc 正文与 PowerShell here-string 正文替换成空行。
+
+    数据区内容不是 shell 命令：避免正文里的 `>` / `|` / 换行被当作重定向或新命令。
+    """
+    if not text or ("<<" not in text and "@'" not in text and '@"' not in text):
+        return text
+    lines = text.splitlines(keepends=True)
+    out, pending = [], []
+    for line in lines:
+        nl = "\n" if line.endswith("\n") else ""
+        body = line[:-1] if line.endswith("\n") else line
+        if body.endswith("\r"):
+            body = body[:-1]
+        if pending:
+            kind, delim, strip_tabs = pending[0]
+            if kind == "heredoc":
+                cmp = body.lstrip("\t") if strip_tabs else body
+                if cmp == delim:
+                    pending.pop(0)
+            elif body.lstrip().startswith(delim):
+                pending.pop(0)
+            out.append(nl)
+            continue
+        masked, found = _mask_line_data(body)
+        out.append(masked + nl)
+        pending.extend(found)
+    return "".join(out)
+
+
 def split_segments(cmd: str):
-    """引号/转义感知地按 ; | & && || 换行拆分；引号未闭合返回 None。"""
+    """引号/转义感知地按 ; | & && || 换行拆分；引号未闭合返回 None。
+
+    heredoc 正文与 PowerShell here-string 正文作为数据区留在当前分段里，不按
+    换行/管道再拆分；parse_segment 解析时会屏蔽数据区，gate 的 plan 检查仍按
+    数据区 fail-closed。
+    """
     segs, cur = [], []
     quote = None
     text = cmd or ""
     i, n = 0, len(text)
+    pending = []
+
+    def flush():
+        nonlocal cur
+        seg = "".join(cur).strip()
+        if seg:
+            segs.append(seg)
+        cur = []
+
     while i < n:
+        if pending:
+            j = text.find("\n", i)
+            end = j if j != -1 else n
+            line = text[i:end]
+            cur.append(text[i:j + 1] if j != -1 else text[i:end])
+            kind, delim, strip_tabs = pending[0]
+            body = line[:-1] if line.endswith("\r") else line
+            if kind == "heredoc":
+                cmp = body.lstrip("\t") if strip_tabs else body
+                matched = (cmp == delim)
+            else:
+                matched = body.lstrip().startswith(delim)
+            if matched:
+                pending.pop(0)
+            i = j + 1 if j != -1 else n
+            if not pending and matched:
+                flush()
+            continue
         ch = text[i]
         if quote:
             cur.append(ch)
@@ -295,6 +432,44 @@ def split_segments(cmd: str):
                 quote = None
             i += 1
             continue
+        if ch == "@" and i + 1 < n and text[i + 1] in ("'", '"'):
+            j = text.find("\n", i)
+            tail = text[i + 2:(j if j != -1 else n)]
+            if not tail.strip():
+                cur.append(text[i:i + 2])
+                pending.append(("herestring", text[i + 1] + "@", False))
+                i += 2
+                if i < n and text[i] == "\n":
+                    cur.append("\n")
+                    i += 1
+                continue
+        if ch == "<" and i + 1 < n and text[i + 1] == "<" and not text.startswith("<<<", i):
+            j = i + 2
+            strip_tabs = False
+            if j < n and text[j] == "-":
+                strip_tabs = True
+                j += 1
+            while j < n and text[j] in " \t":
+                j += 1
+            if j < n and text[j] in ("'", '"'):
+                q = text[j]
+                j += 1
+                start = j
+                while j < n and text[j] not in (q, "\n"):
+                    j += 1
+                delim = text[start:j]
+                if j < n and text[j] == q:
+                    j += 1
+            else:
+                start = j
+                while j < n and text[j] not in " \t\r\n;|&<>()":
+                    j += 1
+                delim = text[start:j]
+            cur.append(text[i:j])
+            if delim:
+                pending.append(("heredoc", delim, strip_tabs))
+            i = j
+            continue
         if ch in ("'", '"'):
             quote = ch
             cur.append(ch)
@@ -310,10 +485,11 @@ def split_segments(cmd: str):
             i += 1
             continue
         if ch in ("\n", ";", "|", "&"):
-            flush = "".join(cur).strip()
-            if flush:
-                segs.append(flush)
-            cur = []
+            if ch == "\n" and pending:
+                cur.append(ch)
+                i += 1
+                continue
+            flush()
             if ch in ("|", "&") and i + 1 < n and text[i + 1] == ch:
                 i += 2
             else:
@@ -323,14 +499,15 @@ def split_segments(cmd: str):
         i += 1
     if quote:
         return None
-    flush = "".join(cur).strip()
-    if flush:
-        segs.append(flush)
+    flush()
     return segs
 
 
 def parse_segment(seg: str) -> dict:
     """解析一段命令：返回 tokens / writes / redirects / has_cmd_sub / ok。"""
+    raw_seg = seg
+    seg = _mask_data_regions(seg)
+    has_data_region = seg != raw_seg
     words, writes, redirects = [], [], []
     has_cmd_sub = False
     i, n = 0, len(seg)
@@ -392,4 +569,5 @@ def parse_segment(seg: str) -> dict:
         last_word_end = j
         i = j
     return {"ok": ok, "tokens": words, "writes": writes,
-            "redirects": redirects, "has_cmd_sub": has_cmd_sub}
+            "redirects": redirects, "has_cmd_sub": has_cmd_sub,
+            "has_data_region": has_data_region}

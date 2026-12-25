@@ -304,11 +304,30 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
                                    "治理脚本写状态/改模式或执行条目 verify 不对 agent 开放：%s" % cmd[:120],
                                    "状态与条目 verify 由宿主事件、人工终端或 CI 管理；不要由 agent 调用 mode.py set/reset、proc_guard record/clear 或 ai_doc check --verify"))
         if analysis.get("ok"):
+            if mode == "build":
+                for seg in analysis.get("segments") or []:
+                    if seg.get("script") == "pending.py" and seg.get("subcmd") == "add":
+                        toks = [str(t) for t in seg.get("tokens") or []]
+                        kind = ""
+                        for i, tok in enumerate(toks):
+                            if tok == "--kind" and i + 1 < len(toks):
+                                kind = toks[i + 1]
+                            elif tok.startswith("--kind="):
+                                kind = tok.split("=", 1)[1]
+                        if kind in ("todo", "proposed"):
+                            return _with_stop((
+                                C.DENY, "R-PENDING-PROPOSED",
+                                "build 轮不新增挂起 proposed/todo：跨轮待办直接建 T-xxx",
+                                "改用 py -3 agent/docs/ai_doc.py new --kind todo --section 目标=... "
+                                "--section 验收=...；plan 阶段才用 pending.py add --kind proposed"))
             for seg in analysis.get("segments") or []:
                 if seg.get("cap") == "write" and seg.get("unresolved_writes"):
-                    detail = "：%s" % cmd[:120]
-                    if seg.get("unresolved_raw"):
-                        detail = "：%s" % str(seg["unresolved_raw"][0])[:120]
+                    raw = seg.get("unresolved_raw") or []
+                    if raw:
+                        detail = "（%s：%s）" % (seg.get("verb") or "未知命令",
+                                                str(raw[0])[:120])
+                    else:
+                        detail = "：%s" % cmd[:120]
                     return _with_stop((C.DENY, "R-UNRESOLVED-TARGET",
                                        "写目标含无法静态解析的变量、通配或命令替换%s" % detail,
                                        "改用固定字面量路径，或让用户手动执行"))
@@ -316,6 +335,13 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
             segs = analysis.get("segments") or []
             if any((s.get("verb") or "") in P.CONTROL_FLOW_WORDS for s in segs):
                 return _with_stop(_plan_shell_deny(analysis, cmd))
+            data_seg = next((s for s in segs if s.get("has_data_region")), None)
+            if data_seg is not None:
+                return _with_stop((C.DENY, "R-PLAN-SHELL",
+                                   "plan 模式下只允许只读命令（heredoc/here-string 数据区无法静态判定）：%s"
+                                   % _seg_preview(data_seg, cmd)[:80],
+                                   "plan 不接受多行数据区脚本；只读查看用 Read/Grep，"
+                                   "执行脚本请让用户以 do 授权进入 build"))
         hit = _protected_from_analysis(analysis, guards, inline=(mode != "plan"))
         if hit:
             rule = "R-PLAN-PROTECTED" if mode == "plan" else "R-PROTECTED"
