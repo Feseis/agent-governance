@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 75,
-    "active": 74,
-    "effective": 45,
+    "total": 76,
+    "active": 75,
+    "effective": 46,
     "pending": 9,
     "todos": 9,
     "completed": 15,
@@ -104,13 +104,13 @@
     "historical": 1,
     "archived": 1,
     "by_kind": {
-      "decision": 43,
+      "decision": 44,
       "manual": 1,
       "spec": 1,
       "todo": 30
     },
     "by_status": {
-      "生效": 45,
+      "生效": 46,
       "待办": 9,
       "已完成": 15,
       "搁置": 5,
@@ -118,7 +118,7 @@
     },
     "by_kind_status": {
       "decision": {
-        "生效": 43
+        "生效": 44
       },
       "manual": {
         "生效": 1
@@ -3306,7 +3306,19 @@
       "outgoing": [],
       "incoming": [],
       "mentions": [],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-044",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -3822,6 +3834,91 @@
       ]
     },
     {
+      "id": "D-044",
+      "kind": "decision",
+      "title": "中文否定判定按词剥离非否定搭配（修复不管/特别等误拒）",
+      "status": "生效",
+      "seq": 44,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/mode.py;agent/hook/selftest.py;tools/mode-negation-words.patch",
+      "verify": "py -3 agent/hook/selftest.py",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "2026-12-25 用户消息「T-002就先不管吧。 do」被 standalone-negation 判 plan。核实：mode.py 用字符级「不|别|勿|禁止|是否|吗|[?？]」扫描指令区末行，词内字命中（不管/特别/别人/不错）；末词前 negated-marker 用单字「别」做结尾匹配同样误伤（特别 do）。根因是词法层把字当词，引入于 D-037（8a3cdf2），e2ab50f 起对单行消息也生效。属误拒，非漏拒。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "新增 ZH_NON_NEG_RE 非否定固定搭配剥离（差不多/不管(?!用)/不过/不错/不太/不但/不少/不久/不断/不仅/不然/不如/特别/别人/分别/区别/类别/性别/级别/个别/告别/差别/识别/鉴别/辨别/别的/别处/别样/别名），在 negated-marker 与 standalone-negation 匹配前剥离；宁误拒不漏拒：不用/不必/不同/不多/不管用 不列入，剥离后仍判 plan。原因码、判定流程与用例数（107）不变，selftest 用例 105 扩 10 条断言。规则层受保护，出补丁 tools/mode-negation-words.patch 登记 tools/pending-patches.txt，人工终端 release.py 应用；agent/hook/README.md、使用说明书、04-排障表与 CHANGELOG 同步。"
+        },
+        {
+          "seq": 3,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "验证档 T1（临时副本 selftest 107/107、补丁前后 explain 对比、compileall）+ T0（selftest_docs、check_consistency、ci.py）。边界：不管/特别/别人/不错/特别 do 由 plan 改 build；不同步/不管用/不多/别改/不要修改/吗/? 仍 plan。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-037",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-002",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T10:28:08",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T10:28:17",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-25T10:28:17",
+          "op": "update"
+        },
+        {
+          "rev": 4,
+          "ts": "2026-12-25T10:28:21",
+          "op": "update"
+        }
+      ]
+    },
+    {
       "id": "M-001",
       "kind": "manual",
       "title": "第三方使用反馈闭环",
@@ -4188,7 +4285,19 @@
           ]
         }
       ],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-044",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],

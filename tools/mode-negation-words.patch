@@ -1,0 +1,80 @@
+diff --git a/agent/hook/README.md b/agent/hook/README.md
+index ac35268..8155181 100644
+--- a/agent/hook/README.md
++++ b/agent/hook/README.md
+@@ -35,7 +35,7 @@
+ 
+ ## 消息、补丁和并发
+ 
+-粘贴英文日志后，另起一行写明中文执行要求，例如“请修复这个问题。do”。判定先剥离 `<long_text_quote>` 引用块与成对代码围栏，取剩余指令区的最后一个非空行检查中文否定/疑问与英文否定/助动词；围栏奇偶在剥离引用后的文本上检查，未闭合围栏仍判 plan；引号与中文引号只在指令区检查，词内撇号（如 `can't`）不计入引号配对；`do` 标记仍按完整消息末尾匹配。否定和疑问保留只读。判 plan 有原因码：`mode.py explain "<消息>"` 直接查看，宿主消息被拒时原因也会附在注入上下文。新会话槽只保留消息摘要哈希，不保存原话尾部。doctor 分列消息槽和工具审计，并按当前数据估算固定、常规和首轮注入字符数。
++粘贴英文日志后，另起一行写明中文执行要求，例如“请修复这个问题。do”。判定先剥离 `<long_text_quote>` 引用块与成对代码围栏，取剩余指令区的最后一个非空行检查中文否定/疑问与英文否定/助动词；围栏奇偶在剥离引用后的文本上检查，未闭合围栏仍判 plan；引号与中文引号只在指令区检查，词内撇号（如 `can't`）不计入引号配对；`do` 标记仍按完整消息末尾匹配。否定和疑问保留只读：中文先剥离非否定固定搭配（`不管`/`特别`/`别人`/`不错` 等）再按 `不`/`别`/`勿`/`禁止`/`是否`/`吗`/`?` 匹配，`不用`/`不必`/`不同步`/`不多做`/`不管用` 仍判 plan。判 plan 有原因码：`mode.py explain "<消息>"` 直接查看，宿主消息被拒时原因也会附在注入上下文。新会话槽只保留消息摘要哈希，不保存原话尾部。doctor 分列消息槽和工具审计，并按当前数据估算固定、常规和首轮注入字符数。
+ 
+ 完整的 apply_patch 补丁即使用 command 字段传递，也只分析声明的增改删和移动目标。缺少目标或混入独立命令时拒绝。Shell 中的命令照常检查。Windows 读取中文文件可用 Get-Content -Encoding UTF8。已登记的 Python 入口支持 -X utf8，其他解释器参数仍按原策略处理。
+ 
+diff --git a/agent/hook/mode.py b/agent/hook/mode.py
+index 794ca1e..6e316fa 100644
+--- a/agent/hook/mode.py
++++ b/agent/hook/mode.py
+@@ -28,6 +28,14 @@ NEGATIONS = {
+     "not", "don't", "dont", "no", "never",
+ }
+ 
++# 中文否定/疑问的固定非否定搭配：词内「不/别」不表达否定（不管/特别/别人等），
++# 匹配否定前先剥离；宁误拒不漏拒——含否定语义的「不用/不必/不同/不多做」不列入，
++# 「不管用」用前瞻排除，剥离后仍命中「不」。
++ZH_NON_NEG_RE = re.compile(
++    r"差不多|不管(?!用)|不过|不错|不太|不但|不少|不久|不断|不仅|不然|不如"
++    r"|特别|别人|分别|区别|类别|性别|级别|个别|告别|差别|识别|鉴别|辨别|别的|别处|别样|别名"
++)
++
+ # 英文里以 do 结尾但并非授权指令的常见问句/助动词；代词不列入，避免 swarm it。do 误判
+ EN_NON_IMPERATIVE = {
+     "what", "how", "why", "when", "where", "who", "which",
+@@ -91,6 +99,7 @@ def classify_detail(msg: str) -> tuple:
+     先剥离 <long_text_quote> 长文本引用块得 clean，再剥离成对代码围栏得指令区 inst；
+     中文否定/疑问、英文否定与助动词只看指令区最后一个非空行，引号配对只在指令区检查，
+     围栏奇偶在 clean 上检查；do 标记仍按完整消息末尾匹配。
++    中文否定/疑问先剥离 ZH_NON_NEG_RE 的非否定固定搭配再匹配（不管/特别等词内字不算否定）。
+     """
+     if not msg or not msg.strip():
+         return "plan", "empty"
+@@ -101,13 +110,13 @@ def classify_detail(msg: str) -> tuple:
+         return "plan", "no-marker"              # 区分大小写，且 do 不能被字母粘连
+     prefix = t[:-3] if t.endswith("/do") else t[:-2]
+     clean = _strip_long_quotes(prefix)
+-    stripped = clean.rstrip()
++    stripped = ZH_NON_NEG_RE.sub("", clean).rstrip()
+     if any(stripped.endswith(n) for n in NEGATIONS if not n.isascii()):
+-        return "plan", "negated-marker"        # 不要 do / 不要do（只看指令区）
++        return "plan", "negated-marker"        # 不要 do / 不要do（只看指令区；特别 do 不算）
+     inst = _instruction_text(clean)
+-    last = _last_nonempty_line(inst)
++    last = ZH_NON_NEG_RE.sub("", _last_nonempty_line(inst))
+     if re.search(r"不|别|勿|禁止|是否|吗|[?？]", last):
+-        return "plan", "standalone-negation"   # 指令区末行含中文否定或疑问
++        return "plan", "standalone-negation"   # 指令区末行含中文否定或疑问（先剥离非否定搭配）
+     words = re.findall(r"[a-zA-Z']+", last.lower())
+     if any(w in NEGATIONS for w in words):
+         return "plan", "negation"              # please don't fix it. do
+diff --git a/agent/hook/selftest.py b/agent/hook/selftest.py
+index b3092b7..08dee99 100644
+--- a/agent/hook/selftest.py
++++ b/agent/hook/selftest.py
+@@ -2645,6 +2645,17 @@ def _():
+     eq(mode.classify_detail("```\nfix bug do"), ("plan", "fence"), "未配对围栏原因码")
+     eq(mode.classify_detail("请不要修改。 do"), ("plan", "standalone-negation"),
+        "单行中文否定原因码")
++    # 中文否定按词判定：先剥离非否定固定搭配再匹配，宁误拒不漏拒
++    eq(mode.classify("T-002就先不管吧。 do"), "build", "不管 误拒修复")
++    eq(mode.classify("顺便看下特别的地方。 do"), "build", "特别 误拒修复")
++    eq(mode.classify("别人负责的那块先跳过。 do"), "build", "别人 误拒修复")
++    eq(mode.classify("这个方案不错。 do"), "build", "不错 误拒修复")
++    eq(mode.classify("特别 do"), "build", "末词前 特别 不算否定")
++    eq(mode.classify("不同步了。 do"), "plan", "不同步仍按否定")
++    eq(mode.classify("这个办法不管用。 do"), "plan", "不管用仍按否定")
++    eq(mode.classify("改动不多。 do"), "plan", "不多 仍按否定（宁误拒）")
++    eq(mode.classify("别改这个。 do"), "plan", "别改仍按否定")
++    eq(mode.classify_detail("T-002就先不管吧。 do"), ("build", "ok"), "误拒修复原因码")
+     out = io.StringIO()
+     with contextlib.redirect_stdout(out):
+         mode.cmd_explain(argparse.Namespace(message="请你收尾。 do"))

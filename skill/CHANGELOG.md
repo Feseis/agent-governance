@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（中文否定按词判定：剥离非否定固定搭配，修复「不管/特别」误拒）
+
+- 改动：规则层补丁 `tools/mode-negation-words.patch`（已登记 `tools/pending-patches.txt`，待人工终端应用）：`mode.py` 新增 `ZH_NON_NEG_RE`（差不多/不管(?!用)/不过/不错/不太/不但/不少/不久/不断/不仅/不然/不如/特别/别人/分别/区别/类别/性别/级别/个别/告别/差别/识别/鉴别/辨别/别的/别处/别样/别名），在 `negated-marker` 与 `standalone-negation` 匹配前剥离，修复「T-002就先不管吧。 do」「特别 do」等词内字误拒；`不用/不必/不同/不多/不管用` 不列入，仍判 plan（宁误拒不漏拒）；原因码、判定流程与用例数（107）不变，`selftest.py` 用例 105 扩 10 条断言，`agent/hook/README.md` 同步；文档同步 `docs/使用说明书.md`、`skill/references/04-排障与验收.md`；新增决策 D-044。
+- 升级：源仓库人工终端 `py -3 tools/release.py`（自动应用补丁→selftest 107/107→selftest_docs 37/37→ci→重建产物→宿主接线→提交）；仅需同步规则层时用 `git apply tools/mode-negation-words.patch` 后跑 `py -3 agent/hook/selftest.py`；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 同步判定。
+- 验证：补丁临时副本 `selftest.py` 107/107、`mode.py explain` 补丁前后对比（「T-002就先不管吧。 do」plan→build，「请不要修改。 do」仍 plan）；源仓库 `selftest.py` 107/107、`selftest_docs.py` 37/37、`check_consistency.py`、`tools/ci.py`。
+
 ## 2026-12-25（下游评审反馈修复：授权来源证据、诊断窗口、全宿主识别与只读扩展优先级）
 
 - 改动：① 规则层补丁 `tools/feedback-auth-diagnostics.patch`（已登记 `tools/pending-patches.txt`，待人工终端应用）：`_common.py` 新增 `effective_slot()` 单一槽选择/来源（`effective_mode` 委托），`host_adapter()` 识别 `trae`，`classify_tool` 调整顺序（`readonly_tools` 只扩展 consult，不降级 write/shell/delegate），`feedback_write(cfg=)`/`emit(cfg=)` 复用调用方配置，audit auth 增 `override`；`gate.py` workbuddy/legacy 共用 `effective_slot`（legacy/Trae 有槽时 `auth.source=slot` 并带 `msg_sha/slot_ts`，手工 `--mode` 记真实来源并带 `override`）；`mode.py` 单次读配置并传入各 `feedback_write`；`feedback.py` 新增 `audit_snapshot()`，`lost` 仅统计 audit 两代窗口内缺失、窗口外/无 audit 记 `expired`，`untriggered` 需最新 prompt 后有 `host=true` 审计（纯文本轮不误报），聚合增 `hosts` 宿主分布并在 summary 输出；`doctor.py` 按用户级 settings.json（`WORKBUDDY_CONFIG_DIR` 优先）判断 WorkBuddy 覆盖并同步文案；`agent/hook/README.md` 补 `feedback.py`/`host_runtime.py` 与自反馈章节；`selftest.py` 扩用例 43/107（保持 107）；`tools/check_consistency.py` 增 hook 模块/README 守卫（随补丁原子生效）。② Trae 模板 `.trae/hooks.json` 增加 `AGENT_KIT_ADAPTER='trae'`；`skill/scripts/install.py` 用去 adapter 归一匹配三宿主旧命令；`tools/ci.py` 增 Trae adapter 升级断言与无 adapter 旧模板边界；`skill/scripts/verify.py` 提示产物仓库未提交改动；`tools/release.py` 指令块追加产物仓库提交命令。③ 文档同步：`skill/references/02`、`docs/使用说明书.md`、`README.md`、`skill/SKILL.md`、`prompts/06-反馈.md`；新增决策 D-043。

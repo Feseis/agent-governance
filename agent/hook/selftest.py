@@ -2645,6 +2645,17 @@ def _():
     eq(mode.classify_detail("```\nfix bug do"), ("plan", "fence"), "未配对围栏原因码")
     eq(mode.classify_detail("请不要修改。 do"), ("plan", "standalone-negation"),
        "单行中文否定原因码")
+    # 中文否定按词判定：先剥离非否定固定搭配再匹配，宁误拒不漏拒
+    eq(mode.classify("T-002就先不管吧。 do"), "build", "不管 误拒修复")
+    eq(mode.classify("顺便看下特别的地方。 do"), "build", "特别 误拒修复")
+    eq(mode.classify("别人负责的那块先跳过。 do"), "build", "别人 误拒修复")
+    eq(mode.classify("这个方案不错。 do"), "build", "不错 误拒修复")
+    eq(mode.classify("特别 do"), "build", "末词前 特别 不算否定")
+    eq(mode.classify("不同步了。 do"), "plan", "不同步仍按否定")
+    eq(mode.classify("这个办法不管用。 do"), "plan", "不管用仍按否定")
+    eq(mode.classify("改动不多。 do"), "plan", "不多 仍按否定（宁误拒）")
+    eq(mode.classify("别改这个。 do"), "plan", "别改仍按否定")
+    eq(mode.classify_detail("T-002就先不管吧。 do"), ("build", "ok"), "误拒修复原因码")
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         mode.cmd_explain(argparse.Namespace(message="请你收尾。 do"))

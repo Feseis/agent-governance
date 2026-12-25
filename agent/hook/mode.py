@@ -28,6 +28,14 @@ NEGATIONS = {
     "not", "don't", "dont", "no", "never",
 }
 
+# 中文否定/疑问的固定非否定搭配：词内「不/别」不表达否定（不管/特别/别人等），
+# 匹配否定前先剥离；宁误拒不漏拒——含否定语义的「不用/不必/不同/不多做」不列入，
+# 「不管用」用前瞻排除，剥离后仍命中「不」。
+ZH_NON_NEG_RE = re.compile(
+    r"差不多|不管(?!用)|不过|不错|不太|不但|不少|不久|不断|不仅|不然|不如"
+    r"|特别|别人|分别|区别|类别|性别|级别|个别|告别|差别|识别|鉴别|辨别|别的|别处|别样|别名"
+)
+
 # 英文里以 do 结尾但并非授权指令的常见问句/助动词；代词不列入，避免 swarm it。do 误判
 EN_NON_IMPERATIVE = {
     "what", "how", "why", "when", "where", "who", "which",
@@ -91,6 +99,7 @@ def classify_detail(msg: str) -> tuple:
     先剥离 <long_text_quote> 长文本引用块得 clean，再剥离成对代码围栏得指令区 inst；
     中文否定/疑问、英文否定与助动词只看指令区最后一个非空行，引号配对只在指令区检查，
     围栏奇偶在 clean 上检查；do 标记仍按完整消息末尾匹配。
+    中文否定/疑问先剥离 ZH_NON_NEG_RE 的非否定固定搭配再匹配（不管/特别等词内字不算否定）。
     """
     if not msg or not msg.strip():
         return "plan", "empty"
@@ -101,13 +110,13 @@ def classify_detail(msg: str) -> tuple:
         return "plan", "no-marker"              # 区分大小写，且 do 不能被字母粘连
     prefix = t[:-3] if t.endswith("/do") else t[:-2]
     clean = _strip_long_quotes(prefix)
-    stripped = clean.rstrip()
+    stripped = ZH_NON_NEG_RE.sub("", clean).rstrip()
     if any(stripped.endswith(n) for n in NEGATIONS if not n.isascii()):
-        return "plan", "negated-marker"        # 不要 do / 不要do（只看指令区）
+        return "plan", "negated-marker"        # 不要 do / 不要do（只看指令区；特别 do 不算）
     inst = _instruction_text(clean)
-    last = _last_nonempty_line(inst)
+    last = ZH_NON_NEG_RE.sub("", _last_nonempty_line(inst))
     if re.search(r"不|别|勿|禁止|是否|吗|[?？]", last):
-        return "plan", "standalone-negation"   # 指令区末行含中文否定或疑问
+        return "plan", "standalone-negation"   # 指令区末行含中文否定或疑问（先剥离非否定搭配）
     words = re.findall(r"[a-zA-Z']+", last.lower())
     if any(w in NEGATIONS for w in words):
         return "plan", "negation"              # please don't fix it. do
