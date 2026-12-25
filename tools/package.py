@@ -206,6 +206,10 @@ def main() -> int:
             shutil.rmtree(path)
         elif path.exists():
             path.unlink()
+    for old in ("what-is-agent-kit.html",):  # 旧项目名产物文件
+        p = target / old
+        if p.exists():
+            p.unlink()
 
     for src, rel in pairs:
         out = target / rel
