@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-26（release.cmd 移到仓库根；installer 根新增 README/AGENTS 导航）
+
+- 改动：`tools/release.cmd` 移到源仓库根目录 `release.cmd`（`cd /d "%~dp0"`，纯 ASCII+CRLF）并删除 `tools/release.cmd`，`AGENTS.md`、`docs/使用说明书.md`、`README.md`、`skill/SKILL.md` 同步引用；`tools/package.py` 在产物 `agent-governance-installer` 根新增 `README.md`（人读包导航：包定位、目录地图、安装/升级/回滚、文件归属与上下游边界）与 `AGENTS.md`（AI 薄索引：只放包卡与命令/模块路由），源文件为 `skill/assets/installer-README.md`、`skill/assets/installer-AGENTS.md`，纳入 `assets/SNAPSHOT.txt` 与 OWNED 覆盖清理（OWNED 同时补齐 `CHANGELOG.md`、`install.cmd`、`what-is-agent-governance.html`）；新增决策 D-055。
+- 升级：源仓库人工终端改为双击根目录 `release.cmd`（或 `py -3 tools/release.py`）；目标项目重新复制 `agent-governance-installer/` 后双击 `install.cmd`。
+- 验证：`compileall`、`check_consistency.py`、`build_whatis.py --check`、`selftest.py` 107/107、`selftest_docs.py` 41/41、`ai_doc.py check`、`tools/ci.py` 全通过（SNAPSHOT 54 文件哈希一致、临时安装验证 28/28）；隔离副本从其它目录运行根 `release.cmd`，cwd 落到仓库根并调用 `tools/release.py`；重新打包后产物根含 `README.md` 与 `AGENTS.md` 且 SNAPSHOT 覆盖。
+
 ## 2026-12-26（修复双击 .cmd 在中文字符页下乱码报错）
 
 - 改动：`tools/release.cmd` 与 `skill/assets/install.cmd` 改为纯 ASCII 文案 + CRLF（去掉批处理内中文 echo，保留 `chcp 65001` 供 Python 中文输出）；原因是 UTF-8 中文在 cmd.exe 按 GBK 解析时出现「'F8' 不是内部或外部命令」「'旂敤' 不是内部或外部命令」并可能打断发布流程。产物打包仍统一转 CRLF，ASCII 内容不变。

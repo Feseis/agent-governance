@@ -22,7 +22,7 @@ description: 给一个仓库装上"授权闸门 + 文档资产 + 短索引"的�
 
 ## 1 安装
 
-把 `agent-governance-installer/` 复制到目标仓库根目录，双击其中的 `install.cmd`：自动安装 `.agov/`、迁移旧 `agent/`、更新宿主接线并校验。需要细控时再用命令行：
+把 `agent-governance-installer/` 复制到目标仓库根目录，双击其中的 `install.cmd`：自动安装 `.agov/`、迁移旧 `agent/`、更新宿主接线并校验。包根 `README.md` 是导航（目录地图、安装/升级、文件归属与上下游边界），`AGENTS.md` 是 AI 薄索引，完整共享协议在包内 `references/`。需要细控时再用命令行：
 
 ```bash
 # 先看会改什么

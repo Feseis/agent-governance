@@ -9,10 +9,13 @@
   python tools/package.py --to ../agent-governance-installer --dry-run
 
 产物结构：
+  README.md                  （包导航：定位、目录地图、安装/升级、边界）
+  AGENTS.md                  （AI 薄索引：只放包卡与路由）
   SKILL.md
   CHANGELOG.md               （来自 skill/CHANGELOG.md）
   使用说明书.md
   what-is-agent-governance.html     （来自 docs/what-is-agent-governance.html，对外标识页）
+  install.cmd                （双击安装入口）
   references/*.md
   scripts/*.py
   assets/.agov/{hook,docs}
@@ -42,7 +45,9 @@ _TOOLS_DIR = str(Path(__file__).resolve().parent)
 if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 from gitops import GitOpError, commit_all, dirty_lines, push_repo  # noqa: E402
-OWNED = ("SKILL.md", "使用说明书.md", "references", "scripts", "assets")
+OWNED = ("README.md", "AGENTS.md", "SKILL.md", "CHANGELOG.md", "install.cmd",
+         "使用说明书.md", "what-is-agent-governance.html",
+         "references", "scripts", "assets")
 
 DIRS = [
     ("skill/references", "references", None),
@@ -59,6 +64,8 @@ FILES = [
     ("skill/SKILL.md", "SKILL.md"),
     ("skill/CHANGELOG.md", "CHANGELOG.md"),
     ("skill/CHANGELOG.md", "assets/.agov/CHANGELOG.md"),
+    ("skill/assets/installer-README.md", "README.md"),
+    ("skill/assets/installer-AGENTS.md", "AGENTS.md"),
     ("skill/assets/install.cmd", "install.cmd"),
     ("docs/使用说明书.md", "使用说明书.md"),
     ("docs/what-is-agent-governance.html", "what-is-agent-governance.html"),

@@ -29,7 +29,7 @@ Hook 只约束宿主实际交给它的操作。权限隔离依靠宿主审批和
 
 ## 三步接入
 
-1. 把 `agent-governance-installer/` 整个目录复制到目标仓库根目录，双击其中的 `install.cmd`，自动写入 `.agov/` 并迁移旧 `agent/` 目录（也可用包内 `scripts/install.py --target <仓库>` 手动安装）。
+1. 把 `agent-governance-installer/` 整个目录复制到目标仓库根目录，双击其中的 `install.cmd`，自动写入 `.agov/` 并迁移旧 `agent/` 目录（也可用包内 `scripts/install.py --target <仓库>` 手动安装）。包根 `README.md` 是包导航，`AGENTS.md` 是 AI 薄索引，完整协议在包内 `references/`。
 2. 确认 hook 已写入宿主配置（模板见 `.agov/hook/README.md` 与安装清单），把 `gate.py` / `mode.py` 配进宿主的 hook 事件（Trae 用项目级 `.trae/hooks.json`，Codex 用 `.codex/hooks.json`，WorkBuddy 用**用户级** `settings.json` 合并写入 `hooks` 键并保留其它设置——桌面端 `~/.workbuddy-ai/settings.json`，`$WORKBUDDY_CONFIG_DIR` 优先，CLI 以 `--setting-sources user` 启动、不读项目级 `.codebuddy/settings.json`；本仓库已带前两份、WorkBuddy 模板见产物 `assets/hooks/workbuddy.json`；安装器 `--host` 默认 `trae,codex,workbuddy` 三写，可选 `trae` / `codex` / `workbuddy` / `none` 或组合）。**只接 `PreToolUse` 不够**：没有用户消息事件时，上一轮的 build 会一直沿用，直到状态被覆盖。
 3. 复制 `AGENTS.md.template` 为目标仓库的 `AGENTS.md`，替换其中的 `{{占位符}}`。
 

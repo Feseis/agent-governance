@@ -19,7 +19,7 @@ agent-governance：给仓库提供「授权闸门 + 文档资产 + 短索引」�
 | 文档回归 | `py -3 .agov/docs/selftest_docs.py` | 期望 41/41 通过 |
 | 全量校验 | `py -3 tools/ci.py` | 自检 + AGENTS 形态 + 打包哈希 + 临时安装验证 |
 | 打包 | `py -3 tools/package.py --to ..\agent-governance-installer --commit` | ci.py 全过后自动重建产物并提交/推送产物仓库 |
-| 人工发布收尾 | `py -3 tools/release.py` 或双击 `tools/release.cmd` | 人工终端：应用/清理 `tools/*.patch`→三项校验→重建产物 `../agent-governance-installer` 核对 SNAPSHOT→全宿主更新校验 timeout→提交并推送源仓库与产物仓库（`--dry-run`/`--no-commit`/`--no-push`/`--skip-product-commit`；不绑定任何下游仓库） |
+| 人工发布收尾 | `py -3 tools/release.py` 或双击根目录 `release.cmd` | 人工终端：应用/清理 `tools/*.patch`→三项校验→重建产物 `../agent-governance-installer` 核对 SNAPSHOT→全宿主更新校验 timeout→提交并推送源仓库与产物仓库（`--dry-run`/`--no-commit`/`--no-push`/`--skip-product-commit`；不绑定任何下游仓库） |
 | 接线/审计 | `py -3 .agov/hook/doctor.py` | 确认 hook 被宿主调用；`--stats`/`--denies`/`--feedback` 审计 |
 | 文档校验 | `py -3 .agov/docs/ai_doc.py check` | 改文档资产后必跑；单条收尾 `check --doc <编号>`；`--verify` 人工终端/CI |
 | 文档回溯 | `py -3 .agov/docs/ai_doc.py --read-only brief` | 新会话查看待办，按需加 `--path 路径` 或 `--task "关键词"` |
@@ -40,9 +40,9 @@ agent-governance：给仓库提供「授权闸门 + 文档资产 + 短索引」�
 
 ## 非常规约定
 
-- 联网默认允许资料访问（HTTP 查询/API，plan/build 均可用），依赖安装/拉取仍需下载授权；`Agent` 等子代理默认放行并继承当前会话 plan/build 模式；受保护路径（`.agov/hook`、`.agov/state`）仍只读，升级由人工终端双击 `tools/release.cmd`（或运行 `tools/release.py`）应用补丁并同步。
+- 联网默认允许资料访问（HTTP 查询/API，plan/build 均可用），依赖安装/拉取仍需下载授权；`Agent` 等子代理默认放行并继承当前会话 plan/build 模式；受保护路径（`.agov/hook`、`.agov/state`）仍只读，升级由人工终端双击根目录 `release.cmd`（或运行 `tools/release.py`）应用补丁并同步。
 - 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`.agov/hook`、`.agov/state`）对 agent 只读，修改走人工维护流程——**源仓库自举与升级同样走人工终端**：改 `.agov/hook` 由人工终端把补丁放 `tools/*.patch` 后运行 `tools/release.py`（自动应用并清理，校验/重建产物/更新宿主/提交源仓库与产物仓库）或人工编辑，`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 只做 `--only docs` 与文档数据。
-- 发布产物单向生成：先改源仓库，每次更新完成且 `tools/ci.py` 全过后自动运行 `tools/package.py --to ..\agent-governance-installer --commit` 重建产物、核对 `SNAPSHOT` 并提交/推送产物仓库（无需另轮确认），不反向同步；目标项目（包括实验项目 fall）与 agent-governance 彼此独立，用户把产物目录复制到目标仓库根目录并双击 `install.cmd` 安装/升级，见 `docs/使用说明书.md` §7.4。
+- 发布产物单向生成：先改源仓库，每次更新完成且 `tools/ci.py` 全过后自动运行 `tools/package.py --to ..\agent-governance-installer --commit` 重建产物、核对 `SNAPSHOT` 并提交/推送产物仓库（无需另轮确认），不反向同步；目标项目（包括实验项目 fall）与 agent-governance 彼此独立，用户把产物目录复制到目标仓库根目录并双击 `install.cmd` 安装/升级（产物根带 `README.md` 人读导航与 `AGENTS.md` AI 薄索引），见 `docs/使用说明书.md` §7.4。
 - 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 107；文档回归 39）。
 - 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么/升级动作/验证命令），随打包同步到产物与目标仓库 `.agov/CHANGELOG.md`；改能力/命令/模式注入/收尾协议时同步修订下游反馈提示词 `prompts/06-反馈.md`；对外标识页 `docs/what-is-agent-governance.html` 由 `tools/build_whatis.py` 自规则真源生成并随产物发布，改规则文案/正则/契约/接入命令后重建。
 
