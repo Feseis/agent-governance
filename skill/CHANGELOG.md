@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（do 极简为末词开关、plan 只读白名单补 check_consistency、删除发布提醒）
+
+- 改动：规则层补丁 `tools/mode-minimal.patch`（人工终端 `git apply tools/mode-minimal.patch` 后运行 `py -3 tools/release.py`）：`mode.py` 删除否定/问句/引号/围栏/长文本五层守卫与 7 个原因码，`classify_detail` 只认末词独立 `do` 或 `/do`（漏拒边界：`不要 do`、`what should I do`、代码块末 do 变 build）；删除 `_release_reminder`/`RELEASE_REMINDER_FMT` 与 `render_context` 的 release 参数；`script_effects.py` 将 `tools/check_consistency.py` 纳入只读白名单（`tools/ci.py` 仍拒）；`selftest.py` 用例 3/35/41/102/105/106 同步极简语义并新增白名单断言，用例数保持 107；`agent/hook/README.md` 同步。文档同步 `docs/使用说明书.md`、`skill/references/01`/`03`/`04`；D-044 已废弃并由 D-047 取代；待办分流：T-010/011/013/016 转搁置，T-026/027/028/030 保留，T-029 重开 P-048/P-049 为 P-062/P-063；P-058/P-060/P-061 关闭，P-064 跟踪剩余 P2-P4。
+- 升级：源仓库人工终端执行 `git apply tools/mode-minimal.patch` 后 `py -3 tools/release.py`；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 同步规则层。
+- 验证：临时副本 `selftest.py` 107/107；源仓库 `compileall`、`selftest.py` 107/107（补丁前基线）、`selftest_docs.py` 39/39、`check_consistency.py`、`tools/ci.py`；补丁后行为由副本断言覆盖（`不要 do`/`what should I do`/`不改代码 do` → build，`do。`/`Do`/无标记 → plan）。
+
 ## 2026-12-25（过度设计检测 P0 清理：删已应用补丁、旧补丁应用器、release 清单机制与陈旧 workflow）
 
 - 改动：删除 `tools/` 下 13 个已全部应用的 `.patch`（codex-feedback、feedback-auth-diagnostics、mode-classify-scope、mode-negation-words、p046-pending-race、p050-plan-shell、p055-feedback-calls、p055-feedback-selftest-fix、release-reminder、runtime-hook、workbuddy-adapter、workbuddy-multi-settings、workbuddy-user-settings）与 `tools/apply_hook_patch.py`；删除 `docs/workflow.html`（陈旧副本）；`tools/release.py` 去掉清单应用机制（删 `--manifest`、`_read_manifest`/`_rewrite_manifest`/`apply_manifest`，默认提交说明改「校验并重建产物」），保留校验→重建产物→更新宿主→自动提交；`tools/ci.py` 去掉 `candidate_ci` 与 `--candidate`（其引用的 `tools/runtime-hook.patch` 已删）；`AGENTS.md`、`docs/使用说明书.md`、`skill/references/01-模型与边界.md` 改为人工终端 `git apply <补丁>` 后运行 `tools/release.py`。新增决策 D-046（四层过度设计检测报告与后续批次）与挂起 P-057。未改 `agent/hook`（受保护）：`agent/hook/README.md` 仍引用 `apply_hook_patch.py`，待后续补丁清理（P-057 跟踪）。
