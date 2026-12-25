@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-26（收尾指令块与回执按需输出）
+
+- 改动：`AGENTS.md`、`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、`skill/references/03-文档资产.md`、`docs/使用说明书.md` §4.6、`skill/SKILL.md` 统一改为：指令块仅按需（有需用户复制到人工终端执行的命令才给「【需要你输入的指令】」代码块，没有就整块省略，不写空占位）；回执四行有内容才写一行（docs/knowledge/todo/审查场景 任一项有落盘/待写入/命中才写，全「无」省略；改了文档/知识库或建/转/关 T-xxx 必须写对应行）；`tools/check_consistency.py` 守卫改查新口径并把旧短语加入过期清单；新增决策 D-056。`tools/release.py` 自身固定指令块保留不变，不改 `.agov/hook`。
+- 升级：无需人工终端动作；目标项目按需重新复制 `agent-governance-installer/` 双击 `install.cmd` 即可获得新模板与协议。
+- 验证：`check_consistency.py`、`selftest_docs.py` 41/41、`ai_doc.py check`、`build_whatis.py --check`、`tools/ci.py` 全通过；活跃文档旧口径残留为空；产物重打包 SNAPSHOT 校验通过。
+
 ## 2026-12-26（release.cmd 移到仓库根；installer 根新增 README/AGENTS 导航）
 
 - 改动：`tools/release.cmd` 移到源仓库根目录 `release.cmd`（`cd /d "%~dp0"`，纯 ASCII+CRLF）并删除 `tools/release.cmd`，`AGENTS.md`、`docs/使用说明书.md`、`README.md`、`skill/SKILL.md` 同步引用；`tools/package.py` 在产物 `agent-governance-installer` 根新增 `README.md`（人读包导航：包定位、目录地图、安装/升级/回滚、文件归属与上下游边界）与 `AGENTS.md`（AI 薄索引：只放包卡与命令/模块路由），源文件为 `skill/assets/installer-README.md`、`skill/assets/installer-AGENTS.md`，纳入 `assets/SNAPSHOT.txt` 与 OWNED 覆盖清理（OWNED 同时补齐 `CHANGELOG.md`、`install.cmd`、`what-is-agent-governance.html`）；新增决策 D-055。

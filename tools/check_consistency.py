@@ -57,6 +57,7 @@ STALE_PHRASES = (
     "默认不推送，用户 do 授权后可普通 git push", "默认不推送，授权后可推送",
     "默认不推送：`git push`", "默认不推送并保留人工闸门", "默认不推送（plan 拒绝）",
     "push 归用户", "默认不推送；用户消息末词 do 授权后可普通",
+    "无需人工终端指令", "固定给「【需要你输入的指令】」代码块",
 )
 AGENTS_BUDGET_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
@@ -198,10 +199,12 @@ def check(root: Path) -> list:
         text = require_file(root / rel)
         if text is None:
             continue
-        if "四行" not in text or "审查/场景" not in text:
-            errors.append("%s 缺少四行回执口径（需含「四行」与「审查/场景」）" % rel)
-        if "【需要你输入的指令】" not in text:
-            errors.append("%s 缺少「【需要你输入的指令】」固定指令块口径" % rel)
+        if "回执" not in text or "审查/场景" not in text:
+            errors.append("%s 缺少回执口径（需含「回执」与「审查/场景」）" % rel)
+        if "有内容才写" not in text or "省略" not in text:
+            errors.append("%s 缺少「回执有内容才写、全无则省略」口径" % rel)
+        if "【需要你输入的指令】" not in text or "整块省略" not in text:
+            errors.append("%s 缺少「按需指令块、没有就整块省略」口径" % rel)
 
     for rel in COMMIT_FILES:
         text = require_file(root / rel)

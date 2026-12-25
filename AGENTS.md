@@ -75,7 +75,7 @@ def leak_words(text: str, words: tuple) -> list:
 - 改规则层跑 `py -3 .agov/hook/selftest.py`（107/107）；改文档工具或规则跑 `py -3 .agov/docs/selftest_docs.py`（41/41）；改 `.agov/docs` 跑 `ai_doc.py check`（`--verify` 人工终端/CI），提交前同步 `dump` 与 `export`；改知识库跑 `check_knowledge.py --target . --strict`；失败不得声称完成。
 - 验证档：D 仅文档/知识库跑对应校验；T0 编译/构建+受影响测试；T1 最小脚本覆盖成功路径+2–3 边界（隔离实例 ≤1）；T2 轻量 UI 冒烟 ≤1 次（交付可见性：声明界面/编辑器可见时至少验入口可达与目标可见，API 200/后端校验≠可见）；T3 跨模块协议/核心状态机/高风险迁移。按风险分层、同档通过即停；失败先分产品缺陷/测试脚本/环境；不因代码看似质量高降档；交付说明须声明检查覆盖范围与未覆盖项；交付后默认视为验收通过。
 - 收尾沉淀：事实/决策/规范→`.agov/docs`；可复用经验→`.agov/knowledge/<库>/` 并同步 `00-索引.md`；遗留项/后续动作（含框架缺陷、blocked-check）发现即记：plan 记挂起账本 `pending.py add --kind proposed`（旧 todo 兼容），build 直接 `ai_doc.py new --kind todo --section 目标=... --section 验收=...`（或 `promote-pending` 转正），交付前 `resolve --ref` 必填；pending 只留本轮未闭环项；无则写「无」，plan 写「待写入 <目标>（需 do 授权）」。
-- 收尾回执四行（禁只写无需沉淀）：docs、knowledge、todo、审查/场景各写「无」或编号与状态（已落盘|待写入）；plan 只读标待写入；未建章节或未分编号写主题，落盘后回填；涉及受保护路径时 todo 行列一条人工终端命令；每次更新交付末尾固定给「【需要你输入的指令】」代码块（可直接复制；无则写「无需人工终端指令」）。
+- 收尾回执四行（禁只写无需沉淀，有内容才写）：docs、knowledge、todo、审查/场景 任一项有落盘、待写入或命中时，交付末尾写一行「回执：docs D-xxx（已落盘）｜knowledge 无｜todo 无｜审查/场景 无」（只列有内容的项，其余可省；plan 只读标待写入；未建章节或未分编号写主题，落盘后回填；涉及受保护路径时 todo 行列一条人工终端命令）；全「无」则省略回执。指令块仅按需：有需要用户复制到人工终端执行的命令（补丁/重装/提交受保护路径/下游升级）时，末尾给「【需要你输入的指令】」代码块；没有就整块省略，不写空占位。
 - 改回执/提交/计数/触发等跨文档协议：按 `skill/references/03-文档资产.md`「协议同步清单」同步，并跑 `py -3 tools/check_consistency.py`（`tools/ci.py` 已含，不通过不得提交）。
 - 打包前 `py -3 tools/ci.py` 必须全过；产物核对 `assets/SNAPSHOT.txt` 与临时安装验证。
 
