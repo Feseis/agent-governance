@@ -1,0 +1,177 @@
+diff --git a/agent/hook/README.md b/agent/hook/README.md
+index 6bfb5be..7c2e00f 100644
+--- a/agent/hook/README.md
++++ b/agent/hook/README.md
+@@ -46,7 +46,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
+ 1. 事件里没有工具名 → 拒绝（`R-GATE-NOEVENT`）。
+ 2. 只读工具 → 放行。带动作语义的宿主工具（如 `Schedule`）只放行白名单 action（`get`/`list`），其余按写工具；动作缺失按未知处理。
+ 3. 命令分析（`cmd_policy.analyze`）：按引号感知分段，剥离重定向与空设备（`/dev/null`、`nul`），得到每段能力：
+-   - `read`：只读动词/子命令（文件查看、git 只读子命令、PowerShell 只读 cmdlet、白名单治理脚本等）；
++   - `read`：只读动词/子命令（文件查看、git 只读子命令含 `check-ignore`、PowerShell 只读 cmdlet、`javap`、`xargs` 后接只读白名单命令、`ForEach-Object` 脚本块内全部只读、白名单治理脚本等）；
+    - `write`：显式写/变更命令、写向真实文件的重定向、只读动词的写出口（`sort -o`、`uniq <in> <out>`、`xxd in outfile`、`git --output`）；
+    - `delete`：删除类动词；
+    - `state`：治理脚本写状态/改模式或执行条目命令（`mode.py set/reset`、`proc_guard check/record/clear`、`ai_doc check --verify`）；
+@@ -81,8 +81,8 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
+ - POSIX shell / cmd 包装器（Codex 常见 `bash -lc "…"`、`sh -c …`、`cmd /c …`）：同样解包后交回 `analyze()`，仅内层全只读才判 `read`；脚本文件、`-s`、裸解释器、`cmd /k` 与嵌套包装器维持 `exec`。不解包会让 plan 下所有只读命令被拒，闸门等于失效。
+ - 补丁式写工具（Codex `apply_patch`）：从补丁文本的 `*** Add|Update|Delete File:` 与 `*** Move to:` 取真实写/删目标，按目标判定受保护路径与删除红线；只对名字含 `patch` 的工具生效，`Write/Edit` 正文里出现补丁文本不算目标。
+ 
+-`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符，并记录 `cmd_len`（原始长度，判断是否截断）；`reason` 写入前同样脱敏（≤300）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；`cmd` 是摘要不是完整命令日志，拒绝复核依赖 `reason` 里的决定性目标/片段。复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹分布）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N]`；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
+-静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed，解释器执行时保留受保护路径行内扫描）；PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；对抗式绕过请用 OS/容器沙箱。
++`audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符，并记录 `cmd_len`（原始长度，判断是否截断）；`reason` 写入前同样脱敏（≤300）。每条记录带 `rules` 规则层指纹（`agent/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；`cmd` 是摘要不是完整命令日志，拒绝复核依赖 `reason` 里的决定性目标/片段。复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹/日期/指纹×规则分布，读 `audit.1.jsonl`+`audit.jsonl` 两代）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N] [--group]`（`--group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果）；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
++静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed，解释器执行时保留受保护路径行内扫描）；PowerShell `ForEach-Object` 脚本块仅在块内命令全部只读时放行（跨管道断开的 `{... | ...}` 先合并再判定），其他 PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；`xargs` 仅后接只读白名单命令时放行；对抗式绕过请用 OS/容器沙箱。
+ `ai_doc.py` 在 plan 下只放行 `--read-only` 形式；非 `--read-only` 的只读子命令在 build 放行。
+ `scripts/verify.py`、`scripts/check_knowledge.py` 属诊断脚本，放行；`python -c`、任意自定义脚本、`sh -c` 不静态判定为只读（设计拒绝，需进入 build）。
+ 网络红线对仅指向本机回环（`127.0.0.1`、`localhost`、`::1`）的 HTTP 客户端命令放行（仅非 plan 且非依赖安装）；含 `@` 的伪装与外网目标照常拒绝。
+diff --git a/agent/hook/cmd_policy.py b/agent/hook/cmd_policy.py
+index f4dfeed..98669d6 100644
+--- a/agent/hook/cmd_policy.py
++++ b/agent/hook/cmd_policy.py
+@@ -37,7 +37,7 @@ READ_SIMPLE = {
+     "test-path", "resolve-path", "get-filehash", "get-command", "get-process",
+     "select-object", "sort-object", "where-object", "measure-object",
+     "format-table", "format-list", "convertto-json",
+-    "date", "get-date", "netstat",
++    "date", "get-date", "netstat", "javap",
+     "true", "false", ":",
+ }
+ 
+@@ -59,7 +59,12 @@ EXEC_VERBS = {"python", "python3", "py", "node", "ruby", "perl", "php",
+ POSIX_SHELL_VERBS = {"bash", "sh", "zsh", "dash", "cmd"}
+ 
+ GIT_READ_SUBCMDS = {"status", "log", "diff", "show", "describe", "rev-parse",
+-                    "ls-files", "blame"}
++                    "ls-files", "blame", "check-ignore"}
++
++# xargs 的带值选项：解析被调命令前先跳过选项与其值（-0/-r/-t/-p 无值）。
++XARGS_VALUE_FLAGS = {"-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a",
++                     "--max-args", "--max-procs", "--replace", "--delimiter",
++                     "--eof", "--max-lines", "--max-chars", "--arg-file"}
+ 
+ CONTROL_FLOW_WORDS = {
+     "for", "while", "until", "if", "case", "select", "function",
+@@ -551,6 +556,71 @@ def _finalize_targets(info: dict, env: dict) -> None:
+     info["unresolved_raw"] = unresolved_raw
+ 
+ 
++def _xargs_cap(args: list) -> str:
++    """xargs 后接的显式命令为只读白名单命令时按只读处理；否则保持拒绝。"""
++    i = 0
++    while i < len(args):
++        raw = args[i]
++        if getattr(raw, "is_dynamic", lambda: False)():
++            return "unknown"
++        a = strip_quotes(raw).strip()
++        low = a.lower()
++        if low in XARGS_VALUE_FLAGS:
++            i += 2
++            continue
++        if low.startswith("-"):
++            i += 1
++            continue
++        break
++    if i >= len(args):
++        return "unknown"
++    raw = args[i]
++    if getattr(raw, "is_dynamic", lambda: False)():
++        return "unknown"
++    verb = verb_of(strip_quotes(raw))
++    if verb in READ_SIMPLE or verb == "find":
++        return "read"
++    return "unknown"
++
++
++def _ps_block_cap(seg: str, cwd: str = None, env: dict = None) -> str:
++    """PowerShell ForEach-Object 脚本块：块内全部命令只读才按只读处理。"""
++    start, end = seg.find("{"), seg.rfind("}")
++    if start < 0 or end <= start:
++        return "unknown"
++    inner = seg[start + 1:end].strip()
++    if not inner:
++        return "read"
++    sub = analyze(inner)
++    if sub.get("ok") and sub.get("segments") and sub.get("all_read"):
++        return "read"
++    return "unknown"
++
++
++def _merge_ps_blocks(segs: list) -> list:
++    """把跨管道断开的 PowerShell 脚本块（`{... | ...}`）合并回同一段再分类。"""
++    out, i = [], 0
++    while i < len(segs):
++        s = segs[i]
++        low = s.strip().lower()
++        if ("{" in s and "}" not in s
++                and (low.startswith("foreach-object") or low.startswith("where-object")
++                     or low.startswith("select-object"))):
++            parts = [s]
++            i += 1
++            while i < len(segs):
++                parts.append(segs[i])
++                if "}" in segs[i]:
++                    i += 1
++                    break
++                i += 1
++            out.append(" | ".join(parts))
++        else:
++            out.append(s)
++            i += 1
++    return out
++
++
+ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
+     parsed = L.parse_segment(seg)
+     tokens = parsed["tokens"]
+@@ -649,6 +719,10 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
+             cap = "read"
+     elif verb in READ_SIMPLE:
+         cap = "read"
++    elif verb == "xargs":
++        cap = _xargs_cap(args)
++    elif verb == "foreach-object":
++        cap = _ps_block_cap(seg, cwd, env)
+     else:
+         cap = "unknown"
+ 
+@@ -671,6 +745,7 @@ def analyze(cmd: str) -> dict:
+     segs = split_segments(cmd)
+     if segs is None:
+         return {"ok": False, "segments": [], "all_read": False}
++    segs = _merge_ps_blocks(segs)
+     cwd = str(C.repo_root())
+     env = {}
+     stack = []
+diff --git a/agent/hook/selftest.py b/agent/hook/selftest.py
+index 0d68519..8631b2d 100644
+--- a/agent/hook/selftest.py
++++ b/agent/hook/selftest.py
+@@ -450,7 +450,8 @@ def _():
+         code, rule, _, _ = gate.decide({"tool": "run_command",
+                                         "tool_input": {"command": cmd}}, mode="plan")
+         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+-    for cmd in ("git branch", "git branch -a", "git remote -v", "git diff HEAD~1"):
++    for cmd in ("git branch", "git branch -a", "git remote -v", "git diff HEAD~1",
++                "git check-ignore -v a.txt"):
+         code, rule, _, _ = gate.decide({"tool": "run_command",
+                                         "tool_input": {"command": cmd}}, mode="plan")
+         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+@@ -462,6 +463,20 @@ def _():
+     code, rule, _, _ = gate.decide({"tool": "run_command",
+                                     "tool_input": {"command": cmd}}, mode="plan")
+     eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
++    for cmd in (
++            "Get-ChildItem agent/docs/export | ForEach-Object {Get-Content -Encoding UTF8 $_.FullName | Select-String \"^# \"}",
++            "find editor -name \"*.java\" | xargs wc -l | sort -n | tail -30",
++            "javap -cp x.jar -c com.A | sed -n 1,5p",
++            "git check-ignore -v a.txt"):
++        code, rule, _, _ = gate.decide({"tool": "run_command",
++                                        "tool_input": {"command": cmd}}, mode="plan")
++        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
++    for cmd in ("ForEach-Object {Remove-Item a.txt}",
++                "xargs rm -f",
++                "find . -name x | xargs rm"):
++        code, rule, _, _ = gate.decide({"tool": "run_command",
++                                        "tool_input": {"command": cmd}}, mode="plan")
++        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+ 
+ 
+ @case("35 do 支持中文句读分隔与 /do，只认末词标记")

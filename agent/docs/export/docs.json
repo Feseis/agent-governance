@@ -93,25 +93,25 @@
     }
   },
   "stats": {
-    "total": 80,
-    "active": 78,
-    "effective": 49,
-    "pending": 5,
-    "todos": 5,
+    "total": 86,
+    "active": 84,
+    "effective": 50,
+    "pending": 10,
+    "todos": 10,
     "completed": 15,
     "held": 9,
     "held_all": 9,
     "historical": 2,
     "archived": 2,
     "by_kind": {
-      "decision": 48,
+      "decision": 49,
       "manual": 1,
       "spec": 1,
-      "todo": 30
+      "todo": 35
     },
     "by_status": {
-      "生效": 49,
-      "待办": 5,
+      "生效": 50,
+      "待办": 10,
       "已完成": 15,
       "搁置": 9,
       "已废弃": 2
@@ -119,7 +119,7 @@
     "by_kind_status": {
       "decision": {
         "已废弃": 1,
-        "生效": 47
+        "生效": 48
       },
       "manual": {
         "生效": 1
@@ -130,7 +130,7 @@
       "todo": {
         "已完成": 15,
         "已废弃": 1,
-        "待办": 5,
+        "待办": 10,
         "搁置": 9
       }
     }
@@ -4446,7 +4446,19 @@
       "outgoing": [],
       "incoming": [],
       "mentions": [],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -4454,6 +4466,137 @@
         {
           "rev": 1,
           "ts": "2026-12-25T14:24:30",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "D-049",
+      "kind": "decision",
+      "title": "fall 2026-12-25 使用数据审计与反馈模式评估：日志聚合工具与只读白名单缺口",
+      "status": "生效",
+      "seq": 49,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/doctor.py;agent/hook/feedback.py;agent/hook/cmd_policy.py;tools/audit-report.patch;tools/plan-readonly-gaps.patch",
+      "verify": "py -3 tools/check_consistency.py",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "fall 12-25 11:36–17:43 新增审计 3214 行（audit.1+audit 两代合计 8707 行），24 条拒绝按规则与指纹分类：新版 4c4a6959b4ed 下 git check-ignore×2、ForEach-Object 只读管道×2、xargs wc×1、javap×1 为白名单缺口误拒；sqlite3 -readonly 与 127.0.0.1 回环 HTTP 只读查询被拒属设计取舍；for 循环、py -c、Add-Type 脚本、命令替换属合理拒绝；旧指纹 67c746efe086 的 PS 数组索引误拒已由 D-048 修复。反馈模式评估：审计证据能反映可量化手感（拒绝率/误拒模式/闭环/指纹分层），缺结果侧与改道指标；M-001 A–G 流程重；cmd_digest 为脱敏摘要前 120 字符（与文档一致，仍含业务路径，回传前需人工确认）。挂起 P-062/P-063/P-064 转 T-031/T-032/T-033。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 日志分析并入 doctor.py/feedback.py，不新建模块或存储：doctor 读 audit.1.jsonl+audit.jsonl 两代；--stats 增按日期与指纹×规则；--denies --group 按规则/指纹/命令形态聚合并标出只读命令误拒候选；--json 输出结构化结果；feedback.py report --since 输出 M-001 数据底稿并纳入只读白名单。2) 白名单补丁：GIT_READ_SUBCMDS 加 check-ignore、READ_SIMPLE 加 javap、xargs 仅后接只读白名单命令放行、ForEach-Object 块内全部只读放行（跨管道块先合并）；直接 sqlite3 与回环 HTTP 不放开，保留 hint 并记 T-035。3) 规则层补丁 tools/audit-report.patch 与 tools/plan-readonly-gaps.patch 由人工终端按序 git apply 后 tools/release.py；下游用 install.py --only hook --force --host none 同步。4) 隐私口径：cmd_digest 为脱敏摘要前 120 字符，export 默认不含，回传前人工确认路径脱敏。"
+        },
+        {
+          "seq": 3,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "T1：临时副本按序应用两个补丁后 selftest 107/107（用例 33/34/77/107 扩展，用例数保持 107）；fall 数据实测 doctor --denies --group 候选 8 条覆盖真实误拒；源仓库 ci/selftest_docs/check_consistency 在补丁应用后复跑。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-048",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "M-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-031",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-032",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-033",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-035",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "T-029",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T18:00:33",
           "op": "create"
         }
       ]
@@ -4562,6 +4705,22 @@
           ]
         },
         {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            },
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
           "id": "T-004",
           "origin": "mention",
           "evidence": [
@@ -4573,6 +4732,17 @@
             {
               "section": "验收",
               "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-034",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
               "line": 1
             }
           ]
@@ -7753,7 +7923,7 @@
           "seq": 3,
           "kind": "进展",
           "heading": "进展",
-          "body": "2026-12-24 本轮处置：① P-046 已复现并定位：Windows 多线程首次创建 pending.jsonl.lock 时 open 偶发 PermissionError(EACCES)，原 _writing() 把 open 放在重试循环外；补丁 tools/p046-pending-race.patch 将 open 纳入 5 秒重试并 finally 关闭句柄，临时副本 300 轮 0 失败、50 轮×16 并发 add/4 并发 close 0 失败；受保护路径，待人工终端应用。② P-050 已由 fall 只读审计实证（rules=42bc8bb31ab7，Get-ChildItem ... | select Name、Get-Content ... | select -Last 22 等 R-PLAN-SHELL 误拒）；根因 select 别名与 CONTROL_FLOW_WORDS 冲突、拒绝原因只截 cmd[:80]；补丁 tools/p050-plan-shell.patch 将只读参数形态的 PS select 归一到 select-object、POSIX select 仍拒，拒绝原因附命中分段并扩 selftest 断言（用例数不变 107）；待人工终端应用。③ P-051 已落盘：references/01 结果记录改为 验证档 X｜命令｜覆盖：…｜产品缺陷 a / 测试脚本 b / 环境 c｜未覆盖：…，AGENTS/模板/示例、使用说明书、SKILL 与 prompts/06 同步要求交付说明声明检查覆盖范围与未覆盖项。④ P-052 已落盘：ai_doc.py check --doc 编号 单条收尾校验与已启用派生过期提示（selftest_docs 36/36）。⑤ P-049 fall 只读证据：存在第二 worktree（.codex/worktrees/.../fall，3 个脏改 Java 文件与 4 个未跟踪 new dualGrid 文件）、主树 audit 多会话时段重叠、procs.json 有相隔 5 秒的重复 gradlew、T-034 要求正式保存串行；设计待确认。⑥ P-048 待实现；素材闸门漏检归 fall 项目侧。\n2026-12-24 人工终端应用与收尾：git apply tools/p046-pending-race.patch 与 tools/p050-plan-shell.patch 成功并提交 e0374e8（含 agent/hook/README.md、INSTALLATION.json、UPSTREAM.md）；selftest 107/107、tools/ci.py 全部通过、selftest_docs 在 ci 的 UTF-8 环境 36/36；PS 5.1 直接运行 selftest_docs 为 35/36，用例 31 中文提示被控制台代码页输出成 GBK 乱码，归类环境非产品缺陷，本地 UTF-8 复跑 36/36。P-046、P-047 已 resolve；P-053 blocked-check 记录本轮设计拒绝，随收尾 resolve 到本条。剩余 P-048、P-049 与 T-028 宿主探针。\n2026-12-24 根因修复（授权判定与超时）：上一次降 plan 的直接原因是 mode.classify_detail 对会话槽返回 plan/negation（槽 msg_sha ae87a949145e 与消息时间对齐；非超时）。根因是英文否定/疑问黑名单扫描未与长文本引用、代码围栏、日志正文分离，且仅在多行末行含 CJK 时收窄，宿主 payload 形态变化即扫描整段导致末尾 do 被日志否定词否决。结构修复补丁 tools/mode-classify-scope.patch：先剥离 <long_text_quote> 引用块得 clean，在 clean 上判围栏奇偶，再剥离成对围栏得指令区，取最后非空行检查中文否定/疑问与英文否定/助动词，引号只在指令区检查，do 仍按完整消息末尾匹配；selftest 用例 105 扩断言、用例数保持 107，agent/hook/README.md 同步；补丁待人工终端应用。hook 超时模板 10→30 秒已修改 skill/assets/hooks/workbuddy.json、.trae/hooks.json、.codex/hooks.json 并同步 references 与使用说明书。验证：补丁临时副本 selftest 107/107、39 项边界矩阵通过。\n2026-12-24 人工终端应用与收尾：git apply tools/mode-classify-scope.patch 成功并提交 8cdb683（agent/hook/README.md、mode.py、selftest.py），规则指纹更新为 647321009c45；selftest 107/107、tools/ci.py 全部通过；selftest_docs 在 PS 5.1 下 35/36（用例 31 中文提示被控制台代码页输出成 GBK 乱码，归类环境；ci 的 UTF-8 环境 36/36）。挂起账本为空。超时 30 秒对当前 WorkBuddy 用户级 settings.json 需人工重装接线后生效。\n2026-12-25 核查（D-046 分流）：P-050/051/052 已落盘；P-048（build 轮注入授权范围+首步回显）与 P-049（挂起项/待办会话归属与关闭保护）在 mode.py/pending.py 无实现却被 resolve 到本条，重开为挂起项 P-062/P-063，本条保留待办。"
+          "body": "2026-12-24 本轮处置：① P-046 已复现并定位：Windows 多线程首次创建 pending.jsonl.lock 时 open 偶发 PermissionError(EACCES)，原 _writing() 把 open 放在重试循环外；补丁 tools/p046-pending-race.patch 将 open 纳入 5 秒重试并 finally 关闭句柄，临时副本 300 轮 0 失败、50 轮×16 并发 add/4 并发 close 0 失败；受保护路径，待人工终端应用。② P-050 已由 fall 只读审计实证（rules=42bc8bb31ab7，Get-ChildItem ... | select Name、Get-Content ... | select -Last 22 等 R-PLAN-SHELL 误拒）；根因 select 别名与 CONTROL_FLOW_WORDS 冲突、拒绝原因只截 cmd[:80]；补丁 tools/p050-plan-shell.patch 将只读参数形态的 PS select 归一到 select-object、POSIX select 仍拒，拒绝原因附命中分段并扩 selftest 断言（用例数不变 107）；待人工终端应用。③ P-051 已落盘：references/01 结果记录改为 验证档 X｜命令｜覆盖：…｜产品缺陷 a / 测试脚本 b / 环境 c｜未覆盖：…，AGENTS/模板/示例、使用说明书、SKILL 与 prompts/06 同步要求交付说明声明检查覆盖范围与未覆盖项。④ P-052 已落盘：ai_doc.py check --doc 编号 单条收尾校验与已启用派生过期提示（selftest_docs 36/36）。⑤ P-049 fall 只读证据：存在第二 worktree（.codex/worktrees/.../fall，3 个脏改 Java 文件与 4 个未跟踪 new dualGrid 文件）、主树 audit 多会话时段重叠、procs.json 有相隔 5 秒的重复 gradlew、T-034 要求正式保存串行；设计待确认。⑥ P-048 待实现；素材闸门漏检归 fall 项目侧。\n2026-12-24 人工终端应用与收尾：git apply tools/p046-pending-race.patch 与 tools/p050-plan-shell.patch 成功并提交 e0374e8（含 agent/hook/README.md、INSTALLATION.json、UPSTREAM.md）；selftest 107/107、tools/ci.py 全部通过、selftest_docs 在 ci 的 UTF-8 环境 36/36；PS 5.1 直接运行 selftest_docs 为 35/36，用例 31 中文提示被控制台代码页输出成 GBK 乱码，归类环境非产品缺陷，本地 UTF-8 复跑 36/36。P-046、P-047 已 resolve；P-053 blocked-check 记录本轮设计拒绝，随收尾 resolve 到本条。剩余 P-048、P-049 与 T-028 宿主探针。\n2026-12-24 根因修复（授权判定与超时）：上一次降 plan 的直接原因是 mode.classify_detail 对会话槽返回 plan/negation（槽 msg_sha ae87a949145e 与消息时间对齐；非超时）。根因是英文否定/疑问黑名单扫描未与长文本引用、代码围栏、日志正文分离，且仅在多行末行含 CJK 时收窄，宿主 payload 形态变化即扫描整段导致末尾 do 被日志否定词否决。结构修复补丁 tools/mode-classify-scope.patch：先剥离 <long_text_quote> 引用块得 clean，在 clean 上判围栏奇偶，再剥离成对围栏得指令区，取最后非空行检查中文否定/疑问与英文否定/助动词，引号只在指令区检查，do 仍按完整消息末尾匹配；selftest 用例 105 扩断言、用例数保持 107，agent/hook/README.md 同步；补丁待人工终端应用。hook 超时模板 10→30 秒已修改 skill/assets/hooks/workbuddy.json、.trae/hooks.json、.codex/hooks.json 并同步 references 与使用说明书。验证：补丁临时副本 selftest 107/107、39 项边界矩阵通过。\n2026-12-24 人工终端应用与收尾：git apply tools/mode-classify-scope.patch 成功并提交 8cdb683（agent/hook/README.md、mode.py、selftest.py），规则指纹更新为 647321009c45；selftest 107/107、tools/ci.py 全部通过；selftest_docs 在 PS 5.1 下 35/36（用例 31 中文提示被控制台代码页输出成 GBK 乱码，归类环境；ci 的 UTF-8 环境 36/36）。挂起账本为空。超时 30 秒对当前 WorkBuddy 用户级 settings.json 需人工重装接线后生效。\n2026-12-25 核查（D-046 分流）：P-050/051/052 已落盘；P-048（build 轮注入授权范围+首步回显）与 P-049（挂起项/待办会话归属与关闭保护）在 mode.py/pending.py 无实现却被 resolve 到本条，重开为挂起项 P-062/P-063，本条保留待办。\n2026-12-25 本轮：P-062/063/064 已 promote 为 T-031/T-032/T-033；fall 12-25 新审计见 D-049 与 T-034/T-035（日志工具、只读白名单缺口补丁已备待人工终端应用）。"
         }
       ],
       "outgoing": [],
@@ -7771,6 +7941,17 @@
           ]
         },
         {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        },
+        {
           "id": "T-028",
           "origin": "mention",
           "evidence": [
@@ -7780,9 +7961,92 @@
               "line": 2
             }
           ]
+        },
+        {
+          "id": "T-031",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        },
+        {
+          "id": "T-032",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        },
+        {
+          "id": "T-033",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        },
+        {
+          "id": "T-034",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 1
+            },
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        },
+        {
+          "id": "T-035",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
         }
       ],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "T-031",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-032",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -7830,6 +8094,11 @@
         {
           "rev": 9,
           "ts": "2026-12-25T13:02:06",
+          "op": "update"
+        },
+        {
+          "rev": 10,
+          "ts": "2026-12-25T18:01:17",
           "op": "update"
         }
       ]
@@ -7959,6 +8228,388 @@
         {
           "rev": 5,
           "ts": "2026-12-25T13:02:06",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-031",
+      "kind": "todo",
+      "title": "重开 P-048：build 轮注入授权范围（do 仅覆盖刚确认动作/目标/停止条件）并要求首步回显；mode.py 无实现，原 resolve 到 T-029 不实",
+      "status": "待办",
+      "seq": 31,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/mode.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "重开 P-048：build 轮注入授权范围（do 仅覆盖刚确认动作/目标/停止条件）并要求首步回显；mode.py 无实现，原 resolve 到 T-029 不实\n\n目标路径：agent/hook/mode.py\n\n来源：挂起项 P-062（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-062 转正，需补充可验收标准）\n补丁改 mode.render_context 注入 build 轮授权范围（刚确认动作/目标/停止条件）与首步回显，注明暂停后未执行写入失效与在飞进程边界；selftest 扩展断言保持 107；文案与边界需用户确认后实施（T1）。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "T-029",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-029",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T17:53:45",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T18:01:15",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-032",
+      "kind": "todo",
+      "title": "重开 P-049：挂起项/待办增加会话/批次归属，关闭他人项需阻止或确认；pending.py 无 session/owner 字段与关闭保护，原 resolve 到 T-029 不实",
+      "status": "待办",
+      "seq": 32,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/pending.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "重开 P-049：挂起项/待办增加会话/批次归属，关闭他人项需阻止或确认；pending.py 无 session/owner 字段与关闭保护，原 resolve 到 T-029 不实\n\n目标路径：agent/hook/pending.py\n\n来源：挂起项 P-063（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-063 转正，需补充可验收标准）\n补丁改 pending.py 记录增 session/owner/batch 字段并兼容旧记录，关闭他人项阻止或确认；跨文件协议同步 references/03 与 ai_doc 联动（T3）；字段名与关闭语义需用户确认后实施。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "T-029",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-029",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T17:53:45",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T18:01:16",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-033",
+      "kind": "todo",
+      "title": "P-058 剩余：P2 去重与死码（校验去重、preview 双兜底/旧 hash、selftest_docs 重复用例、hook 死码、feedback 诊断精简）、P3 文档合并（说明书/AGENTS/references/prompts）、P4 记录体系（pending todo kind 改名、T 不复述 P、回执真源）",
+      "status": "待办",
+      "seq": 33,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/docs/preview_template.html;tools/ci.py;skill/references",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "P-058 剩余：P2 去重与死码（校验去重、preview 双兜底/旧 hash、selftest_docs 重复用例、hook 死码、feedback 诊断精简）、P3 文档合并（说明书/AGENTS/references/prompts）、P4 记录体系（pending todo kind 改名、T 不复述 P、回执真源）\n\n目标路径：agent/docs/preview_template.html;tools/ci.py;skill/references\n\n来源：挂起项 P-064（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-064 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "背景",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-029",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T17:53:45",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-034",
+      "kind": "todo",
+      "title": "日志分析工具：doctor 两代审计聚合/误拒候选/JSON 与 feedback report 数据底稿",
+      "status": "待办",
+      "seq": 34,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/doctor.py;agent/hook/feedback.py;tools/audit-report.patch",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "doctor.py 读 audit.1.jsonl+audit.jsonl 两代；--stats 增按日期与指纹×规则分布；--denies --group 按规则/指纹/命令形态聚合并标出只读命令误拒候选；--json 输出结构化结果；feedback.py report --since 输出 M-001 反馈数据底稿（只读）；script_effects 纳入 report 只读；文档写明 cmd_digest 为脱敏摘要前 120 字符。补丁 tools/audit-report.patch 待人工终端 git apply 后 release.py。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "人工终端 git apply tools/audit-report.patch 后 selftest 107/107、selftest_docs 41/41、check_consistency、ci 全过；副本实测 fall 数据候选覆盖 git check-ignore/javap/xargs/ForEach-Object；README/CHANGELOG/prompts/06 同步；下游 fall 升级后 doctor --denies --group 可读两代且候选可用。"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-25 补丁已备 tools/audit-report.patch（doctor 两代/聚合/--json，feedback report 只读底稿）；临时副本应用后 selftest 107/107，fall 数据候选 8 条；待人工终端 git apply 后 release.py。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "M-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [
+        {
+          "id": "T-029",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 1
+            },
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T18:00:18",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T18:01:13",
+          "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-035",
+      "kind": "todo",
+      "title": "只读白名单缺口：git check-ignore、javap、xargs 只读、ForEach-Object 只读块",
+      "status": "待办",
+      "seq": 35,
+      "created": "2026-12-25",
+      "updated": "2026-12-25",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "agent/hook/cmd_policy.py;tools/plan-readonly-gaps.patch",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "cmd_policy.py 只读白名单补 git check-ignore（GIT_READ_SUBCMDS）、javap（READ_SIMPLE）、xargs 仅后接只读白名单命令时放行、ForEach-Object 脚本块内全部只读才放行（跨管道断开的 {... | ...} 先合并）；直接 sqlite3 只读参数与本机回环 HTTP 只读探测本轮不放开（设计拒绝，保留 hint 并记本待办）。补丁 tools/plan-readonly-gaps.patch 待人工终端 git apply 后 release.py。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "人工终端应用补丁后 selftest 107/107（用例 33/34 扩展）、ci 全过；写块 ForEach-Object {Remove-Item}、xargs rm、find|xargs rm 仍拒；fall 升级后 doctor --denies --group 误拒候选归零；README/CHANGELOG 同步。"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-25 补丁已备 tools/plan-readonly-gaps.patch（check-ignore/javap/xargs/ForEach-Object 只读块）；临时副本应用后 selftest 107/107；直接 sqlite3 与回环 HTTP 不放开；待人工终端应用。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "D-049",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-029",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "进展",
+              "seq": 3,
+              "line": 6
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-25T18:00:24",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-25T18:01:14",
           "op": "update"
         }
       ]

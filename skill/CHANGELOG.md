@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（fall 12-25 审计与反馈模式评估：日志聚合工具、只读白名单缺口）
+
+- 改动：规则层补丁 `tools/audit-report.patch`（人工终端 `git apply` 后 `py -3 tools/release.py`）：`doctor.py` 读 `audit.1.jsonl`+`audit.jsonl` 两代，`--stats` 增按日期与指纹×规则分布，`--denies --group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果；`feedback.py report --since` 只读输出 M-001 反馈数据底稿 Markdown；`script_effects.py` 将 `feedback.py report` 纳入只读子命令；`selftest.py` 扩展 77/107 断言（用例数保持 107）；`agent/hook/README.md` 同步。规则层补丁 `tools/plan-readonly-gaps.patch`（同样人工终端应用）：`cmd_policy.py` 的 `GIT_READ_SUBCMDS` 加 `check-ignore`、`READ_SIMPLE` 加 `javap`、`xargs` 仅后接只读白名单命令放行、`ForEach-Object` 脚本块内全部只读放行（跨管道断开的 `{... | ...}` 先合并），`selftest.py` 扩展 33/34 断言（用例数保持 107），README 同步；直接 `sqlite3` 与回环 HTTP 只读探测不放开（记 T-035）。文档同步 `prompts/06-反馈.md`、`skill/references/04-排障与验收.md`；新增决策 D-049、待办 T-034/T-035，P-062/P-063/P-064 转 T-031/T-032/T-033。
+- 升级：人工终端按序执行 `git apply tools/audit-report.patch` → `git apply tools/plan-readonly-gaps.patch` → `py -3 agent/hook/selftest.py`（107/107）→ `py -3 tools/ci.py` → `py -3 tools/release.py`；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 同步规则层，再复测 `doctor.py --denies --group`。
+- 验证：临时副本按序应用两补丁后 `selftest.py` 107/107；fall 数据实测候选 8 条覆盖 git check-ignore/javap/xargs/ForEach-Object；源仓库 `compileall`、`selftest.py` 107/107、`selftest_docs.py`、`check_consistency.py`、`tools/ci.py`（补丁应用前基线；补丁后行为由副本断言覆盖）。
+
 ## 2026-12-25（fall/Codex 反馈：PowerShell 与 heredoc 数据区解析、pending proposed 转正与锁诊断、ai_doc new 一次写入）
 
 - 改动：规则层补丁 `tools/hook-ps-pending.patch`（人工终端 `git apply tools/hook-ps-pending.patch` 后运行 `py -3 tools/release.py`）：`shell_lex.py` 识别 heredoc 与 PowerShell here-string 数据区并留在分段原文，`parse_segment` 解析时屏蔽数据区（plan 含数据区仍 fail-closed，解释器执行的正文保留受保护路径行内扫描）；`cmd_policy.py` 写动词只取真实路径参数（跳过 `-Value`/`-Encoding` 等选项值与表达式字面量），`gate.py` 的 `R-UNRESOLVED-TARGET` 原因指出动词与未解析片段，build 下 `pending.py add --kind proposed|todo` 拒绝（`R-PENDING-PROPOSED`）；`pending.py` 锁诊断区分锁文件打开失败（权限/占用，不可重试）与锁竞争超时（可重试）并保留 errno/winerror，`todo` 改 `proposed`（旧 `todo` 兼容映射），`resolve --ref` 必填；`mode.py` 更新 plan/build 契约文案；`script_effects.py` 登记 `promote-pending`；`selftest.py` 用例数保持 107（扩展 57/58/71）。文档侧：`ai_doc.py` 的 `new` 新增可重复 `--section 名称=正文` 与 `--status` 一次写完整条目，新增 `promote-pending` 把 open proposed 转 T-xxx 并自动 resolve（幂等）；`selftest_docs.py` 新增 40/41（39→41）。同步 `AGENTS.md`、模板、`SKILL.md`、`references/01`/`03`/`04`、`docs/使用说明书.md`、`agent/hook/README.md`；新增决策 D-048。

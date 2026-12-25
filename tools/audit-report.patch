@@ -1,0 +1,496 @@
+diff --git a/agent/hook/README.md b/agent/hook/README.md
+index eae8d38..6bfb5be 100644
+--- a/agent/hook/README.md
++++ b/agent/hook/README.md
+@@ -28,8 +28,8 @@
+ | `script_effects.py` | 治理脚本效果单一真源（子命令/写面/选项解析/脚本身份） | 被 cmd_policy 调用 |
+ | `proc_guard.py` | 长时进程登记与残留检查（running/exited/stale 状态机） | 被 gate 调用 / 收尾时手动 |
+ | `selftest.py` | 107 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
+-| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy 用户级 `settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`/`--feedback`（只读，不写状态） | 装完、怀疑没生效、复盘反馈时 |
+-| `feedback.py` | 自反馈事件流只读聚合 `summary`（按宿主/会话工具调用次数/四类诊断）、`status` 与 `export --out` 导出（默认不含命令摘要） | 复盘反馈、收尾统计 |
++| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy 用户级 `settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`/`--feedback`/`--group`/`--json`（只读，不写状态；读 `audit.1.jsonl`+`audit.jsonl` 两代） | 装完、怀疑没生效、复盘反馈时 |
++| `feedback.py` | 自反馈事件流只读聚合 `summary`（按宿主/会话工具调用次数/四类诊断）、`report`（M-001 反馈数据底稿 Markdown）、`status` 与 `export --out` 导出（默认不含命令摘要） | 复盘反馈、收尾统计 |
+ | `host_runtime.py` | Codex 宿主观察事件适配与诊断归并（PermissionRequest/PostToolUse/SubagentStart/SessionStart，只读摘要注入） | Codex 宿主调用时 |
+ | `sqlite_ro.py` | 受控只读 sqlite 查询（URI `mode=ro` + `query_only` + authorizer 仅允许读；单条 SQL、拒绝点命令与写函数、行数上限）；plan/build 只读放行 | 需要只读取数时（替代直接 `sqlite3`） |
+ 
+@@ -167,7 +167,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>`
+ 
+ 本版 Codex 接线将授权绑定到 UserPromptSubmit 和 PreToolUse 中的会话、轮次标识。缺少标识、不同轮次或冲突的消息均按 plan 处理。PermissionRequest 只记录请求，PostToolUse 只记录宿主报告，输出和审批未知时留空。诊断只关联同一调用标识，不从允许、权限模式或接线文件推断实际权限。运行状态无法写入时从宿主输出查看失败。SubagentStart 与压缩后的 SessionStart 只注入只读摘要。宿主接线变更需人工复核并重新信任。
+ 
+-运行 python agent/hook/doctor.py --diagnostic 查看版本化证据。--stats 与 --denies 继续读取规则分布和拒绝原因，旧审计仍可读取。
++运行 python agent/hook/doctor.py --diagnostic 查看版本化证据。--stats 与 --denies 继续读取规则分布和拒绝原因，旧审计仍可读取；--group 按规则/指纹/命令形态聚合拒绝并标出只读命令误拒候选，--json 输出结构化结果，二者都读 `audit.1.jsonl` 与 `audit.jsonl` 两代。
+ 
+ ## 宿主工具覆盖检查
+ 
+@@ -225,6 +225,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>`
+ - `feedback.py summary [--since ...]`（`doctor.py --feedback` 同源）：按类型、宿主（`adapter`）、消息判定、拒绝规则、工具、按会话工具调用次数（`calls_by_session`/`call_counts`：会话数/总调用/均值/最大/分布桶）聚合；诊断分未触发、工具未覆盖、记录丢失、过期未核对、宿主异常。
+ - 诊断边界：`lost` 只统计 audit 两代窗口内（`ts >= 最早 audit 时间`）仍查不到对应 `call` 的 policy 事件；窗口外或无 audit 文件/无有效 ts 计入 `expired`，不误报丢失。`untriggered` 仅当有 prompt 无 policy 且最新 prompt 之后存在 `host=true` 审计记录时为 1；纯文本轮不误报（仅降级提示）。旧事件无 `session` 不计入会话调用分布。
+ - `feedback.py export --out <文件> [--include-cmd]` 写文件（人工终端或 build）；默认不含命令摘要。
++- `feedback.py report [--since ...]`（只读）输出 M-001 反馈数据底稿 Markdown：事件数、宿主、消息判定、拒绝规则、工具调用、会话调用分布与诊断；审计聚合与误拒候选另跑 `doctor.py --stats --denies --group`。`cmd_digest` 为脱敏后的命令摘要（默认截断 120 字符，仍可能含业务路径，回传前人工确认）。
+ - `readonly_tools` 只扩展 consult 放行面，不能降级已知 write/shell/delegate 工具；`delegate_readonly_adapters` 仅在实测委托内部仍触发 `PreToolUse` 时登记。
+ 
+ ## 排障
+@@ -232,6 +233,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>`
+ - 被拒但不知道原因：gate 加 `--explain` 运行、`mode.py explain "<消息>"` 看判 plan 的原因码，或在 `audit.jsonl` 里搜 `"decision":"deny"`。
+ - 怀疑根本没接上：`python agent/hook/doctor.py`。
+ - 看放行/拒绝统计：`python agent/hook/doctor.py --stats`。
++- 看拒绝聚合与误拒候选：`python agent/hook/doctor.py --denies --group --since <时间窗>`（`--json` 取结构化结果，读两代审计）。
+ - 判定过严：先跑 `selftest.py`，确认是用例没覆盖还是规则写错。
+ - 临时放开网络：`mode.py set --msg "... do" --allow-download`，或改 `config.json` 的 `allow_network`。
+ 
+diff --git a/agent/hook/doctor.py b/agent/hook/doctor.py
+index 8e898da..6bcc062 100644
+--- a/agent/hook/doctor.py
++++ b/agent/hook/doctor.py
+@@ -141,63 +141,252 @@ def _audit_records(path: Path, since: str = "", rules: str = "") -> list:
+     return out
+ 
+ 
+-def audit_stats(sd: Path, since: str = "", rules: str = "") -> int:
+-    path = Path(sd) / C.AUDIT_NAME
+-    if not path.exists():
+-        print("还没有审计记录")
+-        return 0
+-    records = _audit_records(path, since, rules)
++def _audit_sources(sd: Path) -> list:
++    """审计文件按旧→新排列：轮转文件 audit.1.jsonl 在前，当前 audit.jsonl 在后。"""
++    base = Path(sd)
++    return [p for p in (base / "audit.1.jsonl", base / C.AUDIT_NAME) if p.exists()]
++
++
++def _all_audit_records(sd: Path, since: str = "", rules: str = "") -> list:
++    """读轮转与当前两代审计；同一行重复出现时只计一次。"""
++    out, seen = [], set()
++    for path in _audit_sources(sd):
++        for raw, rec in _audit_records(path, since, rules):
++            if raw in seen:
++                continue
++            seen.add(raw)
++            out.append((raw, rec))
++    return out
++
++
++def stats_data(sd: Path, since: str = "", rules: str = "") -> dict:
++    """审计统计的结构化结果（--stats 与 --json 共用）。"""
++    records = _all_audit_records(sd, since, rules)
+     decisions = defaultdict(int)
+     by_rule = defaultdict(int)
+     by_rev = defaultdict(int)
++    by_day = defaultdict(int)
++    cross = defaultdict(int)
+     for _raw, rec in records:
+         d = rec.get("decision") or "unknown"
+         decisions[d] += 1
++        rev = rec.get("rules") or "(无指纹/旧规则层)"
++        by_rev[rev] += 1
++        day = str(rec.get("ts") or "")[:10] or "(无时间)"
++        by_day[day] += 1
+         if d in ("deny", "error"):
+-            by_rule[rec.get("rule") or "(无规则名)"] += 1
+-        by_rev[rec.get("rules") or "(无指纹/旧规则层)"] += 1
++            rule = rec.get("rule") or "(无规则名)"
++            by_rule[rule] += 1
++            cross[(rev, rule)] += 1
++    return {
++        "total": len(records),
++        "allow": decisions.get("allow", 0),
++        "deny": decisions.get("deny", 0),
++        "error": decisions.get("error", 0),
++        "by_rule": dict(sorted(by_rule.items(), key=lambda kv: (-kv[1], kv[0]))),
++        "by_rules": dict(sorted(by_rev.items(), key=lambda kv: (-kv[1], kv[0]))),
++        "by_day": dict(sorted(by_day.items())),
++        "denies_by_rules_rule": [
++            {"rules": rev, "rule": rule, "count": n}
++            for (rev, rule), n in sorted(cross.items(),
++                                         key=lambda kv: (-kv[1], kv[0][0], kv[0][1]))
++        ],
++    }
++
++
++def audit_stats(sd: Path, since: str = "", rules: str = "") -> int:
++    if not _audit_sources(sd):
++        print("还没有审计记录")
++        return 0
++    data = stats_data(sd, since, rules)
+     scope = []
+     if since:
+         scope.append("自 %s" % since)
+     if rules:
+         scope.append("指纹 %s" % rules)
+     print("审计统计：%d 条%s" % (
+-        len(records), ("（%s）" % "，".join(scope)) if scope else ""))
++        data["total"], ("（%s）" % "，".join(scope)) if scope else ""))
+     print("  放行 %d / 拒绝 %d / 异常 %d" % (
+-        decisions.get("allow", 0), decisions.get("deny", 0), decisions.get("error", 0)))
+-    if by_rule:
++        data["allow"], data["deny"], data["error"]))
++    if data["by_rule"]:
+         print("按规则：")
+-        for rule, n in sorted(by_rule.items(), key=lambda kv: (-kv[1], kv[0])):
++        for rule, n in data["by_rule"].items():
+             print("  %-24s %d" % (rule, n))
+-    if by_rev:
++    if data["by_rules"]:
+         current = C.rules_rev()
+         print("按规则指纹：")
+-        for rev, n in sorted(by_rev.items(), key=lambda kv: (-kv[1], kv[0])):
++        for rev, n in data["by_rules"].items():
+             tag = "（当前）" if rev == current else "（旧规则层）"
+             print("  %-24s %d%s" % (rev, n, tag))
++    if data["by_day"]:
++        print("按日期：")
++        for day, n in data["by_day"].items():
++            print("  %-24s %d" % (day, n))
++    if data["denies_by_rules_rule"]:
++        print("按指纹×规则（拒绝/异常）：")
++        for item in data["denies_by_rules_rule"]:
++            print("  %-16s %-24s %d" % (item["rules"], item["rule"], item["count"]))
+     return 0
+ 
+ 
+-def audit_denies(sd: Path, since: str = "", rules: str = "", last: int = 20) -> int:
+-    path = Path(sd) / C.AUDIT_NAME
+-    if not path.exists():
++def _segments_of(cmd: str, P) -> list:
++    """引号感知分段（委托 cmd_policy/shell_lex）；失败返回空列表。"""
++    try:
++        segs = P.split_segments(cmd)
++    except Exception:
++        return []
++    return [str(s).strip() for s in (segs or []) if str(s).strip()]
++
++
++def _cmd_shape(cmd: str) -> str:
++    """命令形态：跳过前导 cd/赋值段后的首个动词（小写），用于拒绝聚类。"""
++    text = (cmd or "").strip()
++    if not text:
++        return "(无命令)"
++    try:
++        import cmd_policy as P
++        parts = _segments_of(text, P)
++    except Exception:
++        parts = []
++    if not parts:
++        parts = [p.strip() for p in re.split(r"\|\||&&|[|;\n]", text) if p.strip()]
++    for seg in parts:
++        m = re.match(r"([A-Za-z_][\w.-]*)", seg)
++        verb = m.group(1).lower() if m else ""
++        if verb in ("cd", "pushd", "set-location", "sl") or re.match(
++                r"^[A-Za-z_][A-Za-z0-9_]*=", seg):
++            continue
++        return verb or seg[:24]
++    return "(无命令)"
++
++
++def _readonly_lead(cmd: str) -> bool:
++    """整条命令（跳过前导 cd/赋值）是否各段都落在只读白名单，用于标记误拒候选。"""
++    text = (cmd or "").strip()
++    if not text or "$(" in text or "`" in text:
++        return False
++    if re.search(r"(?im)(^|[;&|]\s*)(for|if|while|until|switch|function|try|catch)\b",
++                 text):
++        return False
++    try:
++        import cmd_policy as P
++    except Exception:
++        return False
++    write_words = r"(?i)\b(remove-item|rm|del|erase|set-content|out-file|add-content|clear-content|move-item|copy-item|new-item|mkdir|rename-item|tee-object|sed\s+-i)\b"
++    if re.search(write_words, text):
++        return False
++    extra_verbs = {"sort", "uniq", "find", "javap", "foreach-object"}
++    extra_git = {"check-ignore"}
++    parts = _segments_of(text, P)
++    if not parts:
++        return False
++    for seg in parts:
++        m = re.match(r"([A-Za-z_][\w.-]*)(.*)", seg, re.S)
++        if not m:
++            return False
++        verb = m.group(1).lower()
++        rest = m.group(2)
++        if verb in ("cd", "pushd", "set-location", "sl") or re.match(
++                r"^[A-Za-z_][A-Za-z0-9_]*=", seg):
++            continue
++        if verb == "git":
++            words = [t for t in rest.split() if not t.startswith("-")]
++            if not (words and (words[0].lower() in P.GIT_READ_SUBCMDS
++                               or words[0].lower() in extra_git)):
++                return False
++        elif verb == "xargs":
++            words = [t for t in rest.split() if not t.startswith("-")]
++            if not (words and (words[0].lower() in P.READ_SIMPLE
++                               or words[0].lower() in extra_verbs)):
++                return False
++        elif verb == "find":
++            if re.search(r"(?i)(-delete|-exec\s+(rm|del|remove-item))", rest):
++                return False
++        elif verb == "sed":
++            if any(t == "-i" or t.startswith("--in-place") for t in rest.split()):
++                return False
++        elif verb not in P.READ_SIMPLE and verb not in extra_verbs:
++            return False
++    return True
++
++
++def denies_data(sd: Path, since: str = "", rules: str = "", last: int = 20,
++                group: bool = False) -> dict:
++    """拒绝/异常记录的结构化结果（--denies 与 --json 共用）。"""
++    records = [(raw, rec) for raw, rec in _all_audit_records(sd, since, rules)
++               if rec.get("decision") in ("deny", "error")]
++    shown = records[-last:] if last > 0 else records
++    items = []
++    for _raw, rec in shown:
++        items.append({
++            "ts": rec.get("ts") or "", "decision": rec.get("decision") or "",
++            "rule": rec.get("rule") or "", "rules": rec.get("rules") or "",
++            "mode": rec.get("mode") or "", "tool": rec.get("tool") or "",
++            "cmd": rec.get("cmd") or "", "reason": rec.get("reason") or "",
++        })
++    out = {"total": len(records), "records": items}
++    if group:
++        by_rule = defaultdict(int)
++        by_rev = defaultdict(int)
++        by_shape = defaultdict(int)
++        suspects = []
++        for _raw, rec in records:
++            rule = rec.get("rule") or "(无规则名)"
++            by_rule[rule] += 1
++            by_rev[rec.get("rules") or "(无指纹/旧规则层)"] += 1
++            cmd = rec.get("cmd") or ""
++            by_shape[_cmd_shape(cmd)] += 1
++            if rule in ("R-PLAN-SHELL", "R-PLAN-CMD") and _readonly_lead(cmd):
++                suspects.append({
++                    "ts": rec.get("ts") or "", "rule": rule,
++                    "rules": rec.get("rules") or "", "cmd": cmd[:160],
++                })
++        out["group"] = {
++            "by_rule": dict(sorted(by_rule.items(), key=lambda kv: (-kv[1], kv[0]))),
++            "by_rules": dict(sorted(by_rev.items(), key=lambda kv: (-kv[1], kv[0]))),
++            "by_shape": dict(sorted(by_shape.items(), key=lambda kv: (-kv[1], kv[0]))),
++            "readonly_suspects": suspects,
++        }
++    return out
++
++
++def audit_denies(sd: Path, since: str = "", rules: str = "", last: int = 20,
++                 group: bool = False) -> int:
++    if not _audit_sources(sd):
+         print("还没有审计记录")
+         return 0
+-    records = [(raw, rec) for raw, rec in _audit_records(path, since, rules)
+-               if rec.get("decision") in ("deny", "error")]
+-    if not records:
++    data = denies_data(sd, since, rules, last, group)
++    if not data["total"]:
+         print("无拒绝/异常记录")
+         return 0
+-    shown = records[-last:] if last > 0 else records
+-    print("拒绝/异常记录：过滤后 %d 条，显示 %d 条" % (len(records), len(shown)))
+-    for _raw, rec in shown:
+-        print("  %s | %s | %s | mode=%s | rules=%s | cmd_len=%s" % (
+-            rec.get("ts") or "-", rec.get("decision") or "-",
+-            rec.get("rule") or "-", rec.get("mode") or "-",
+-            rec.get("rules") or "(无指纹)", rec.get("cmd_len") or "-"))
+-        if rec.get("reason"):
++    if group:
++        g = data["group"]
++        print("拒绝/异常聚合：%d 条" % data["total"])
++        print("按规则：")
++        for rule, n in g["by_rule"].items():
++            print("  %-24s %d" % (rule, n))
++        print("按规则指纹：")
++        for rev, n in g["by_rules"].items():
++            print("  %-24s %d" % (rev, n))
++        print("按命令形态：")
++        for shape, n in g["by_shape"].items():
++            print("  %-24s %d" % (shape, n))
++        suspects = g["readonly_suspects"]
++        print("只读命令误拒候选：%d 条" % len(suspects))
++        for item in suspects:
++            print("  %s | %s | %s | %s" % (
++                item["ts"], item["rule"], item["rules"] or "(无指纹)", item["cmd"]))
++        return 0
++    shown = data["records"]
++    print("拒绝/异常记录：过滤后 %d 条，显示 %d 条" % (data["total"], len(shown)))
++    for rec in shown:
++        print("  %s | %s | %s | mode=%s | rules=%s" % (
++            rec["ts"] or "-", rec["decision"] or "-",
++            rec["rule"] or "-", rec["mode"] or "-",
++            rec["rules"] or "(无指纹)"))
++        if rec["reason"]:
+             print("      reason: %s" % rec["reason"])
+-        if rec.get("cmd"):
++        if rec["cmd"]:
+             print("      cmd: %s" % rec["cmd"])
+     return 0
+ 
+@@ -218,6 +407,10 @@ def main() -> int:
+                    help="只读输出版本化宿主证据；空值表示未知")
+     p.add_argument("--feedback", action="store_true",
+                    help="只读输出自反馈事件摘要与四类诊断（未触发/未覆盖/记录丢失/宿主异常）")
++    p.add_argument("--group", action="store_true",
++                   help="按规则/指纹/命令形态聚合拒绝记录，并标出只读命令误拒候选（配合 --denies）")
++    p.add_argument("--json", dest="as_json", action="store_true",
++                   help="以 JSON 输出 --stats/--denies 结果")
+     args = p.parse_args()
+ 
+     since = ""
+@@ -262,11 +455,21 @@ def main() -> int:
+         return feedback_mod.cmd_summary(argparse.Namespace(since=since))
+     if args.stats or args.denies:
+         sd_stats = C.state_dir(create=False)
++        last = 20 if args.last is None else args.last
++        if args.as_json:
++            out = {}
++            if args.stats:
++                out["stats"] = stats_data(sd_stats, since=since, rules=args.rules)
++            if args.denies:
++                out["denies"] = denies_data(sd_stats, since=since, rules=args.rules,
++                                            last=last, group=args.group)
++            print(json.dumps(out, ensure_ascii=False, indent=2))
++            return 0
+         if args.stats:
+             audit_stats(sd_stats, since=since, rules=args.rules)
+         if args.denies:
+             audit_denies(sd_stats, since=since, rules=args.rules,
+-                         last=(20 if args.last is None else args.last))
++                         last=last, group=args.group)
+         return 0
+ 
+     ok = True
+diff --git a/agent/hook/feedback.py b/agent/hook/feedback.py
+index 0722b57..01ad830 100644
+--- a/agent/hook/feedback.py
++++ b/agent/hook/feedback.py
+@@ -252,6 +252,49 @@ def cmd_summary(args) -> int:
+     return 0
+ 
+ 
++def cmd_report(args) -> int:
++    """只读输出 M-001 反馈数据底稿（Markdown）：统计自动生成，判断由模型补充。"""
++    since = ""
++    if args.since:
++        since = _since_arg(args.since)
++        if not since:
++            print("[feedback] --since 格式应为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]",
++                  file=sys.stderr)
++            return 2
++    events = load_events(since)
++    info = aggregate(events)
++    print("# 使用反馈数据底稿（自动生成，只读）")
++    print("")
++    print("- 时间窗：%s" % (("自 %s" % since) if since else "全部"))
++    print("- 事件数：%d" % info["events"])
++    print("- 按类型：`%s`" % json.dumps(info["by_kind"], ensure_ascii=False))
++    if info.get("hosts"):
++        print("- 宿主：`%s`" % json.dumps(info["hosts"], ensure_ascii=False))
++    if info["prompts_by_mode"]:
++        print("- 消息判定：`%s`" % json.dumps(info["prompts_by_mode"], ensure_ascii=False))
++    if info["prompts_by_rule"]:
++        print("- 判定原因：`%s`" % json.dumps(info["prompts_by_rule"], ensure_ascii=False))
++    if info["policy_by_decision"]:
++        print("- 工具判定：`%s`" % json.dumps(info["policy_by_decision"], ensure_ascii=False))
++    if info["denies_by_rule"]:
++        print("- 拒绝规则：`%s`" % json.dumps(info["denies_by_rule"], ensure_ascii=False))
++    if info["tools"]:
++        print("- 工具调用：`%s`" % json.dumps(info["tools"], ensure_ascii=False))
++    cc = info.get("call_counts") or {}
++    if cc.get("sessions"):
++        print("- 会话调用：%d 个会话 / %d 次调用，均值 %.1f，最大 %d；分布 `%s`" % (
++            cc["sessions"], cc["calls"], cc["avg"], cc["max"],
++            json.dumps(cc["distribution"], ensure_ascii=False)))
++    diag = info["diagnosis"]
++    print("- 诊断：未触发=%d 工具未覆盖=%d 记录丢失=%d 过期未核对=%d 宿主异常=%d" % (
++        diag["untriggered"], len(diag["uncovered"]), diag["lost"],
++        diag.get("expired", 0), len(diag["host_errors"])))
++    print("")
++    print("> 审计拒绝聚合与只读命令误拒候选另跑：")
++    print("> `py -3 agent/hook/doctor.py --stats --denies --group --since <时间窗>`")
++    return 0
++
++
+ def cmd_status(_args) -> int:
+     cfg = C.load_config()
+     base = C.state_dir(create=False) / C.FEEDBACK_DIR
+@@ -306,6 +349,9 @@ def main() -> int:
+     s.set_defaults(func=cmd_summary)
+     st = sub.add_parser("status", help="只读查看反馈记录状态")
+     st.set_defaults(func=cmd_status)
++    rp = sub.add_parser("report", help="只读输出 M-001 反馈数据底稿（Markdown）")
++    rp.add_argument("--since", default="")
++    rp.set_defaults(func=cmd_report)
+     e = sub.add_parser("export", help="导出事件（默认不含命令摘要）")
+     e.add_argument("--out", required=True)
+     e.add_argument("--since", default="")
+diff --git a/agent/hook/script_effects.py b/agent/hook/script_effects.py
+index b9a5daa..6c3ff3b 100644
+--- a/agent/hook/script_effects.py
++++ b/agent/hook/script_effects.py
+@@ -370,7 +370,7 @@ def _feedback_spec(args: list, env: dict) -> dict:
+     sub = first_positional(args, value_flags=("--since", "--out"))
+     if not sub:
+         return {"cap": "exec"}
+-    if sub in ("summary", "status"):
++    if sub in ("summary", "status", "report"):
+         return {"cap": "read", "subcmd": sub}
+     if sub == "export":
+         vals, _flags = parse_cli(args[1:], value_flags=("--out",), bool_flags=("--include-cmd",))
+diff --git a/agent/hook/selftest.py b/agent/hook/selftest.py
+index 4c6af95..0d68519 100644
+--- a/agent/hook/selftest.py
++++ b/agent/hook/selftest.py
+@@ -2247,6 +2247,38 @@ def _():
+         if need not in out3:
+             raise AssertionError("doctor 挂起项输出缺 %s：%s" % (need, out3))
+ 
++    # 两代轮转读取、--denies --group 聚合与 --json 输出
++    rotated = TMP / "audit.1.jsonl"
++    old_recs = [
++        {"tool": "Bash", "mode": "plan", "decision": "deny", "rule": "R-PLAN-SHELL",
++         "reason": "轮转拒绝", "host": True, "session": "s",
++         "cmd": "grep -n foo bar.txt", "cmd_len": 18,
++         "rules": "oldrev000001", "ts": "2026-12-18T09:00:00"},
++        {"tool": "Bash", "mode": "plan", "decision": "allow", "rule": "",
++         "reason": "", "host": True, "session": "s", "cmd": "ls", "cmd_len": 2,
++         "rules": "oldrev000001", "ts": "2026-12-18T09:01:00"},
++    ]
++    rotated.write_text(
++        "\n".join(json.dumps(r, ensure_ascii=False) for r in old_recs) + "\n",
++        encoding="utf-8")
++    proc4 = subprocess.run(
++        [sys.executable, str(HERE / "doctor.py"), "--denies", "--group", "--last", "0"],
++        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
++    out4 = proc4.stdout or ""
++    for need in ("拒绝/异常聚合：3 条", "按命令形态", "只读命令误拒候选：1 条",
++                 "grep -n foo bar.txt"):
++        if need not in out4:
++            raise AssertionError("doctor --denies --group 输出缺 %s：%s" % (need, out4))
++    proc5 = subprocess.run(
++        [sys.executable, str(HERE / "doctor.py"), "--stats", "--denies", "--json"],
++        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
++    data = json.loads(proc5.stdout or "{}")
++    if data.get("stats", {}).get("total") != 5:
++        raise AssertionError("doctor --json 两代统计应为 5：%s" % proc5.stdout)
++    if len(data.get("denies", {}).get("records", [])) != 3:
++        raise AssertionError("doctor --json 拒绝记录应为 3：%s" % proc5.stdout)
++    rotated.unlink()
++
+ 
+ @case("78 触发摘要统一预算渲染：多库长 hint 不静默丢弃，矩阵边界不丢库")
+ def _():
+@@ -3005,6 +3037,15 @@ def _():
+             raise AssertionError("feedback 调用次数分布与会话数不一致：%r" % agg)
+         if not agg.get("hosts"):
+             raise AssertionError("feedback 缺宿主分布：%r" % agg)
++        rep_out = io.StringIO()
++        with contextlib.redirect_stdout(rep_out):
++            rc = FB.cmd_report(argparse.Namespace(since=""))
++        rep_text = rep_out.getvalue()
++        if rc != 0 or "使用反馈数据底稿" not in rep_text or "事件数" not in rep_text:
++            raise AssertionError("feedback report 输出异常：%r" % rep_text)
++        import cmd_policy as CP
++        if not CP.analyze("py -3 agent/hook/feedback.py report --since 2026-12-25")["all_read"]:
++            raise AssertionError("feedback report 应判定为只读")
+         # 传入 cfg 时 feedback_write 不二次读配置
+         cfg_ok = {**C.DEFAULT_CONFIG, "feedback_enabled": True}
+         with patch.object(C, "load_config", side_effect=AssertionError("不应二次读配置")):
