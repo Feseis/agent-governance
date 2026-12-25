@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（P-055 自反馈按会话统计工具调用次数）
+
+- 改动：① 规则层补丁 `tools/p055-feedback-calls.patch`（已登记 `tools/pending-patches.txt`，待人工终端应用）：`_common.py` 的 `policy` 反馈事件补 `session` 指纹；`feedback.py` 聚合新增 `calls_by_session` 与 `call_counts`（会话数/总调用/均值/最大/分布桶 1、2-5、6-10、11-20、21+），`summary` 输出「会话调用」行，`export` 同步带出；`selftest.py` 扩断言（保持 107）。② 文档同步：`prompts/06-反馈.md` 的取数说明与 F 节增加按会话调用次数分布要求（旧事件无 `session` 字段不计入需注明）；`docs/使用说明书.md` 状态文件表同步；`agent/docs` M-001 步骤 3 的 F 维度补按 session 统计口径。
+- 升级：源仓库人工终端运行 `py -3 tools/release.py`（应用补丁 → 校验 → 重建产物 → 全宿主更新 → 自动提交）；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 同步规则层并重启宿主；旧反馈事件无 `session` 字段，新事件起才计入会话调用分布。
+- 验证：`tools/p055-feedback-calls.patch` 独立解析与语法编译校验、补丁副本 `feedback.py` 冒烟（2 会话 3 次调用、缺失 session 不计入、`会话调用` 输出正确）、`py -3 agent/docs/selftest_docs.py`（37/37）、`py -3 agent/hook/selftest.py`（107/107，补丁待 release.py 应用后由 release 复跑）、`py -3 tools/check_consistency.py`、`py -3 tools/ci.py`。
+
 ## 2026-12-25（工具设计宗旨：正确率不降前提下减少模型往返；get 多编号批量）
 
 - 改动：① 新增「工具设计宗旨」章节（`skill/references/01-模型与边界.md`，不动四条不变量）：在正确率与验收结果不降的前提下让模型往返尽可能少；一次调用取多项、摘要替代全文、不写临时脚本、有依赖不预判合并；不得以跳过核对/合并写操作/放大单次输出换次数；度量用成功率+调用次数+总 token。同步 `README.md`、`skill/SKILL.md`、`docs/使用说明书.md`、`skill/references/03` 协议同步清单，`tools/check_consistency.py` 守卫「工具设计宗旨」「往返」。② 批量只读约定：`AGENTS.md.template`、`skill/assets/example-AGENTS.md`、根 `AGENTS.md` 增加「只读核对先批量（多编号 get、多目标检索、摘要视图）减少模型往返，不逐文件逐条、不写临时脚本」。③ `agent/docs/ai_doc.py` 的 `get` 支持多编号（`nargs="+"`）：按输入顺序去重，多编号 `--format json` 输出数组，缺失项 stderr 提示并退出 2，单编号行为与旧字符串调用兼容；`selftest_docs.py` 新增用例 37（36→37），`--help` 与文档命令示例同步；新增决策 D-042。
