@@ -15,6 +15,12 @@
 
 ---
 
+## 2026-12-25（package.py --commit：自动重建产物后提交并推送产物仓库）
+
+- 改动：`tools/package.py` 新增 `--commit`——产物目录是 git 仓库时重建并核对 SNAPSHOT 后自动 `git add -A` + `git commit`（`chore: 同步 YYYY-MM-DD 产物`），再按「commit 后直接 push」口径推送（有上游直接 push、无上游有 origin 用 `git push -u origin HEAD`、无远端跳过；失败不 force/不改远端，退出码 1）；非 git 目录、无改动跳过；不加 `--commit` 仍只覆盖文件。抽出共用 `tools/gitops.py`（`dirty_lines`/`commit_all`/`push_repo`），`tools/release.py` 改为复用同一实现，产物提交与推送行为不变。同步 `AGENTS.md`（打包命令与非常规约定）、`docs/使用说明书.md` §7.2、`skill/SKILL.md` §6、`README.md` 发布形态；新增决策 D-052。
+- 升级：无下游动作；源仓库 ci 全过后的自动重建命令改为 `py -3 tools/package.py --to ..\agent-kit-skill --commit`。
+- 验证：临时产物仓库用例（`--commit` 有改动提交且第二次干净跳过、非 git 跳过、不带 `--commit` 不提交、无上游 `-u origin HEAD`、无远端跳过、推送失败退出码 1）；`release.py --dry-run`、`selftest.py` 107/107、`selftest_docs.py` 41/41、`check_consistency.py`、`tools/ci.py` 全过。
+
 ## 2026-12-25（T-036：release.py 提交后自动 push）
 
 - 改动：`tools/release.py` 在提交源仓库与产物仓库后按「commit 后直接 push」口径自动推送：有上游直接 `git push`，无上游但有 `origin` 时 `git push -u origin HEAD` 建跟踪，无远端跳过，detached HEAD 或推送失败记为失败（不 force、不改远端）；任一仓库推送失败不阻断另一仓库推送，结束汇总与指令块展示推送状态并以退出码 1 返回；新增 `--no-push` 跳过推送，`--dry-run` 计划与指令块同步显示推送；文档同步 `AGENTS.md` 命令表与 `docs/使用说明书.md` §7；D-050 增补修订，T-036 已完成。

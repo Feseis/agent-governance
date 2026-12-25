@@ -46,6 +46,11 @@ INSTRUCTION_HEADING = "【需要你输入的指令】"
 DEFAULT_COMMIT_MESSAGE = "chore(release): 校验并重建产物"
 TARGET_FILE = ROOT / ".release-target"
 
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from gitops import GitOpError, commit_all, push_repo  # noqa: E402
+
 
 def default_target() -> Path:
     """下游仓库默认值：环境变量 AGENT_KIT_DOWNSTREAM > 仓库根 .release-target 首行 > 仓库同级 ../fall。"""
@@ -332,79 +337,16 @@ def commit_product(product: Path, message: str, skip: bool = False) -> str:
         print("[release] 产物仓库：工作区干净，无需提交")
         return ""
     print("[release] 提交产物仓库（%d 项）" % len(dirty))
-    for args in (["add", "-A"], ["commit", "-m", message]):
-        proc = _run(["git", "-C", str(product)] + args)
-        if proc.returncode != 0:
-            if proc.stdout:
-                print(_tail(proc.stdout, 8))
-            if proc.stderr:
-                print(_tail(proc.stderr, 8), file=sys.stderr)
-            raise ReleaseError("产物仓库提交失败：git %s" % " ".join(args))
-    head = _run(["git", "-C", str(product), "rev-parse", "--short", "HEAD"])
-    short = (head.stdout or "").strip()
+    try:
+        short = commit_all(product, message)
+    except GitOpError as exc:
+        print(str(exc), file=sys.stderr)
+        raise ReleaseError("产物仓库提交失败：%s" % exc)
+    if not short:
+        print("[release] 产物仓库：工作区干净，无需提交")
+        return ""
     print("  产物已提交：%s %s" % (short, message))
     return short
-
-
-def _git_in(repo: Path, args: list, timeout: int = 120):
-    return _run(["git", "-C", str(repo)] + args, timeout=timeout)
-
-
-def push_repo(repo: Path, label: str, skip: bool = False) -> dict:
-    """提交后推送仓库（commit 后直接 push 口径）；失败不抛错，返回结果交调用方报告。
-
-    有上游 → git push；无上游但有 origin → git push -u origin HEAD；无远端跳过；detached HEAD 记失败。
-    返回 {"label", "status": ok|skip|fail, "ref", "detail"}。
-    """
-    res = {"label": label, "status": "skip", "ref": "", "detail": ""}
-    if skip:
-        res["detail"] = "--no-push"
-        print("[release] %s推送：跳过（--no-push）" % label)
-        return res
-    if not (repo / ".git").exists():
-        res["detail"] = "非 git 仓库"
-        print("[release] %s推送：跳过（非 git 仓库）" % label)
-        return res
-    remotes = _git_in(repo, ["remote"], timeout=15)
-    names = [ln.strip() for ln in (remotes.stdout or "").splitlines() if ln.strip()]
-    if remotes.returncode != 0 or not names:
-        res["detail"] = "无远端"
-        print("[release] %s推送：跳过（无远端）" % label)
-        return res
-    branch = _git_in(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"], timeout=15)
-    branch_name = (branch.stdout or "").strip()
-    if branch.returncode != 0 or not branch_name:
-        res["status"] = "fail"
-        res["detail"] = "当前不在分支上（detached HEAD），无法自动推送"
-        print("[release] %s推送失败：%s" % (label, res["detail"]), file=sys.stderr)
-        return res
-    upstream = _git_in(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], timeout=15)
-    if upstream.returncode == 0 and (upstream.stdout or "").strip():
-        cmd = ["push"]
-        ref = (upstream.stdout or "").strip()
-    elif "origin" in names:
-        cmd = ["push", "-u", "origin", "HEAD"]
-        ref = "origin/%s（新建跟踪）" % branch_name
-    else:
-        res["status"] = "fail"
-        res["detail"] = "当前分支无上游，且无 origin 远端可建立跟踪"
-        print("[release] %s推送失败：%s" % (label, res["detail"]), file=sys.stderr)
-        return res
-    proc = _git_in(repo, cmd, timeout=120)
-    if proc.returncode == 0:
-        res["status"] = "ok"
-        res["ref"] = ref
-        lines = [ln for ln in (proc.stdout or "").splitlines() if ln.strip()]
-        res["detail"] = lines[-1] if lines else "完成"
-        print("[release] %s推送：%s" % (label, ref))
-        print("  %s" % res["detail"])
-    else:
-        res["status"] = "fail"
-        res["detail"] = _tail((proc.stderr or "") + "\n" + (proc.stdout or ""), 4)
-        print("[release] %s推送失败（未 force、未改远端；修复后手动 git push）" % label,
-              file=sys.stderr)
-        print("  %s" % res["detail"], file=sys.stderr)
-    return res
 
 
 def apply_target(target: Path, product: Path, hosts: list) -> None:

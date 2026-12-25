@@ -127,10 +127,10 @@ __pycache__/
 打包是单向的：
 
 ```
-python tools/package.py --to ../agent-kit-skill
+python tools/package.py --to ../agent-kit-skill --commit
 ```
 
-产物目录在仓库外，覆盖式重建；**不做同步、不检测漂移**。`assets/SNAPSHOT.txt` 只记录文件数与每个文件的哈希，用于识别这份产物是哪一版；打包时间与源目录只打印在打包终端，不写入产物。打包前会自动跑 `selftest.py`，不通过不产出。
+产物目录在仓库外，覆盖式重建；**不做同步、不检测漂移**。`assets/SNAPSHOT.txt` 只记录文件数与每个文件的哈希，用于识别这份产物是哪一版；打包时间与源目录只打印在打包终端，不写入产物。打包前会自动跑 `selftest.py`，不通过不产出。加 `--commit` 时产物目录为 git 仓库则自动提交（`chore: 同步 YYYY-MM-DD 产物`），有远端按 commit 后直接 push 口径推送；不加只覆盖文件。
 
 公开仓库：<https://github.com/Feseis/agent-kit-governance>。源仓库是唯一开发地；可安装产物通过 tag 触发的 GitHub Release 附件分发，不从产物仓库反向提交。GitHub Actions 在 push/PR 运行 `tools/ci.py`（Windows 环境）；贡献方式与开发约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 

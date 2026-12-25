@@ -5,6 +5,7 @@
 
 用法：
   python tools/package.py --to ../agent-kit-skill
+  python tools/package.py --to ../agent-kit-skill --commit   # 重建后提交并推送产物仓库（有远端时）
   python tools/package.py --to ../agent-kit-skill --dry-run
 
 产物结构：
@@ -37,6 +38,10 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from gitops import GitOpError, commit_all, dirty_lines, push_repo  # noqa: E402
 OWNED = ("SKILL.md", "使用说明书.md", "references", "scripts", "assets")
 
 DIRS = [
@@ -125,11 +130,34 @@ def write_snapshot(target: Path, pairs: list) -> None:
                                                     encoding="utf-8")
 
 
+def commit_product_dir(target: Path) -> int:
+    """重建后提交产物仓库（仅 --commit）：提交后按 commit 后直接 push 口径推送，有远端时执行。"""
+    if not (target / ".git").exists():
+        print("产物提交：跳过（非 git 仓库）")
+        return 0
+    message = "chore: 同步 %s 产物" % datetime.now().strftime("%Y-%m-%d")
+    try:
+        dirty = dirty_lines(target)
+        if dirty:
+            print("提交产物仓库（%d 项）：%s" % (len(dirty), message))
+            short = commit_all(target, message)
+            print("  产物已提交：%s %s" % (short, message))
+        else:
+            print("产物仓库：工作区干净，无需提交")
+    except GitOpError as exc:
+        print("产物仓库提交失败：%s" % exc, file=sys.stderr)
+        return 1
+    res = push_repo(target, "产物仓库", prefix="[package]")
+    return 1 if res.get("status") == "fail" else 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="package agent-kit as a skill")
     p.add_argument("--to", required=True, help="产物目录（会被覆盖式重建）")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--skip-selftest", action="store_true")
+    p.add_argument("--commit", action="store_true",
+                   help="产物目录为 git 仓库时自动提交并按 commit 后直接 push 口径推送（有远端时）")
     args = p.parse_args()
 
     target = Path(args.to).expanduser().resolve()
@@ -186,6 +214,12 @@ def main() -> int:
     (target / "assets").mkdir(parents=True, exist_ok=True)
     (target / "assets" / "gitignore.append").write_text(GITIGNORE, encoding="utf-8")
     write_snapshot(target, pairs)
+
+    if args.commit:
+        rc = commit_product_dir(target)
+        if rc != 0:
+            print("\n文件已写入，但产物仓库提交/推送失败")
+            return 1
 
     print("\n完成：%s" % target)
     print("下一步：python %s --target <临时空目录>" % (target / "scripts" / "verify.py"))
