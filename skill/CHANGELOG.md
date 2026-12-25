@@ -17,9 +17,9 @@
 
 ## 2026-12-25（P-055 自反馈按会话统计工具调用次数）
 
-- 改动：① 规则层补丁 `tools/p055-feedback-calls.patch`（已登记 `tools/pending-patches.txt`，待人工终端应用）：`_common.py` 的 `policy` 反馈事件补 `session` 指纹；`feedback.py` 聚合新增 `calls_by_session` 与 `call_counts`（会话数/总调用/均值/最大/分布桶 1、2-5、6-10、11-20、21+），`summary` 输出「会话调用」行，`export` 同步带出；`selftest.py` 扩断言（保持 107）。② 文档同步：`prompts/06-反馈.md` 的取数说明与 F 节增加按会话调用次数分布要求（旧事件无 `session` 字段不计入需注明）；`docs/使用说明书.md` 状态文件表同步；`agent/docs` M-001 步骤 3 的 F 维度补按 session 统计口径。
+- 改动：① 规则层补丁 `tools/p055-feedback-calls.patch`（已登记 `tools/pending-patches.txt`，待人工终端应用）：`_common.py` 的 `policy` 反馈事件补 `session` 指纹；`feedback.py` 聚合新增 `calls_by_session` 与 `call_counts`（会话数/总调用/均值/最大/分布桶 1、2-5、6-10、11-20、21+），`summary` 输出「会话调用」行，`export` 同步带出；`selftest.py` 扩断言（保持 107）。② 修正补丁 `tools/p055-feedback-selftest-fix.patch`（同上清单）：`selftest.py` 用例 107 的会话调用断言改为与「带 `session` 的 `policy` 事件数」比对（无 `session` 的 `R-GATE-NOEVENT` 事件不计入），并校验不超过工具调用总数。③ 文档同步：`prompts/06-反馈.md` 的取数说明与 F 节增加按会话调用次数分布要求（旧事件无 `session` 字段不计入需注明）；`docs/使用说明书.md` 状态文件表同步；`agent/docs` M-001 步骤 3 的 F 维度补按 session 统计口径。
 - 升级：源仓库人工终端运行 `py -3 tools/release.py`（应用补丁 → 校验 → 重建产物 → 全宿主更新 → 自动提交）；下游用新版产物 `scripts/install.py --target . --only hook --force --host none` 同步规则层并重启宿主；旧反馈事件无 `session` 字段，新事件起才计入会话调用分布。
-- 验证：`tools/p055-feedback-calls.patch` 独立解析与语法编译校验、补丁副本 `feedback.py` 冒烟（2 会话 3 次调用、缺失 session 不计入、`会话调用` 输出正确）、`py -3 agent/docs/selftest_docs.py`（37/37）、`py -3 agent/hook/selftest.py`（107/107，补丁待 release.py 应用后由 release 复跑）、`py -3 tools/check_consistency.py`、`py -3 tools/ci.py`。
+- 验证：`tools/p055-feedback-calls.patch` 独立解析与语法编译校验、补丁副本 `feedback.py` 冒烟（2 会话 3 次调用、缺失 session 不计入、`会话调用` 输出正确）、`py -3 agent/docs/selftest_docs.py`（37/37）、`py -3 agent/hook/selftest.py`（107/107，补丁待 release.py 应用后由 release 复跑）、`py -3 tools/check_consistency.py`、`py -3 tools/ci.py`；修正补丁在临时副本应用后 `selftest.py` 107/107 通过（失败归类：测试脚本断言口径，非产品缺陷）。
 
 ## 2026-12-25（工具设计宗旨：正确率不降前提下减少模型往返；get 多编号批量）
 

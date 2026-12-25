@@ -1,0 +1,18 @@
+diff --git a/agent/hook/selftest.py b/agent/hook/selftest.py
+--- a/agent/hook/selftest.py
++++ b/agent/hook/selftest.py
+@@ -2871,8 +2871,12 @@
+         cc = agg.get("call_counts") or {}
+         if not calls or not cc.get("sessions"):
+             raise AssertionError("feedback 缺按会话调用统计：%r" % agg)
+-        if sum(calls.values()) != sum((agg.get("tools") or {}).values()):
+-            raise AssertionError("feedback 会话调用总数与工具调用不一致：%r" % agg)
++        expected = sum(1 for e in FB.load_events()
++                       if e.get("kind") == "policy" and e.get("session"))
++        if sum(calls.values()) != expected:
++            raise AssertionError("feedback 会话调用总数与带 session 的 policy 事件不一致：%r" % agg)
++        if expected > sum((agg.get("tools") or {}).values()):
++            raise AssertionError("feedback 会话调用数超过工具调用总数：%r" % agg)
+         if sum((cc.get("distribution") or {}).values()) != len(calls):
+             raise AssertionError("feedback 调用次数分布与会话数不一致：%r" % agg)
+         before = len(FB.load_events())
