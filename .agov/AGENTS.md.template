@@ -21,7 +21,7 @@
 | 接线/审计 | `python .agov/hook/doctor.py` | 确认 hook 被宿主调用；`--stats`/`--denies` 审计 |
 | 文档回归/校验 | `python .agov/docs/selftest_docs.py`；`ai_doc.py check` | 改文档工具或资产后必跑；`--verify` 人工终端/CI |
 | 知识库校验 | `py -3 "../agent-governance-installer/scripts/check_knowledge.py" --target . --strict` | 改知识库条目/索引后必跑（`../agent-governance-installer` 为技能包目录，新装自动填相对路径；目录未入库时可跳过，仅升级时临时复制；告警未豁免会失败） |
-| 统一校验 | `py -3 "../agent-governance-installer/scripts/check_all.py" --target .` | 自动跑存在的编译/自测/文档/知识库/verify 与 `.agov/checks.json` 项目检查，缺项显式跳过；`--verify` 透传条目 verify（人工终端/CI 用） |
+| 统一校验 | `py -3 "../agent-governance-installer/scripts/check_all.py" --target .` | 自动跑存在的编译/自测/文档/知识库/verify 与 `.agov/checks.json` 项目检查，缺项显式跳过；`--verify` 透传条目 verify（人工终端/CI 用）；E2E/浏览器冒烟标 `tier: manual`（人工/专项，`--include-manual` 才跑） |
 
 ## 模块
 
@@ -71,7 +71,7 @@
 
 ## 提交
 
-- 自动本地提交：任务/决策完成后自动 commit 作检查点；提交前跑最小确定性验证（无可跑验证须写明未验证）并确认 git status 不含密钥、docs.db、.agov/state、备份；失败不提交；收尾在同一授权轮内完成；受保护路径不纳入 agent 提交，由人工终端按 install.py 输出命令提交，回执 todo 行列一条人工待办命令。
+- 自动本地提交：任务/决策完成后自动 commit 作检查点；提交前跑最小确定性验证（无可跑验证须写明未验证）并确认 git status 不含密钥、docs.db、.agov/state、备份，且运行中的服务/编辑器未写本地库（`-wal`/`-shm`）；失败不提交；收尾在同一授权轮内完成；受保护路径不纳入 agent 提交（门禁拦截 `R-GIT-PROTECTED`），由人工终端按 install.py 输出命令提交，回执 todo 行列一条人工待办命令。
 - 推送：自动 commit 后直接 push（同一 build 授权轮内；当前分支无上游时先 `git push -u origin HEAD`）；推送失败不 force、不 rebase、不改 remote，回报未推送 commit 与原因；force、改 remote、整仓还原与发布仍由用户人工终端执行。
 
 ## 文档

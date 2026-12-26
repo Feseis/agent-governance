@@ -412,10 +412,17 @@ def _():
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, cmd)
     for cmd in ("python .agov/docs/ai_doc.py --read-only check",
-                "py -3 .agov/docs/ai_doc.py --read-only list"):
+                "py -3 .agov/docs/ai_doc.py --read-only list",
+                "py -3 .agov/docs/ai_doc.py remap-anchor --map a=b --dry-run",
+                "py -3 .agov/docs/ai_doc.py --read-only remap-anchor --map a=b --dry-run"):
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    for cmd in ("py -3 .agov/docs/ai_doc.py remap-anchor --map a=b",
+                "py -3 .agov/docs/ai_doc.py --read-only remap-anchor --map a=b"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
     code, rule, _, hint = gate.decide(
         {"tool": "run_command", "tool_input": {"command": "python .agov/docs/ai_doc.py check"}},
         mode="plan")
@@ -486,6 +493,26 @@ def _():
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+    for cmd in ("(Get-ChildItem assets\\tile -File).Count",
+                "@(Get-ChildItem x).Count",
+                "(Get-ChildItem x | Measure-Object).Count",
+                "(Get-ChildItem x).FullName",
+                "Get-ChildItem x | Measure-Object | Select-Object -ExpandProperty Count",
+                "$x = (Get-ChildItem x).Count",
+                "$items.Count",
+                "netstat -ano | findstr :8889"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "PowerShell 括号/属性表达式应放行 %s -> %s" % (cmd, rule))
+    for cmd in ("(Get-ChildItem x).Delete()",
+                "(Remove-Item x)",
+                "(Get-ChildItem x).FullName | Remove-Item",
+                "(Get-ChildItem x; Remove-Item y)",
+                "@(Get-ChildItem x).Where({ $_ -ne 1 }).Delete()",
+                "$x = (Get-ChildItem x).Delete()"):
+        code, rule, _, _ = gate.decide({"tool": "run_command",
+                                        "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "括号内非只读/方法调用仍拒 %s -> %s" % (cmd, rule))
 
 
 @case("35 do 支持中文句读分隔与 /do，只认末词标记")
@@ -2066,6 +2093,44 @@ def _():
          "tool_input": {"command": "git checkout -- .agov/hook/gate.py"}},
         mode="build")
     eq(code, C.DENY, "受保护路径经 git 还原仍拒（%s）" % rule)
+    for cmd in ("git add src/a.java", "git add .agov/docs/D-001.md",
+                "git add a.txt b.txt"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "%s @build -> %s" % (cmd, rule))
+    for cmd in ("git add .agov/hook/gate.py", "git add .agov/UPSTREAM.md",
+                "git add src/a.java .agov/hook/gate.py",
+                "git commit -m x -- .agov/hook/gate.py",
+                "git add .agov/state/pending.jsonl"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s @build -> %s" % (cmd, rule))
+        eq(rule, "R-GIT-PROTECTED", cmd)
+    with patch.object(gate, "_git_inside_worktree", return_value=True), \
+            patch.object(gate, "_git_porcelain", return_value=""):
+        for cmd in ("git add .", "git add -A", "git commit -m x",
+                    "git commit -a -m x", "git add -u"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+            eq(code, C.ALLOW, "%s 干净应放行：%s" % (cmd, rule))
+    with patch.object(gate, "_git_inside_worktree", return_value=True), \
+            patch.object(gate, "_git_porcelain", return_value=" M .agov/hook/gate.py\n"):
+        for cmd in ("git add .", "git add -A", "git commit -m x",
+                    "git commit -a -m x"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+            eq(code, C.DENY, "%s 受保护 dirty 应拒：%s" % (cmd, rule))
+            eq(rule, "R-GIT-PROTECTED", cmd)
+    with patch.object(gate, "_git_inside_worktree", return_value=True), \
+            patch.object(gate, "_git_porcelain", return_value=None):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": "git add ."}}, mode="build")
+        eq(code, C.DENY, "查询失败 fail-closed：%s" % rule)
+        eq(rule, "R-GIT-PROTECTED", "fail-closed")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "git add .agov/hook/gate.py"}},
+        mode="plan")
+    eq(code, C.DENY, "plan 下 git add 仍拒（%s）" % rule)
 
 
 @case("71 会话挂起账本：plan 可登记/list，resolve/drop 仅 build，上下文含原则与挂起摘要")
@@ -2158,6 +2223,13 @@ def _():
         raise AssertionError("plan 上下文缺少问答确认≠授权提醒：%s" % pctx)
     if "blocked-check" not in pctx:
         raise AssertionError("plan 上下文缺少 blocked-check 提示：%s" % pctx)
+    pure = mode.render_context("plan", change=False, web=False)
+    if "pending.py add" not in pure:
+        raise AssertionError("纯问答 plan 注入应说明 pending.py add 唯一例外：%s" % pure)
+    for item in E.PLAN_WRITE_EXCEPTIONS:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": item["command"]}}, mode="plan")
+        eq(code, C.ALLOW, "plan 例外清单命令应放行：%s" % rule)
     if pfile.exists():
         pfile.unlink()
 

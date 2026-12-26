@@ -132,6 +132,71 @@ def _ps_select_alias(args: list) -> bool:
         i += 1
     return True
 
+PS_GROUP_RE = re.compile(r"^@?\(")
+PROP_CHAIN_RE = re.compile(r"^(?:\s*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\]))*\s*$")
+VAR_PROP_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*$")
+ASSIGN_PREFIX_RE = re.compile(r"^\$?[A-Za-z_][A-Za-z0-9_]*\s*=\s*")
+
+
+def _strip_leading_assignments(text: str) -> str:
+    """剥去段首静态赋值前缀，供括号表达式判定（赋值本身只影响 env 传播）。"""
+    rest = (text or "").strip()
+    while True:
+        m = ASSIGN_PREFIX_RE.match(rest)
+        if not m:
+            return rest
+        rest = rest[m.end():].strip()
+
+
+def _matching_paren(text: str, open_index: int) -> int:
+    """从 open_index 的 '(' 找到配对 ')'（引号/转义感知）；找不到返回 -1。"""
+    depth, quote, i, n = 0, None, open_index, len(text)
+    while i < n:
+        ch = text[i]
+        if quote:
+            if quote == "'":
+                if ch == "'":
+                    quote = None
+            elif ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            elif ch == '"':
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _grouped_expr(seg: str):
+    """识别 `(...)` / `@(...)` 加属性/索引链：返回内层文本；其它形态返回 None（走常规 fail-closed）。"""
+    text = _strip_leading_assignments(seg)
+    m = PS_GROUP_RE.match(text)
+    if not m:
+        return None
+    open_index = m.end() - 1
+    close = _matching_paren(text, open_index)
+    if close < 0:
+        return None
+    if not PROP_CHAIN_RE.match(text[close + 1:]):
+        return None
+    inner = text[open_index + 1:close].strip()
+    return inner or None
+
+
 NULL_TARGETS = {"/dev/null", "nul", "$null", "nul:", "con"}
 
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -914,6 +979,19 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
             info["cap"] = "write"
         else:
             info["cap"] = "read" if assigns else "unknown"
+        _finalize_targets(info, env)
+        return info
+    inner = _grouped_expr(seg)
+    if inner is not None:
+        info["verb"] = "("
+        inner_res = analyze(inner)
+        info["cap"] = ("read" if (inner_res.get("ok") and inner_res.get("segments")
+                                 and inner_res.get("all_read")) else "unknown")
+        _finalize_targets(info, env)
+        return info
+    if len(tokens) == 1 and VAR_PROP_RE.match(strip_quotes(tokens[0])):
+        info["verb"] = "expr"
+        info["cap"] = "read"
         _finalize_targets(info, env)
         return info
     verb = verb_of(tokens[0])

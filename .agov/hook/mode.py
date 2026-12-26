@@ -20,6 +20,7 @@ from pathlib import Path
 
 import _common as C
 import pending as pending_store
+import script_effects as E
 import trigger_digest as TD
 
 TRAILING = "\u3000\t\r\n"
@@ -177,7 +178,8 @@ def _brief_summary(root=None) -> str:
 
 CONTRACT_PRINCIPLE = ("改动先写结构判定（根因/影响面/落点与不重构理由）；触发新增/改字段、档位/兜底、"
                       "误拒漏拒、跨文件协议时展开边界矩阵，整体重构覆盖可预见边界，勿逐条补救。")
-PLAN_MINIMAL = "问答确认≠授权；方案写验证档 D/T0–T3，测试/构建/检查留授权轮；方案未确认先复述。"
+PLAN_MINIMAL = ("问答确认≠授权；方案写验证档 D/T0–T3，测试/构建/检查留授权轮；"
+                "遗留项用 %s；方案未确认先复述。" % E.plan_exception_brief())
 CONTRACT_PLAN = ("问答确认≠授权；测试/构建/检查留授权轮，被拒记 blocked-check；遗留项用 pending.py add --kind proposed，"
                  "build 首步 promote-pending 并 resolve --ref；方案写验证档 D/T0–T3 和停止条件。")
 CONTRACT_BUILD = ("先定验证档，通过即停；失败分产品缺陷/测试脚本/环境。遗留用 ai_doc.py new --kind todo "
@@ -221,7 +223,8 @@ def render_context(mode: str, pending="", brief="", triggers="",
     默认全量（兜底），不改授权判定语义。
     """
     build = mode == "build"
-    state = "可写，开工/交付前清理挂起账本" if build else "只读，写需末词 do 或 /do"
+    state = ("可写，开工/交付前清理挂起账本" if build
+             else "只读（唯一例外：%s）；其它写需末词 do 或 /do" % E.plan_exception_brief())
     parts = ["agov 判定：%s（%s）；宿主默认模式不参与判定。先复述需求与边界，确认后动手；需写入请提示用户用「… do」回复。"
              % (mode, state)]
     if auth_line:

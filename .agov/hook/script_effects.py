@@ -25,12 +25,28 @@ ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 AI_DOC_SUBCMDS = {
     "new", "get", "edit", "set", "link", "search", "list", "graph",
     "check", "dump", "load", "backup", "export", "import-md", "brief", "deliver",
-    "promote-pending", "sync",
+    "promote-pending", "sync", "remap-anchor",
 }
+
+# plan 阶段允许的账本写入例外：单一真源，mode.py 注入文案由它派生（防文案与门禁漂移）
+PLAN_WRITE_EXCEPTIONS = (
+    {
+        "script": ".agov/hook/pending.py",
+        "subcmd": "add",
+        "command": "py -3 .agov/hook/pending.py add --kind proposed --text x",
+        "brief": "pending.py add --kind proposed 记挂起项（仅写状态目录账本）",
+    },
+)
+
+
+def plan_exception_brief() -> str:
+    """plan 注入用例外摘要（与门禁能力表同源）。"""
+    return "；".join(item["brief"] for item in PLAN_WRITE_EXCEPTIONS)
 AI_DOC_RO = {"search", "get", "list", "graph", "check", "brief"}
 AI_DOC_WRITE_FIXED = {
     "new": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
     "promote-pending": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+    "remap-anchor": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
     "edit": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
     "set": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
     "link": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
@@ -296,6 +312,13 @@ def _ai_doc_spec(args: list, env: dict) -> dict:
         return {"cap": "read", "subcmd": sub}
     if sub not in AI_DOC_SUBCMDS:
         return {"cap": "exec", "subcmd": sub}
+    if sub == "remap-anchor":
+        _vals, flags = parse_cli(sub_args, bool_flags=("--dry-run", "--no-dump"))
+        if flags["--dry-run"]:
+            return {"cap": "read", "subcmd": sub}
+        if ro:
+            return {"cap": "exec", "subcmd": sub}
+        return {"cap": "write", "targets": list(AI_DOC_WRITE_FIXED[sub]), "subcmd": sub}
     if ro:
         return {"cap": "read" if sub in AI_DOC_RO else "exec", "subcmd": sub}
     if sub == "check":

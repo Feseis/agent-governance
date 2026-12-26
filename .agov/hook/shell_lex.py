@@ -378,7 +378,7 @@ def _mask_data_regions(text: str) -> str:
 
 
 def split_segments(cmd: str):
-    """引号/转义感知地按 ; | & && || 换行拆分；引号未闭合返回 None。
+    """引号/转义感知地按顶层 ; | & && || 换行拆分（括号内不拆）；引号未闭合返回 None。
 
     heredoc 正文与 PowerShell here-string 正文作为数据区留在当前分段里，不按
     换行/管道再拆分；parse_segment 解析时会屏蔽数据区，gate 的 plan 检查仍按
@@ -386,6 +386,7 @@ def split_segments(cmd: str):
     """
     segs, cur = [], []
     quote = None
+    depth = 0
     text = cmd or ""
     i, n = 0, len(text)
     pending = []
@@ -484,7 +485,21 @@ def split_segments(cmd: str):
             cur.append(ch)
             i += 1
             continue
+        if ch == "(":
+            depth += 1
+            cur.append(ch)
+            i += 1
+            continue
+        if ch == ")" and depth > 0:
+            depth -= 1
+            cur.append(ch)
+            i += 1
+            continue
         if ch in ("\n", ";", "|", "&"):
+            if depth > 0:
+                cur.append(ch)
+                i += 1
+                continue
             if ch == "\n" and pending:
                 cur.append(ch)
                 i += 1

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -126,6 +127,210 @@ def _git_policy_deny(seg: dict, mode: str = "plan"):
             return (C.DENY, "R-GIT-REWRITE",
                     "整仓还原/历史改写类 git 命令归用户：%s" % raw,
                     "回退、合并、补丁与清理请用户在人工终端执行")
+    return None
+
+
+DEFAULT_COMMIT_GUARD = (".agov/UPSTREAM.md", ".agov/CHANGELOG.md",
+                        ".agov/INSTALLATION.json", ".agov/.install-journal.json")
+GIT_ADD_VALUE_OPTS = {"--chmod", "--pathspec-from-file"}
+GIT_COMMIT_VALUE_OPTS = {"-m", "--message", "-F", "--file", "-C", "--reuse-message",
+                         "-c", "--reedit-message", "--author", "--date", "--template",
+                         "-t", "--cleanup", "--fixup", "--squash", "--trailer",
+                         "--pathspec-from-file"}
+GIT_COMMIT_VALUE_PREFIXES = ("--message=", "--file=", "--author=", "--date=",
+                             "--cleanup=", "--template=", "--fixup=", "--squash=",
+                             "--reuse-message=", "--reedit-message=", "--trailer=")
+
+
+def _commit_guards(config: dict = None) -> list:
+    """受保护路径 + 上游同步文件（不纳入 agent 提交）；配置 commit_guard_paths 可覆写。"""
+    guards = list(C.protected_guards(config))
+    extra = (config or {}).get("commit_guard_paths")
+    if extra is None:
+        extra = list(DEFAULT_COMMIT_GUARD)
+    for item in extra or []:
+        s = str(item).strip()
+        if s and s not in guards:
+            guards.append(s)
+    return guards
+
+
+def _git_pathspecs(args: list, sub: str) -> tuple:
+    """解析 git add/commit 的 pathspec 与全量暂存标记；返回 (specs, blanket, dry_run)。"""
+    raw = [str(a) for a in args]
+    specs, blanket, dry = [], False, False
+    i, after_dd = 0, False
+    while i < len(raw):
+        a = raw[i]
+        low = a.lower()
+        if after_dd:
+            specs.append(a)
+            i += 1
+            continue
+        if a == "--":
+            after_dd = True
+            i += 1
+            continue
+        if sub == "add":
+            if low in ("-n", "--dry-run"):
+                dry = True
+                i += 1
+                continue
+            if a == "-A" or low in ("--all", "-u", "--update", "-p", "--patch", "-i",
+                                    "--interactive", "-e", "--edit"):
+                blanket = True
+                i += 1
+                continue
+            if low == "--pathspec-from-file":
+                blanket = True
+                i += 2
+                continue
+            if low.startswith("--pathspec-from-file="):
+                blanket = True
+                i += 1
+                continue
+            if low in GIT_ADD_VALUE_OPTS:
+                i += 2
+                continue
+            if low.startswith("-"):
+                i += 1
+                continue
+            specs.append(a)
+            i += 1
+            continue
+        if re.match(r"^-[A-Za-z]*a[A-Za-z]*m$", a):
+            blanket = True
+            i += 2
+            continue
+        if low in ("-a", "--all") or re.match(r"^-[A-Za-z]*a[A-Za-z]*$", a):
+            blanket = True
+            i += 1
+            continue
+        if low in GIT_COMMIT_VALUE_OPTS:
+            i += 2
+            continue
+        if low.startswith(GIT_COMMIT_VALUE_PREFIXES):
+            i += 1
+            continue
+        if low.startswith("-"):
+            i += 1
+            continue
+        specs.append(a)
+        i += 1
+    return specs, blanket, dry
+
+
+def _git_porcelain(args: list, base: str = None):
+    """只读查询 git 状态/暂存清单；失败返回 None（调用方 fail-closed）。"""
+    try:
+        proc = subprocess.run(
+            ["git"] + [str(a) for a in args], cwd=base or str(C.repo_root()),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
+    except Exception:
+        return None
+    if proc.returncode != 0:
+        err = (proc.stderr or "").lower()
+        if "not a git repository" in err:
+            return ""                     # 非 git 仓库：git 命令自身会失败，无需护栏误拦
+        return None
+    return proc.stdout or ""
+
+
+def _git_query_guards(guards: list) -> list:
+    """运行时查询用 guard 列表：只留仓库内路径，排除 .git（git 不接受其为 pathspec）。"""
+    root = os.path.normcase(os.path.normpath(str(C.repo_root())))
+    out = []
+    for g in guards:
+        s = str(g).strip()
+        if not s:
+            continue
+        raw = s if os.path.isabs(s) else os.path.join(root, s)
+        gp = os.path.normcase(os.path.normpath(raw))
+        if not (gp == root or gp.startswith(root + os.sep)):
+            continue                      # 仓库外 guard 不参与 git 查询
+        rel = os.path.relpath(gp, root).replace("\\", "/")
+        if rel == ".git" or rel.startswith(".git/"):
+            continue
+        out.append(s)
+    return out
+
+
+def _git_inside_worktree(base: str) -> bool:
+    """当前目录是否在 git 工作树内；非 git 仓库返回 False（git 命令自身会失败，护栏不误拦）。"""
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"], cwd=base or str(C.repo_root()),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
+    except Exception:
+        return False
+    return proc.returncode == 0 and (proc.stdout or "").strip().lower() == "true"
+
+
+def _git_guard_deny(seg: dict, mode: str, config: dict = None):
+    """build 下 git add/commit 的受保护/上游同步文件护栏（R-GIT-PROTECTED）。"""
+    if mode != "build" or (seg.get("verb") or "").lower() != "git":
+        return None
+    tokens = [str(t) for t in (seg.get("tokens") or [])]
+    i = 1
+    while i < len(tokens):
+        a = tokens[i]
+        if a in ("-C", "-c", "--git-dir", "--work-tree"):
+            i += 2
+            continue
+        if a.startswith("-"):
+            i += 1
+            continue
+        break
+    if i >= len(tokens):
+        return None
+    sub = tokens[i].lower()
+    if sub not in ("add", "commit"):
+        return None
+    specs, blanket, dry = _git_pathspecs(tokens[i + 1:], sub)
+    if dry:
+        return None
+    guards = _commit_guards(config)
+    base = seg.get("cwd") or str(C.repo_root())
+    for spec in specs:
+        hit = C.path_hit_protected(spec, guards, base=base)
+        if hit:
+            return (C.DENY, "R-GIT-PROTECTED",
+                    "受保护/上游同步路径不纳入 agent 提交（%s）：%s" % (hit, spec),
+                    "精确 add 普通文件；受保护/上游同步文件由人工终端提交")
+        if _protected_cover(spec, guards, base=base):
+            blanket = True
+    query = _git_query_guards(guards)
+    if not query:
+        return None
+    root = str(C.repo_root())
+    if not _git_inside_worktree(root):
+        return None
+    if sub == "commit":
+        staged = _git_porcelain(["diff", "--cached", "--name-only", "--"] + query,
+                                base=root)
+        if staged is None:
+            return (C.DENY, "R-GIT-PROTECTED",
+                    "无法确认已暂存改动是否含受保护/上游同步文件",
+                    "在人工终端核对 git diff --cached；查询失败按 fail-closed 拒绝")
+        if staged.strip():
+            return (C.DENY, "R-GIT-PROTECTED",
+                    "已暂存改动含受保护/上游同步文件：%s" % staged.strip().splitlines()[0][:100],
+                    "先 git restore --staged 这些文件，或改由人工终端提交")
+    if blanket:
+        args = ["status", "--porcelain"]
+        if sub == "commit":
+            args.append("--untracked-files=no")
+        args += ["--"] + query
+        dirty = _git_porcelain(args, base=root)
+        if dirty is None:
+            return (C.DENY, "R-GIT-PROTECTED",
+                    "无法确认受保护/上游同步文件是否干净",
+                    "在人工终端核对 git status；查询失败按 fail-closed 拒绝")
+        if dirty.strip():
+            return (C.DENY, "R-GIT-PROTECTED",
+                    "受保护/上游同步文件有未提交改动，全量暂存/提交会混入：%s"
+                    % dirty.strip().splitlines()[0][:100],
+                    "精确 add 普通文件；受保护/上游同步文件由人工终端提交")
     return None
 
 
@@ -369,6 +574,10 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
             git_deny = _git_policy_deny(seg, mode)
             if git_deny:
                 return _with_stop(git_deny)
+        for seg in analysis.get("segments") or []:
+            git_guard = _git_guard_deny(seg, mode, config)
+            if git_guard:
+                return _with_stop(git_guard)
         for seg in analysis.get("segments") or []:
             if seg.get("cap") == "state":
                 return _with_stop((C.DENY, "R-STATE-WRITE",
