@@ -12,6 +12,7 @@
   --host HOST      宿主接线范围：all（默认，= trae,codex,workbuddy,pi）、none（跳过）、或逗号子集
   --no-commit      跳过默认的自动提交本轮改动（改为在结尾指令块打印手动 git 命令）
   --no-push        跳过提交后的自动推送（源仓库与有远端的产物仓库）
+  --no-tag         跳过发布 tag（默认推送后自动打 v<YYYY-MM-DD> 并推送，触发 GitHub Actions 构建 agov.pyz 附件）
   --commit-message MSG  自定义自动提交说明（默认 chore(release): 校验并重建产物）
   --dry-run        只检查与打印计划，不写文件、不跑校验/打包/安装
 
@@ -372,6 +373,41 @@ def commit_product(product: Path, message: str, skip: bool = False) -> str:
     return short
 
 
+def next_release_tag() -> str:
+    """当天的发布 tag：v<YYYY-MM-DD>，已存在则顺延 -N（推送后触发 GitHub Actions 构建 agov.pyz）。"""
+    base = "v%s" % time.strftime("%Y-%m-%d")
+    existing = set()
+    proc = _run(["git", "tag", "--list", "%s*" % base], timeout=30)
+    if proc.returncode == 0:
+        existing = {ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()}
+    if base not in existing:
+        return base
+    n = 2
+    while "%s-%d" % (base, n) in existing:
+        n += 1
+    return "%s-%d" % (base, n)
+
+
+def push_release_tag(dry_run: bool = False, no_push: bool = False) -> dict:
+    """打发布 tag 并推送（触发 GitHub Actions 构建 agov.pyz 附件）；dry-run 只打印计划。"""
+    tag = next_release_tag()
+    if dry_run:
+        print("[release] 将打发布 tag 并推送：%s（触发 GitHub Actions 构建 agov.pyz）" % tag)
+        return {"status": "skip", "detail": "dry-run", "tag": tag}
+    proc = _run(["git", "tag", tag], timeout=30)
+    if proc.returncode != 0:
+        return {"status": "fail", "detail": _tail(proc.stderr or proc.stdout, 2), "tag": tag}
+    if no_push:
+        return {"status": "skip", "detail": "--no-push", "tag": tag}
+    remotes = _run(["git", "remote"], timeout=30)
+    if remotes.returncode != 0 or not (remotes.stdout or "").strip():
+        return {"status": "skip", "detail": "无远端", "tag": tag}
+    proc = _run(["git", "push", "origin", tag], timeout=120)
+    if proc.returncode != 0:
+        return {"status": "fail", "detail": _tail(proc.stderr or proc.stdout, 3), "tag": tag}
+    return {"status": "ok", "detail": "tag %s" % tag, "tag": tag}
+
+
 def _product_dirty(product: Path) -> list:
     """只读检查产物仓库未提交改动；非 git/无 git/异常返回空。"""
     if not (product / ".git").exists():
@@ -389,7 +425,7 @@ def print_final_block(hosts: list, product: Path, failed: bool = False,
                       dry_run: bool = False, commit_hash: str = "",
                       auto_commit: bool = True,
                       product_commit: str = "", pushes: dict = None,
-                      no_push: bool = False) -> None:
+                      no_push: bool = False, tag: dict = None) -> None:
     """固定「需要你输入的指令」块：成功/失败/dry-run 都输出可直接复制的下一步命令。"""
     dirty = []
     if not failed and not dry_run and not auto_commit:
@@ -437,6 +473,15 @@ def print_final_block(hosts: list, product: Path, failed: bool = False,
                 print("     %s未推送（%s）" % (label, res.get("detail") or "跳过"))
             else:
                 print("     %s推送失败（%s）；修复后手动 git push" % (label, res.get("detail") or "未知错误"))
+    if tag:
+        status = tag.get("status")
+        if status == "ok":
+            print("     发布 tag 已推送（%s）；GitHub Actions 将构建 agov.pyz 附件" % tag.get("tag"))
+        elif status == "skip":
+            print("     发布 tag 未推送（%s）：%s" % (tag.get("detail") or "跳过", tag.get("tag") or ""))
+        else:
+            print("     发布 tag 失败（%s）；修复后手动 git push origin %s" % (
+                tag.get("detail") or "未知错误", tag.get("tag") or "<tag>"))
     print("  3) 目标仓库安装：把产物目录 %s 复制到任意目标项目根目录，双击其中的 install.cmd 安装/升级" % product)
     print("     （agent-governance 与 fall 等目标项目彼此独立，release 不自动同步任何目标仓库）")
 
@@ -455,6 +500,8 @@ def main() -> int:
                         help="跳过默认的自动提交本轮改动（改在结尾指令块打印手动 git 命令）")
     parser.add_argument("--no-push", action="store_true",
                         help="跳过提交后的自动推送（源仓库与有远端的产物仓库）")
+    parser.add_argument("--no-tag", action="store_true",
+                        help="跳过发布 tag（默认推送后自动打 v<YYYY-MM-DD> 并推送，触发 GitHub Actions 构建 agov.pyz）")
     parser.add_argument("--commit-message", default=DEFAULT_COMMIT_MESSAGE,
                         help="自动提交说明（默认：%s）" % DEFAULT_COMMIT_MESSAGE)
     parser.add_argument("--dry-run", action="store_true", help="只检查与打印计划，不写文件")
@@ -465,16 +512,18 @@ def main() -> int:
         print("[release] 产物：%s%s" % (product, "（dry-run）" if args.dry_run else ""))
         hosts = parse_hosts(args.host)
         if args.dry_run:
-            print("[release] 计划：补丁 tools/*.patch → 校验 %s → 打包 %s → 宿主 %s → 提交源仓库%s → 提交产物仓库%s → 推送 %s" % (
+            print("[release] 计划：补丁 tools/*.patch → 校验 %s → 打包 %s → 宿主 %s → 提交源仓库%s → 提交产物仓库%s → 推送 %s → 发布 tag %s" % (
                 "跳过" if args.skip_checks else "selftest + selftest_docs + ci",
                 "跳过" if args.skip_package else product,
                 ",".join(hosts) if hosts else "跳过",
                 " 跳过" if args.no_commit else "",
                 " 跳过" if args.skip_product_commit else "",
-                "跳过" if args.no_push else "源仓库 + 产物仓库（有远端时）"))
+                "跳过" if args.no_push else "源仓库 + 产物仓库（有远端时）",
+                "跳过" if args.no_tag else "v<日期>（触发 GitHub Actions 构建 agov.pyz 附件）"))
             apply_patches(dry_run=True)
             install_hosts(hosts, product, True)
-            print_final_block(hosts, product, dry_run=True, no_push=args.no_push)
+            dry_tag = None if args.no_tag else push_release_tag(dry_run=True)
+            print_final_block(hosts, product, dry_run=True, no_push=args.no_push, tag=dry_tag)
             return 0
         apply_patches(False)
         cleanup_legacy_layout()
@@ -493,7 +542,14 @@ def main() -> int:
             product_commit = commit_product(product, "chore: 同步 %s 产物" % time.strftime("%Y-%m-%d"))
         push_src = push_repo(ROOT, "源仓库", skip=args.no_push)
         push_prod = push_repo(product, "产物仓库", skip=args.no_push)
-        push_failed = any(r.get("status") == "fail" for r in (push_src, push_prod))
+        tag_res = None
+        if not args.no_tag:
+            if push_src.get("status") == "fail":
+                tag_res = {"status": "fail", "detail": "源仓库未推送，跳过 tag",
+                           "tag": next_release_tag()}
+            else:
+                tag_res = push_release_tag(no_push=args.no_push)
+        push_failed = any(r.get("status") == "fail" for r in (push_src, push_prod, tag_res) if r)
         summary_status = {"ok": "已推送", "skip": "跳过", "fail": "失败"}
         push_note = ""
         if push_src or push_prod:
@@ -509,7 +565,7 @@ def main() -> int:
                           auto_commit=not args.no_commit,
                           product_commit=product_commit,
                           pushes={"source": push_src, "product": push_prod},
-                          no_push=args.no_push)
+                          no_push=args.no_push, tag=tag_res)
         return 1 if push_failed else 0
     except ReleaseError as exc:
         print("\n[release] 失败：%s" % exc, file=sys.stderr)

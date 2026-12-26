@@ -28,8 +28,8 @@
 | `net_guard.py` | 下载与依赖拉取红线 | 被 gate 调用 |
 | `script_effects.py` | 治理脚本效果单一真源（子命令/写面/选项解析/脚本身份） | 被 cmd_policy 调用 |
 | `proc_guard.py` | 长时进程登记与残留检查（running/exited/stale 状态机） | 被 gate 调用 / 收尾时手动 |
-| `selftest.py` | 107 组边界用例回归（含 Codex 宿主适配组） | 安装前、改动后 |
-| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy 用户级 `settings.json` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`/`--feedback`/`--group`/`--json`（只读，不写状态；读 `audit.1.jsonl`+`audit.jsonl` 两代） | 装完、怀疑没生效、复盘反馈时 |
+| `selftest.py` | 107 组边界用例回归（含 Codex / pi 宿主适配组） | 安装前、改动后 |
+| `doctor.py` | 安装自检：hook 是否真被调用、规则指纹、实际触发摘要（档位/长度/hint 完整/截断/省略/文本）、挂起项（含陈旧）、宿主覆盖提醒（Trae DeleteFile / Codex apply_patch / WorkBuddy 用户级 `settings.json` / pi `.pi/extensions` 的兜底提示）、审计 `--stats`/`--denies`/`--since`/`--rules`/`--feedback`/`--group`/`--json`（只读，不写状态；读 `audit.1.jsonl`+`audit.jsonl` 两代） | 装完、怀疑没生效、复盘反馈时 |
 | `feedback.py` | 自反馈事件流只读聚合 `summary`（按宿主/会话工具调用次数/四类诊断）、`report`（M-001 反馈数据底稿 Markdown）、`status` 与 `export --out` 导出（默认不含命令摘要） | 复盘反馈、收尾统计 |
 | `host_runtime.py` | Codex 宿主观察事件适配与诊断归并（PermissionRequest/PostToolUse/SubagentStart/SessionStart，只读摘要注入） | Codex 宿主调用时 |
 | `sqlite_ro.py` | 受控只读 sqlite 查询（URI `mode=ro` + `query_only` + authorizer 仅允许读；单条 SQL、拒绝点命令与写函数、行数上限）；plan/build 只读放行 | 需要只读取数时（替代直接 `sqlite3`） |
@@ -63,7 +63,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
    - 已知写/安装命令（gradle 构建、git 写、pip/npm 等依赖安装）→ 拒绝（`R-PLAN-CMD`）；
    - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only` 或 `--read-only check`；`python -c` 含 sqlite3 提示 `sqlite_ro.py` 用法；`check_all` 提示只读替代；控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；PowerShell 管道别名 `select`（`select Name` / `select -Last 22` / `select -First 10`）仅当参数为只读属性名或 Select-Object 参数时归一为 `select-object` 只读，POSIX `select x in ...; do ... done` 仍按控制流拒绝；PowerShell 括号子表达式 `(...)`/`@(...)` 与属性/索引链（`(Get-ChildItem x).Count`）按内层全只读判 read，方法调用/静态调用/赋值仍拒；拒绝原因附命中分段（控制流段或首个非只读段，截断 120 字符）；
-   - `Agent`/`DeferExecuteTool`/`SendMessage`/`TeamCreate` 等委托类默认放行（plan/build 都可用），子代理内部工具沿用同一会话模式；`mcp__*` 等未知工具仍拒绝（`R-PLAN-UNKNOWN`）。
+   - `Agent`/`DeferExecuteTool`/`SendMessage`/`TeamCreate` 等委托类默认放行（plan/build 都可用），子代理内部工具沿用同一会话模式；`mcp__*` 等未知工具仍拒绝（`R-PLAN-UNKNOWN`）。只读工具白名单在 `_common.READ_TOOLS`（含 `tool_search`/`toolsearch` 工具发现与展示类；宿主工具名只加白名单，不按宿主分叉）。
 8. 删除红线；联网只限制依赖安装/拉取（`pip/npm/apt/git clone|fetch|pull` 等未授权仍拒 `R-NET-NOAUTH`）；HTTP 访问资料（curl/iwr/irm/WebFetch 等）默认放行，写盘/上传按普通写操作处理。
 9. 登记长时进程，放行。
 
@@ -165,6 +165,8 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 
 - 缺少用户消息事件时，已有授权可能延续。请恢复接线，必要时由人工终端重置。agent 自行调用 `mode.py set/reset` 会被拒绝。
 
+**pi**（项目级扩展 `.pi/extensions/agent-governance.ts`，模板 `assets/hooks/pi.ts`，源 `skill/assets/hooks/pi.ts`）：pi 没有外部命令 hook 机制，宿主侧是运行在 pi 进程内的 TypeScript 扩展；它只是**薄传输层**，不写判定规则：`input`（用户消息）以 stdin JSON 调 `mode.py set --stdin-json`（`hook_event_name`、`session_id`、`prompt`）；`context`（每次模型请求前）把判定说明临时挂到当次请求（不落会话记录）；`tool_call`（工具执行前，含嵌套/子工具调用）以 stdin JSON 调 `gate.py`，退出码 2 → `{block:true, reason}`。扩展以 `AGENT_GOVERNANCE_HOST=1`、`AGENT_GOVERNANCE_ADAPTER=pi` 调脚本，过滤 `WindowsApps` 下的 Python 别名并回退 `py -3`；脚本/解释器缺失、超时（30 秒）与异常一律 fail-closed 阻断；找不到 `.agov/hook/gate.py` 的非 agent-governance 仓库静默放行。pi 事件没有 `turn_id`，授权槽为会话级（`session_id` 原样入槽，同 Trae）；`.pi/extensions` 属 project trust 资源，**未信任则扩展不加载（无判定、无审计）**；`install.py --host pi`（默认全宿主已含 pi）写入，模板变更时原位覆盖。查看会话槽用 `mode.py get --session <session_id>`。
+
 ## Codex 事件与诊断
 
 本版 Codex 接线将授权绑定到 UserPromptSubmit 和 PreToolUse 中的会话、轮次标识。缺少标识、不同轮次或冲突的消息均按 plan 处理。PermissionRequest 只记录请求，PostToolUse 只记录宿主报告，输出和审批未知时留空。诊断只关联同一调用标识，不从允许、权限模式或接线文件推断实际权限。运行状态无法写入时从宿主输出查看失败。SubagentStart 与压缩后的 SessionStart 只注入只读摘要。宿主接线变更需人工复核并重新信任。
@@ -187,6 +189,8 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 | `Schedule` | 是 | 仅 `action=get/list` 在 plan 放行；`create/update/pause/resume/delete/trigger` 仅 build |
 
 对未覆盖的写/删工具：在宿主侧禁用，或用 OS 只读权限/容器沙箱隔离；不要只依赖 hook。
+
+pi 2026-12 探针清单（待实测回填）：`read`/`grep`/`find`/`ls`/`tool_search` 应放行，`write`/`edit`/`bash`/`powershell` 应在 plan 拒绝并写审计，`codemode`/`mcp__*` 应在 plan 按未知拒绝；若某工具无审计记录说明未触发 `tool_call`，靠宿主沙箱/审批兜底。
 
 ## build 的寿命
 

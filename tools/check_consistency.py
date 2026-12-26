@@ -60,6 +60,12 @@ ALL_HOST_FILES = (
     "AGENTS.md", "docs/使用说明书.md", "skill/SKILL.md", "README.md",
     "skill/references/02-宿主接入.md",
 )
+ZIPAPP_FILES = (
+    "AGENTS.md", "README.md", "docs/使用说明书.md", "skill/SKILL.md",
+    "skill/assets/installer-README.md",
+)
+ZIPAPP_URL_FILES = ("README.md", "docs/使用说明书.md", "skill/SKILL.md")
+ZIPAPP_URL = "releases/latest/download/agov.pyz"
 STALE_PHRASES = (
     "三行回执", "回执固定三行", "回执三行", "不主动 `commit`", "不主动 commit",
     "没有匹配就跳过", "68/68 通过", "66/66 通过", "65/65 通过",
@@ -425,6 +431,21 @@ def check(root: Path) -> list:
             continue
         if "全宿主" not in text:
             errors.append("%s 缺少全宿主统一更新口径（需含「全宿主」）" % rel)
+    for rel in ZIPAPP_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "agov.pyz" not in text:
+            errors.append("%s 缺少单文件安装器口径（需含「agov.pyz」）" % rel)
+    for rel in ZIPAPP_URL_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if ZIPAPP_URL not in text:
+            errors.append("%s 缺少 agov.pyz 下载链接口径（需含 %s）" % (rel, ZIPAPP_URL))
+    upstream_tpl = require_file(root / "skill" / "assets" / "UPSTREAM.md.template")
+    if upstream_tpl is not None and "{{CHANGE_NOTE}}" not in upstream_tpl:
+        errors.append("skill/assets/UPSTREAM.md.template 缺少本次更新占位符 {{CHANGE_NOTE}}")
 
     upstream_text = require_file(root / UPSTREAM_TEMPLATE)
     if upstream_text is not None:

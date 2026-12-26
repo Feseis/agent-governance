@@ -28,6 +28,11 @@ description: 给一个仓库装上"授权闸门 + 文档资产 + 短索引"的�
 # 先看会改什么
 python scripts/install.py --target <目标仓库> --dry-run
 
+# 一条命令安装/升级（推荐，目标仓库根目录执行；GitHub Releases 附件 agov.pyz，已有 .agov 时自动走升级）
+# Windows: irm https://github.com/Feseis/agent-governance/releases/latest/download/agov.pyz -OutFile agov.pyz; py -3 agov.pyz
+# macOS/Linux: curl -fL -o agov.pyz https://github.com/Feseis/agent-governance/releases/latest/download/agov.pyz && python3 agov.pyz
+
+# 技能包目录（备用）
 # 真的装
 python scripts/install.py --target <目标仓库>
 
@@ -35,7 +40,7 @@ python scripts/install.py --target <目标仓库>
 python scripts/install.py --target <目标仓库> --only hook --force
 ```
 
-`install.py` 写 `.agov/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`scripts/*.py` 均在打包产物目录执行，`--target` 指向目标仓库；目标仓库只安装 `.agov/`，不含 `scripts/`；`--only hook --force` 也会同步 `.agov/CHANGELOG.md` 并刷新 `.agov/UPSTREAM.md` 与 `.agov/AGENTS.md.template`。脚本支持 `--skill-dir` 或环境变量 `AGENT_GOVERNANCE_SKILL_DIR` 指定技能包目录（默认取脚本所在包）；安装器生成/追加 `AGENTS.md` 与刷新 `.agov/UPSTREAM.md` 时把 `<agent-governance-installer>` 回填为相对本仓库的技能包路径（同盘可算时；跨盘保留占位，不写绝对路径）。源仓库自举同理走人工终端：改 `.agov/hook` 由人工终端应用补丁或人工编辑，不放行 build 直接升级。
+`install.py` 写 `.agov/hook` 受闸门保护：hook 与 knowledge 组件升级须由人工终端执行（knowledge 会覆盖 README/_template）；agent 在 build 下只做 `--only docs` 或数据变更，`--dry-run` 只读放行。`--target` 默认当前目录；目标已有 `.agov/hook/gate.py` 时自动走**升级**（刷新 `hook`+`docs`，保留 `.agov/knowledge`、`AGENTS.md` 原文与 `.gitignore`，全宿主接线统一更新），也可用 `--upgrade` 显式指定；安装/升级结束固定输出「【贴给 AI 的对齐指令】」，并在 `.agov/UPSTREAM.md` 记「本次更新 旧版本 → 新版本」与 `.agov/INSTALLATION.json` 记 `package_version`/`previous_version`。`scripts/*.py` 均在打包产物或 `agov.pyz` 中执行，`--target` 指向目标仓库；目标仓库只安装 `.agov/`，不含 `scripts/`；`--only hook --force` 也会同步 `.agov/CHANGELOG.md` 并刷新 `.agov/UPSTREAM.md` 与 `.agov/AGENTS.md.template`。脚本支持 `--skill-dir` 或环境变量 `AGENT_GOVERNANCE_SKILL_DIR` 指定技能包目录（默认取脚本所在包）；安装器生成/追加 `AGENTS.md` 与刷新 `.agov/UPSTREAM.md` 时把 `<agent-governance-installer>` 回填为相对本仓库的技能包路径（同盘可算时；跨盘保留占位，不写绝对路径；`agov.pyz` 运行时临时目录会被删，保留占位符）。源仓库自举同理走人工终端：改 `.agov/hook` 由人工终端应用补丁或人工编辑，不放行 build 直接升级。
 
 它会做五件事：把 `assets/.agov/` 拷到目标仓库（含 `.agov/knowledge/` 知识库骨架）、生成/刷新 `.agov/UPSTREAM.md` 接入说明（上下游定义、文件归属、来源版本与升级命令，勿手改；并写入「给下游 AI：AGENTS.md 工作流对齐」待办）与只读参考 `.agov/AGENTS.md.template`（上游最新 AGENTS.md 模板）、按 `--host` 写 `.trae/hooks.json`、`.codex/hooks.json` 与 pi 项目级扩展 `.pi/extensions/agent-governance.ts`、合并写入 WorkBuddy 用户级 `settings.json` 的 `hooks` 键（保留原有设置键与已有 hooks，首次写入备份原文件为 `.bak-*`）、把忽略规则追加进 `.gitignore`、生成 `AGENTS.md`。
 

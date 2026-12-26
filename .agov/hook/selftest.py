@@ -2867,6 +2867,29 @@ def _():
             {"tool": tool, "tool_input": {"command": "git status"}}, mode="plan")
         eq(code, C.DENY, "%s+只读 command -> %s" % (tool, rule))
         eq(rule, "R-PLAN-UNKNOWN", "%s+只读 command 规则" % tool)
+    # pi 内置工具名与入参字段（read/grep/find/ls/write/edit/bash/powershell + tool_search）：走同一规则
+    for tool in ("read", "grep", "find", "ls", "tool_search"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {"path": "a.txt"}}, mode="plan")
+        eq(code, C.ALLOW, "pi %s -> %s" % (tool, rule))
+    for tool in ("write", "edit"):
+        ev = {"tool": tool, "tool_input": {"path": str(WORK / "file.txt"), "content": "x"}}
+        code, rule, _, _ = gate.decide(ev, mode="plan")
+        eq(code, C.DENY, "pi %s plan" % tool)
+        eq(rule, "R-PLAN-WRITE", "pi %s rule" % tool)
+        code, rule, _, _ = gate.decide(ev, mode="build")
+        eq(code, C.ALLOW, "pi %s build -> %s" % (tool, rule))
+        prot = {"tool": tool, "tool_input": {"path": ".agov/hook/gate.py"}}
+        code, rule, _, _ = gate.decide(prot, mode="build")
+        eq(code, C.DENY, "pi %s 受保护" % tool)
+        eq(rule, "R-PROTECTED", "pi %s 受保护规则" % tool)
+    for tool in ("bash", "powershell"):
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {"command": "git status"}}, mode="plan")
+        eq(code, C.ALLOW, "pi %s 只读 -> %s" % (tool, rule))
+        code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {"command": "rm x.txt"}}, mode="plan")
+        eq(code, C.DENY, "pi %s 写" % tool)
+    code, rule, _, _ = gate.decide({"tool": "codemode", "tool_input": {}}, mode="plan")
+    eq(code, C.DENY, "pi codemode")
+    eq(rule, "R-PLAN-UNKNOWN", "pi codemode rule")
 
 
 @case("89 mcp__ 与未知工具在 plan 仍拒（不为换宿主放松）")
@@ -3200,6 +3223,12 @@ def _():
             notes = doctor.host_coverage(root)
             if len(notes) != 3 or "WorkBuddy" not in notes[2]:
                 raise AssertionError("WorkBuddy 覆盖提醒异常：%r" % notes)
+            (root / ".pi" / "extensions").mkdir(parents=True)
+            (root / ".pi" / "extensions" / "agent-governance.ts").write_text(
+                "// pi extension", encoding="utf-8")
+            notes = doctor.host_coverage(root)
+            if len(notes) != 4 or "pi" not in notes[3] or ".pi/extensions" not in notes[3]:
+                raise AssertionError("pi 覆盖提醒异常：%r" % notes)
             wb_cfg.mkdir()
             (wb_cfg / "settings.json").write_text(
                 '{"hooks": {"PreToolUse": [{"command": "python gate.py"}]}}',
@@ -3242,6 +3271,13 @@ def _():
         with patch.dict(os.environ, {"AGENT_GOVERNANCE_HOST": "1", "AGENT_GOVERNANCE_ADAPTER": "trae"}):
             eq(C.host_adapter(), "trae", "Trae adapter")
             eq(C.event_metadata(wb_event, "policy")["adapter"], "trae", "trae 元数据")
+        with patch.dict(os.environ, {"AGENT_GOVERNANCE_HOST": "1", "AGENT_GOVERNANCE_ADAPTER": "pi"}):
+            eq(C.host_adapter(), "pi", "pi adapter")
+            pi_meta = C.event_metadata(wb_event, "policy")
+            eq(pi_meta["adapter"], "pi", "pi 元数据")
+            eq(pi_meta.get("turn"), None, "pi 无 turn")
+        with patch.dict(os.environ, {"AGENT_GOVERNANCE_HOST": "1", "AGENT_GOVERNANCE_ADAPTER": "unknown"}):
+            eq(C.host_adapter(), "legacy", "未声明宿主按 legacy")
         # effective_slot：会话槽 vs manual 槽边界
         C.clear_modes()
         eq(C.effective_slot("s-none"), ({}, "none"), "两侧无槽")
@@ -3277,6 +3313,19 @@ def _():
             eq(rc, C.ALLOW, "内部续跑")
             eq(out, "", "内部续跑不输出上下文")
             eq(C.load_mode("workbuddy:wb-int-107").get("mode"), "build", "槽未被改写")
+
+            # pi：会话级槽用 session_id 原样入槽，下一条用户消息重判（同 Trae）
+            with patch.dict(os.environ, {"AGENT_GOVERNANCE_HOST": "1",
+                                         "AGENT_GOVERNANCE_ADAPTER": "pi"}):
+                rc, _ = send({"session_id": "pi-107", "prompt": "帮我改这个 do",
+                              "hook_event_name": "UserPromptSubmit"})
+                eq(rc, C.ALLOW, "pi do 消息")
+                eq(C.load_mode("pi-107").get("mode"), "build", "pi 会话槽 build")
+                rc, out = send({"session_id": "pi-107", "prompt": "继续",
+                                "hook_event_name": "UserPromptSubmit"})
+                eq(C.load_mode("pi-107").get("mode"), "plan", "pi 下一条消息重判")
+                if "agov 判定：plan" not in out:
+                    raise AssertionError("pi 消息未输出 plan 上下文：%r" % out[:120])
 
             # 人工终端通配槽（manual）对 WorkBuddy 生效（gate.main 分支）
             C.save_mode({"mode": "build", "msg_sha": "manual", "ts": time.time(),

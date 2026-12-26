@@ -2,7 +2,9 @@
 """把 agent-governance 装进目标仓库。零依赖，可重复执行。
 
 用法：
-  python scripts/install.py --target <repo> [--dry-run]
+  python scripts/install.py [--target <repo>]           # 默认目标当前目录；已有 .agov 时自动走升级
+  python scripts/install.py --target <repo> --upgrade   # 显式升级：刷新 hook+docs，保留 knowledge/AGENTS.md
+  python scripts/install.py --target <repo> --dry-run
   python scripts/install.py --target <repo> --force        # 覆盖已存在的 .agov/ 文件
   python scripts/install.py --target <repo> --host none    # 只拷代码，不写 hook 配置
   python scripts/install.py --target <repo> --host pi     # 只写 .pi/extensions/agent-governance.ts
@@ -136,17 +138,62 @@ def relative_skill_dir(target: Path) -> str:
 
 
 def fill_skill_placeholder(text: str, target: Path) -> str:
-    """把模板里的 <agent-governance-installer> 回填为相对本仓库的技能包路径（幂等，不写绝对路径）。"""
+    """把模板里的 <agent-governance-installer> 回填为相对本仓库的技能包路径（幂等，不写绝对路径）。
+
+    单文件 zipapp（agov.pyz）运行时解包到临时目录，该目录会被删除，因此保留占位符。
+    """
+    if os.environ.get("AGOV_PYZ") == "1":
+        return text
     rel = relative_skill_dir(target)
     if not rel:
         return text
     return text.replace(SKILL_PLACEHOLDER, rel)
 
 
-def render_upstream(text: str, assets: Path) -> str:
+def rerun_command(target: Path, only: list) -> str:
+    """重跑命令：zipapp 运行时用 agov.pyz（临时目录已删），其余用脚本路径。"""
+    if os.environ.get("AGOV_PYZ") == "1":
+        head = "py -3 agov.pyz"
+        try:
+            if Path(target).resolve() != Path.cwd().resolve():
+                head += ' --target "%s"' % target
+        except OSError:
+            head += ' --target "%s"' % target
+    else:
+        head = 'py -3 "%s" --target "%s"' % (Path(__file__).resolve(), target)
+    if only:
+        head += " --only %s --force --host none" % ",".join(only)
+    return head
+
+
+def change_note(previous: str, current: str) -> str:
+    """本次更新说明（写入 UPSTREAM.md）：上次安装版本 → 当前版本。"""
+    if not current:
+        current = "未知"
+    if not previous:
+        return "%s（旧安装无版本记录；读 `.agov/CHANGELOG.md` 顶部条目确认对齐项）" % current
+    if previous == current:
+        return "%s 同版本重装（读 `.agov/CHANGELOG.md` 顶部条目确认是否有需对齐项）" % current
+    return "%s → %s（读 `.agov/CHANGELOG.md` 顶部条目完成对齐）" % (previous, current)
+
+
+def align_prompt(fresh: bool, previous: str, current: str) -> str:
+    """安装/升级后固定输出的「贴给 AI 的对齐指令」文本。"""
+    if fresh:
+        return ("读 `.agov/CHANGELOG.md` 顶部条目与 `.agov/UPSTREAM.md`「给下游 AI」："
+                "填好 AGENTS.md 的占位符并对齐工作流口径，跑 `py -3 .agov/hook/doctor.py` 后汇报。")
+    span = ("本次更新 %s → %s" % (previous, current)) if previous and previous != current else (
+        "当前版本 %s" % current)
+    return ("读 `.agov/CHANGELOG.md` 顶部条目（%s）与 `.agov/UPSTREAM.md`「给下游 AI」，"
+            "按「升级」动作对齐本仓库 AGENTS.md 与配置，跑 `py -3 .agov/hook/doctor.py` 后汇报。" % span)
+
+
+def render_upstream(text: str, assets: Path, previous: str = "", current: str = "") -> str:
     """填充接入说明模板：只取产物内稳定信息，不写本机绝对路径或当前时间。"""
+    version = current or _changelog_date(assets / ".agov" / "CHANGELOG.md")
     values = {
-        "{{VERSION}}": _changelog_date(assets / ".agov" / "CHANGELOG.md"),
+        "{{VERSION}}": version,
+        "{{CHANGE_NOTE}}": change_note(previous, version),
         "{{SELFTEST}}": _selftest_baseline(assets / ".agov" / "hook" / "selftest.py"),
         "{{SNAPSHOT}}": _snapshot_digest(assets / "SNAPSHOT.txt"),
     }
@@ -227,12 +274,13 @@ def ensure_agents_reference(target: Path, dry: bool, publication=None) -> tuple:
     return ("已生成" if old is None else "已刷新"), True
 
 
-def ensure_upstream(target: Path, dry: bool, publication=None) -> tuple:
+def ensure_upstream(target: Path, dry: bool, publication=None,
+                    previous: str = "", current: str = "") -> tuple:
     """生成/刷新 .agov/UPSTREAM.md（接入清单）；返回 (结果说明, 是否有变化)。"""
     src = ASSETS / "UPSTREAM.md.template"
     if not src.is_file():
         return "缺少模板 assets/UPSTREAM.md.template（请用重新打包的产物）", False
-    text = render_upstream(src.read_text(encoding="utf-8"), ASSETS)
+    text = render_upstream(src.read_text(encoding="utf-8"), ASSETS, previous, current)
     text = fill_skill_placeholder(text, target)
     text = text.replace("{{AGENTS_ALIGN}}", agents_align_text(target))
     dst = target / ".agov" / "UPSTREAM.md"
@@ -264,11 +312,17 @@ def copy_agent(target: Path, dry: bool, force: bool, only=None, publication=None
             continue                         # 不把运行缓存复制进目标仓库
         rel = f.relative_to(src_root)
         out = dst / rel
-        if out.exists() and not force:
-            skipped.append(str(rel))
-            continue
+        data = f.read_bytes()
+        if out.exists():
+            try:
+                same = out.read_bytes() == data
+            except OSError:
+                same = False
+            if same or not force:      # 内容一致即使 --force 也跳过，保持幂等与幂等报告
+                skipped.append(str(rel))
+                continue
         copied.append(str(rel))
-        put_file(target, out, f.read_bytes(), dry, publication)
+        put_file(target, out, data, dry, publication)
     return copied, skipped
 
 
@@ -512,7 +566,7 @@ def parse_hosts(text: str):
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="install agent-governance into a repo",
                                 allow_abbrev=False)
-    p.add_argument("--target", required=True, help="目标仓库根目录")
+    p.add_argument("--target", default=".", help="目标仓库根目录（默认当前目录）")
     p.add_argument("--host", default=DEFAULT_HOSTS,
                    help="宿主配置（逗号分隔）：trae 写 .trae/hooks.json、"
                         "codex 写 .codex/hooks.json、workbuddy 写用户级 "
@@ -523,6 +577,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--rollback", action="store_true", help="在人工终端恢复未完成安装的文件")
     p.add_argument("--force", action="store_true", help="覆盖已存在的 .agov/ 文件")
+    p.add_argument("--upgrade", action="store_true",
+                   help="升级：刷新 hook+docs，保留 knowledge/AGENTS.md/.gitignore，全宿主接线统一更新"
+                        "（目标已有 .agov/hook/gate.py 时自动启用）")
     p.add_argument("--only", default="",
                    help="只更新指定组件（逗号分隔：hook,docs,knowledge）；"
                         "跳过 hooks.json/.gitignore/AGENTS.md 与自检")
@@ -597,7 +654,7 @@ def main() -> int:
         say("目标目录不存在：%s" % target)
         return 2
     if args.rollback:
-        if args.dry_run or args.only or args.force or args.append_agents:
+        if args.dry_run or args.only or args.force or args.append_agents or args.upgrade:
             say("--rollback 只能单独用于恢复目标仓库")
             return 2
         installation.Publication(target).rollback()
@@ -628,25 +685,40 @@ def main() -> int:
     migrated = migrate_legacy(target, args.dry_run)
     if migrated:
         say("[0/5] %s" % migrated)
+    current_version = _changelog_date(ASSETS / ".agov" / "CHANGELOG.md")
+    try:
+        previous_record = installation.read_record(target / installation.INVENTORY)
+    except Exception:
+        previous_record = {}
+    previous_version = str(previous_record.get("package_version") or "")
+    fresh = not previous_record and not (target / ".agov" / "hook" / "gate.py").is_file()
+    upgrade = bool(getattr(args, "upgrade", False)) or (
+        not only and not args.force and (target / ".agov" / "hook" / "gate.py").is_file())
+    copy_only = ["hook", "docs"] if upgrade else (only or None)
+    copy_force = args.force or upgrade
     if only:
         say("模式：--only %s（只更新这些组件，跳过 hooks.json/.gitignore/AGENTS.md，仍刷新 .agov/UPSTREAM.md）" % ",".join(only))
+    elif upgrade:
+        say("模式：升级（刷新 .agov/hook 与 .agov/docs，保留 .agov/knowledge、AGENTS.md 原文与 .gitignore；全宿主接线统一更新）")
     plan = installation.Publication(target)
-    copied, skipped = copy_agent(target, args.dry_run, args.force, only or None, plan)
+    copied, skipped = copy_agent(target, args.dry_run, copy_force, copy_only, plan)
     say("\n[1/5] .agov/")
     say("  复制 %d 个文件" % len(copied))
     for rel in copied:
         say("    + %s" % rel)
     if not copied and not skipped:
         say("  没有复制任何文件：安装源 %s 下没有匹配的组件（%s）"
-            % (src_agent, ",".join(only) if only else "全部"))
+            % (src_agent, ",".join(copy_only) if copy_only else "全部"))
         say("  请确认使用的是已重新打包的产物，而不是源仓库或旧快照。")
         return 2
     if skipped:
         say("  跳过 %d 个已存在文件（--force 可覆盖）" % len(skipped))
 
     say("\n[2/5] 接入清单与工作流参考（.agov/UPSTREAM.md、.agov/AGENTS.md.template）")
-    upstream_result, upstream_changed = ensure_upstream(target, args.dry_run, plan)
-    say("  UPSTREAM.md：%s" % upstream_result)
+    upstream_result, upstream_changed = ensure_upstream(
+        target, args.dry_run, plan, previous_version, current_version)
+    say("  UPSTREAM.md：%s（本次更新：%s）" % (
+        upstream_result, change_note(previous_version, current_version)))
     agents_ref_result, agents_ref_changed = ensure_agents_reference(target, args.dry_run, plan)
     say("  AGENTS.md.template：%s" % agents_ref_result)
     align_todos = agents_align_todos(target)
@@ -722,13 +794,17 @@ def main() -> int:
         else:
             host_actions[host] = ("已写入" if result and not result.startswith(
                 ("已存在", "已跳过", "缺少")) else result)
-    record = installation.inventory(plan, ASSETS, only or installation.COMPONENTS, source, host_actions)
+    record = installation.inventory(plan, ASSETS, copy_only or installation.COMPONENTS,
+                                    source, host_actions)
+    record["package_version"] = current_version
+    record["previous_version"] = previous_version
     plan.put(installation.INVENTORY, installation.encode(record))
     if installation.INVENTORY in plan.files and ".agov" not in changed:
         changed.append(installation.INVENTORY.as_posix())
     if not args.dry_run:
         plan.apply({"package": source, "only": sorted(only), "hosts": sorted(hosts),
-                    "force": args.force, "append_agents": args.append_agents})
+                    "force": args.force, "append_agents": args.append_agents,
+                    "upgrade": upgrade})
 
     for host, result in external_written:
         detail = result if result.startswith("已写入：") else "已写入 %s" % result
@@ -738,10 +814,7 @@ def main() -> int:
             say("\n用户级配置：%s %s（不在目标仓库内，无需 git add；原设置已保留并备份为 .bak-*）" % (host, detail))
 
     if changed:
-        script = Path(__file__).resolve()
-        rerun = 'py -3 "%s" --target "%s"' % (script, target)
-        if only:
-            rerun += " --only %s --force --host none" % ",".join(only)
+        rerun = rerun_command(target, only)
         msg = ("chore(agent-governance): 同步 %s 组件" % ",".join(only)) if only else \
             "chore(agent-governance): 安装或升级 agent-governance"
         say("\n人工终端交接（复制执行）：")
@@ -761,10 +834,11 @@ def main() -> int:
 
     say("\n下一步：")
     say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）；WorkBuddy 确认用户级 settings.json 的 hooks 已加载（CLI 用 /hooks 审核；配置改动后重启 WorkBuddy 或开新会话确认）；pi 需 project trust 才会加载 .pi/extensions/agent-governance.ts（未信任则不加载、无审计）")
-    say("  2. 让下游 AI 阅读 .agov/UPSTREAM.md 与 .agov/AGENTS.md.template 对齐 AGENTS.md 工作流；"
-        "新装再填 AGENTS.md 的 {{占位符}}（只写命令与非常规约定）")
-    say("  3. 跑 python .agov/hook/selftest.py 与 doctor.py")
-    say("  4. 按上方人工终端交接命令提交改动（agent 不提交受保护路径）")
+    say("  2. 跑 python .agov/hook/selftest.py 与 doctor.py")
+    say("  3. 按上方人工终端交接命令提交改动（agent 不提交受保护路径）")
+
+    say("\n【贴给 AI 的对齐指令】")
+    say("  " + align_prompt(fresh, previous_version, current_version))
 
     if args.dry_run or args.no_verify:
         return 0

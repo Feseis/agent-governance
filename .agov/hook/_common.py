@@ -99,11 +99,11 @@ def event_id(event, field):
 
 
 def host_adapter():
-    """当前宿主适配器：manual（非宿主）/ codex / workbuddy / trae / legacy（未声明或未知）。"""
+    """当前宿主适配器：manual（非宿主）/ codex / workbuddy / trae / pi / legacy（未声明或未知）。"""
     if os.environ.get("AGENT_GOVERNANCE_HOST") != "1":
         return "manual"
     adapter = os.environ.get("AGENT_GOVERNANCE_ADAPTER")
-    if adapter in ("codex", "workbuddy", "trae"):
+    if adapter in ("codex", "workbuddy", "trae", "pi"):
         return adapter
     return "legacy"
 
@@ -512,7 +512,7 @@ READ_TOOLS = {
     "browserevaluate", "browser_evaluate",   # 宿主约定只读页面检查
     "skill", "load_skill",
     # 非文件写类的安全工具：不碰仓库内容，plan 模式也应放行
-    "askuserquestion", "new_context", "todowrite", "toolsearch",
+    "askuserquestion", "new_context", "todowrite", "toolsearch", "tool_search",
     # Codex 的非文件写工具（更新计划 / 看图）：与 TodoWrite 同类，不碰文件系统
     "update_plan", "view_image",
     # WorkBuddy 的非文件系统只读/展示工具：不碰仓库内容，plan 模式也应放行

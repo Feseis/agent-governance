@@ -209,6 +209,50 @@ def check_reachability(pkg: Path, target: Path) -> None:
     print("[ci] 关联 worktree 链接、事件错接、平台路径与绝对路径告警检查通过")
 
 
+def smoke_zipapp(pkg: Path, parent: Path) -> None:
+    """单文件安装器（agov.pyz）：构建 → 空目标全新安装 → 已有目标升级（保留 knowledge/AGENTS.md）。"""
+    print("[ci] 构建 agov.pyz 并冒烟")
+    out = parent / "agov.pyz"
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    proc = subprocess.run([PY, str(ROOT / "tools" / "build_zipapp.py"), "--source", str(pkg),
+                           "--out", str(out)], cwd=str(ROOT), capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", env=env, timeout=180)
+    if proc.returncode != 0 or not out.is_file():
+        raise CiError("agov.pyz 构建失败：%s" % (proc.stderr or proc.stdout))
+    target = parent / "zipapp-target"
+    target.mkdir(parents=True, exist_ok=True)
+    first = subprocess.run([PY, str(out)], cwd=str(target), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", env=env, timeout=300)
+    if first.returncode != 0:
+        raise CiError("agov.pyz 全新安装失败：%s" % ((first.stdout or "") + (first.stderr or "")))
+    for rel in (".agov/hook/gate.py", ".agov/UPSTREAM.md", ".trae/hooks.json",
+                ".codex/hooks.json", ".pi/extensions/agent-governance.ts", "AGENTS.md"):
+        if not (target / rel).is_file():
+            raise CiError("agov.pyz 未写入 %s" % rel)
+    if "【贴给 AI 的对齐指令】" not in first.stdout:
+        raise CiError("agov.pyz 全新安装未输出对齐指令")
+    if "<agent-governance-installer>" not in (target / ".agov" / "UPSTREAM.md").read_text(
+            encoding="utf-8"):
+        raise CiError("agov.pyz 安装不应把临时解包目录写进 UPSTREAM.md")
+    with (target / "AGENTS.md").open("a", encoding="utf-8") as fh:
+        fh.write("\n<!-- custom line -->\n")
+    know = target / ".agov" / "knowledge" / "mykb"
+    know.mkdir(parents=True, exist_ok=True)
+    (know / "00-索引.md").write_text("keep\n", encoding="utf-8")
+    again = subprocess.run([PY, str(out)], cwd=str(target), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", env=env, timeout=300)
+    if again.returncode != 0 or "模式：升级" not in again.stdout:
+        raise CiError("agov.pyz 重跑未走升级路径：%s" % ((again.stdout or "") + (again.stderr or "")))
+    if "<!-- custom line -->" not in (target / "AGENTS.md").read_text(encoding="utf-8"):
+        raise CiError("agov.pyz 升级覆盖了 AGENTS.md 原文")
+    if not (know / "00-索引.md").is_file():
+        raise CiError("agov.pyz 升级丢失了 .agov/knowledge")
+    record = json.loads((target / ".agov" / "INSTALLATION.json").read_text(encoding="utf-8"))
+    if not record.get("package_version"):
+        raise CiError("INSTALLATION.json 缺少 package_version")
+    print("  通过（全新安装 + 升级保留 knowledge/AGENTS.md）")
+
+
 def smoke_install(pkg: Path, parent: Path) -> None:
     target = parent / "target"
     target.mkdir(parents=True, exist_ok=True)
@@ -500,6 +544,7 @@ def main() -> int:
         run("打包", [ROOT / "tools" / "package.py", "--to", pkg])
         check_snapshot(pkg)
         check_no_personal_paths(pkg)
+        smoke_zipapp(pkg, tmp_root)
         smoke_install(pkg, tmp_root)
         print("\n全部通过")
         return 0

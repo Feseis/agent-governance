@@ -34,6 +34,8 @@ HOST_COVERAGE_NOTES = (
      "接入后按 .agov/hook/README.md「宿主工具覆盖检查」逐项探针，并用 feedback.py summary 看未触发/未覆盖/记录丢失/宿主异常"),
     (".codebuddy/settings.json",
      "WorkBuddy：hooks 位于用户级 settings.json 的 hooks 键（$WORKBUDDY_CONFIG_DIR 优先，回落 ~/.workbuddy-ai 与 ~/.workbuddy；兼容旧项目级 .codebuddy/settings.json）；PreToolUse 工具覆盖需按 .agov/hook/README.md「宿主工具覆盖检查」逐项探针；宿主对 hook 超时/启动失败会阻断，脚本非 0/非 2 退出可能 fail-open，未覆盖工具靠宿主沙箱/审批兜底"),
+    (".pi/extensions/agent-governance.ts",
+     "pi：项目级扩展位于 .pi/extensions/（属 project trust 资源，未信任时不加载——无判定也无审计）；扩展是薄传输层，脚本/解释器缺失、超时（30 秒）与异常一律 fail-closed 阻断；tool_call 含嵌套调用，codemode 与 mcp__* 在 plan 仍按未知拒绝；未覆盖工具靠宿主沙箱/审批兜底；接入后按 .agov/hook/README.md「宿主工具覆盖检查」逐项探针"),
 )
 
 

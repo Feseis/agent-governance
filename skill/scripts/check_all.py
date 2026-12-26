@@ -200,6 +200,12 @@ def main() -> int:
                 if "未执行" in line and "verify" in line:
                     print("NOTE  %-*s  %s" % (width, "ai_doc 条目 verify", line))
                     break
+    upstream = target / ".agov" / "UPSTREAM.md"
+    if upstream.is_file():
+        utext = upstream.read_text(encoding="utf-8", errors="replace")
+        if "检测到本仓库" in utext and "工作流口径不一致" in utext:
+            print("NOTE  %-*s  %s" % (width, "对齐待办",
+                  "见 .agov/UPSTREAM.md「给下游 AI」与 .agov/CHANGELOG.md 顶部条目；由下游 AI 对齐后复查"))
     print("\n汇总：通过 %d / 失败 %d / 跳过 %d" % (passed, failed, skipped))
     if args.verify:
         print("口径：verify.py（安装/形态）与 ai_doc 条目 verify（本次 --verify 已执行）分开计数。")

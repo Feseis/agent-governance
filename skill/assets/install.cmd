@@ -12,9 +12,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-py -3 "%PKG%\scripts\install.py" --target "%TARGET%" --only hook,docs --force --host none
-if errorlevel 1 goto fail
-py -3 "%PKG%\scripts\install.py" --target "%TARGET%" --host trae,codex,workbuddy
+py -3 "%PKG%\scripts\install.py" --target "%TARGET%"
 if errorlevel 1 goto fail
 popd >nul 2>&1
 echo.

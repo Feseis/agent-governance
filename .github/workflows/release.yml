@@ -1,0 +1,45 @@
+name: Release agov.pyz
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build agov.pyz
+        run: python tools/build_zipapp.py --out dist/agov.pyz
+      - name: Smoke install agov.pyz into an empty repo
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/agov-smoke" | Out-Null
+          $env:WORKBUDDY_CONFIG_DIR = "$env:RUNNER_TEMP/wb-home"
+          Push-Location "$env:RUNNER_TEMP/agov-smoke"
+          python "$env:GITHUB_WORKSPACE/dist/agov.pyz"
+          if (-not (Test-Path ".agov/hook/gate.py")) { throw "agov.pyz 未写入 .agov/hook/gate.py" }
+          Pop-Location
+      - name: Publish GitHub Release with agov.pyz
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $notes = "agov.pyz 单文件安装器：在目标仓库根执行 ``py -3 agov.pyz``（已有 .agov 时自动升级；默认全宿主接线）。"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag dist/agov.pyz --title $tag --notes $notes
+          } else {
+            gh release upload $tag dist/agov.pyz --clobber
+          }
