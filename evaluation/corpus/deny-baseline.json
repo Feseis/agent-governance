@@ -1,12 +1,6 @@
 {
   "version": 1,
   "source": "fall 脱敏 audit 回放基线",
-  "note": "tools/hook-readonly-build.patch 已应用后仍期望放行但被拒的 5 条残余翻转（11 → 5，已修 6 条：plan-10/11/12/14、build-20/21）。逐条原因：plan-03 脚本内 os.path.getsize/isfile 等只读查询未被 py_analysis.readonly_expr 认可；plan-09 sqlite pragma journal_mode 被 _sql_readonly 一律拒（应允许只读 PRAGMA 查询）；plan-17 ai_doc.py 位于下游 fall 目录，脚本身份只认本仓库内规范脚本；plan-19 PowerShell if (Test-Path ...) { Get-Content ... } 控制流语法未覆盖；build-22 New-Item 目标 build/smoke-editor-$tag/data 含动态段仍 R-UNRESOLVED-TARGET。对应挂起项 T-055，修复后从此基线移除。",
-  "known_flips": [
-    "plan-03-py-c-git-ls",
-    "plan-09-py-c-sqlite-ro",
-    "plan-17-ai-doc-check",
-    "plan-19-ps-if-testpath",
-    "build-22-newitem-unresolved-build"
-  ]
+  "note": "tools/t055-multiagent-fixes.patch 已应用：原 11 条已知翻转全部修复（plan-03/09/10/11/12/14/17/19、build-20/21/22），replay 32/32 一致、0 翻转（规则指纹 46bab8bad107）。基线自此为空：出现任何翻转即视为新增回归，由 tools/ci.py 拦截。",
+  "known_flips": []
 }

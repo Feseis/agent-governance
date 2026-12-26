@@ -93,12 +93,12 @@
     }
   },
   "stats": {
-    "total": 123,
-    "active": 121,
+    "total": 124,
+    "active": 122,
     "effective": 66,
-    "pending": 30,
-    "todos": 30,
-    "completed": 16,
+    "pending": 27,
+    "todos": 27,
+    "completed": 20,
     "held": 9,
     "held_all": 9,
     "historical": 2,
@@ -107,12 +107,12 @@
       "decision": 65,
       "manual": 1,
       "spec": 1,
-      "todo": 56
+      "todo": 57
     },
     "by_status": {
       "生效": 66,
-      "待办": 30,
-      "已完成": 16,
+      "待办": 27,
+      "已完成": 20,
       "搁置": 9,
       "已废弃": 2
     },
@@ -128,9 +128,9 @@
         "生效": 1
       },
       "todo": {
-        "已完成": 16,
+        "已完成": 20,
         "已废弃": 1,
-        "待办": 30,
+        "待办": 27,
         "搁置": 9
       }
     }
@@ -10767,7 +10767,7 @@
       "id": "T-051",
       "kind": "todo",
       "title": "MC-1 多代理授权语义（规则层 patch）：子会话不按任务文本末词判授权（do 无效，记审计），改为继承父槽模式（无父槽/父为 plan 则 plan，父降级子随降）；mode.py set 增 parent_session_id/agent_id 字段；委托槽标 origin=delegated。",
-      "status": "待办",
+      "status": "已完成",
       "seq": 51,
       "created": "2026-12-26",
       "updated": "2026-12-26",
@@ -10813,6 +10813,11 @@
           "rev": 1,
           "ts": "2026-12-26T21:25:55",
           "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-26T22:00:35",
+          "op": "status"
         }
       ]
     },
@@ -10820,7 +10825,7 @@
       "id": "T-052",
       "kind": "todo",
       "title": "MC-2 pi 宿主血缘接线：扩展在 input 事件把当前 session id 写 process.env.AGENT_GOVERNANCE_SESSION_ID；子 pi 进程继承该 env 并作为 parent_session_id 传给 mode.py/gate（不动用户级 subagent 扩展）；skill/assets/hooks/pi.ts 同步。",
-      "status": "待办",
+      "status": "已完成",
       "seq": 52,
       "created": "2026-12-26",
       "updated": "2026-12-26",
@@ -10866,6 +10871,11 @@
           "rev": 1,
           "ts": "2026-12-26T21:25:55",
           "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-26T22:00:35",
+          "op": "status"
         }
       ]
     },
@@ -10873,7 +10883,7 @@
       "id": "T-053",
       "kind": "todo",
       "title": "MC-3 跨宿主多代理契约：Codex SubagentStart/WorkBuddy/Trae 是否给父会话标识做探针矩阵并入 doctor；无血缘宿主 fail-closed 策略落地；selftest 用例并入现有 @case（计数不变）；派发 subagent 记 audit。",
-      "status": "待办",
+      "status": "已完成",
       "seq": 53,
       "created": "2026-12-26",
       "updated": "2026-12-26",
@@ -10924,6 +10934,11 @@
           "rev": 1,
           "ts": "2026-12-26T21:25:55",
           "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-26T22:00:36",
+          "op": "status"
         }
       ]
     },
@@ -10972,7 +10987,7 @@
       "id": "T-055",
       "kind": "todo",
       "title": "replay 剩余 5 条翻转（plan-03/09/17/19、build-22）规则层补丁第二批",
-      "status": "待办",
+      "status": "已完成",
       "seq": 55,
       "created": "2026-12-26",
       "updated": "2026-12-26",
@@ -11023,6 +11038,11 @@
           "rev": 1,
           "ts": "2026-12-26T21:33:03",
           "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-26T22:00:37",
+          "op": "status"
         }
       ]
     },
@@ -11063,6 +11083,47 @@
         {
           "rev": 1,
           "ts": "2026-12-26T21:54:19",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-057",
+      "kind": "todo",
+      "title": "pi 每步重复注入致每步复述：mode.py render_context 判定头的“先复述需求与边界，确认后动手”被 pi 扩展 context 事件在每个模型请求重放（无已复述状态）。修法：措辞限定为“收到新用户消息后首个回应复述一次，同轮后续步骤不重复”；或扩展记住已注入标记，后续用省复述版；同步 README/selftest 断言。",
+      "status": "待办",
+      "seq": 57,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "pi 每步重复注入致每步复述：mode.py render_context 判定头的“先复述需求与边界，确认后动手”被 pi 扩展 context 事件在每个模型请求重放（无已复述状态）。修法：措辞限定为“收到新用户消息后首个回应复述一次，同轮后续步骤不重复”；或扩展记住已注入标记，后续用省复述版；同步 README/selftest 断言。\n\n来源：挂起项 P-021（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-021 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T22:02:30",
           "op": "create"
         }
       ]

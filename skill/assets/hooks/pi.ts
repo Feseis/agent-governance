@@ -115,6 +115,12 @@ function runHook(root: string, script: string, args: string[], payload: unknown)
 
 export default function agentGovernance(pi: any): void {
 	const contexts = new Map<string, string>();
+	const contextSeen = new Map<string, number>();
+
+	/** 同一轮第二次及以后的请求：剔除「〔首步〕…；」复述限定句，避免每步重复要求复述。 */
+	function stripFirstStep(text: string): string {
+		return text.replace(/〔首步〕[^；\n]*；/g, "");
+	}
 
 	function sessionOf(ctx: any): string {
 		try {
@@ -150,14 +156,23 @@ export default function agentGovernance(pi: any): void {
 				injected = "";
 			}
 		}
-		if (injected) contexts.set(session, injected);
-		else contexts.delete(session);
+		if (injected) {
+			contexts.set(session, injected);
+			contextSeen.set(session, 0);
+		} else {
+			contexts.delete(session);
+			contextSeen.delete(session);
+		}
 		return undefined; // 不改写、不拦截用户消息
 	});
 
 	pi.on("context", async (event: any, ctx: any) => {
-		const text = contexts.get(sessionOf(ctx));
-		if (!text) return undefined;
+		const sid = sessionOf(ctx);
+		const stored = contexts.get(sid);
+		if (!stored) return undefined;
+		const seen = contextSeen.get(sid) || 0;
+		contextSeen.set(sid, seen + 1);
+		const text = seen === 0 ? stored : stripFirstStep(stored);
 		const messages = Array.isArray(event?.messages) ? event.messages : [];
 		return {
 			messages: [...messages, { role: "user", content: [{ type: "text", text }], timestamp: Date.now() }],
