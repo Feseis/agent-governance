@@ -166,7 +166,7 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 
 - 缺少用户消息事件时，已有授权可能延续。请恢复接线，必要时由人工终端重置。agent 自行调用 `mode.py set/reset` 会被拒绝。
 
-**pi**（项目级扩展 `.pi/extensions/agent-governance.ts`，模板 `assets/hooks/pi.ts`，源 `skill/assets/hooks/pi.ts`）：pi 没有外部命令 hook 机制，宿主侧是运行在 pi 进程内的 TypeScript 扩展；它只是**薄传输层**，不写判定规则：`input`（用户消息）以 stdin JSON 调 `mode.py set --stdin-json`（`hook_event_name`、`session_id`、`prompt`）；`context`（每次模型请求前）把判定说明临时挂到当次请求（不落会话记录）；`tool_call`（工具执行前，含嵌套/子工具调用）以 stdin JSON 调 `gate.py`，退出码 2 → `{block:true, reason}`。扩展以 `AGENT_GOVERNANCE_HOST=1`、`AGENT_GOVERNANCE_ADAPTER=pi` 调脚本，过滤 `WindowsApps` 下的 Python 别名并回退 `py -3`；脚本/解释器缺失、超时（30 秒）与异常一律 fail-closed 阻断；找不到 `.agov/hook/gate.py` 的非 agent-governance 仓库静默放行。pi 事件没有 `turn_id`，授权槽为会话级（`session_id` 原样入槽，同 Trae）；`.pi/extensions` 属 project trust 资源，**未信任则扩展不加载（无判定、无审计）**；`install.py --host pi`（默认全宿主已含 pi）写入，模板变更时原位覆盖。查看会话槽用 `mode.py get --session <session_id>`。
+**pi**（项目级扩展 `.pi/extensions/agent-governance.ts`，模板 `assets/hooks/pi.ts`，源 `skill/assets/hooks/pi.ts`）：pi 没有外部命令 hook 机制，宿主侧是运行在 pi 进程内的 TypeScript 扩展；它只是**薄传输层**，不写判定规则：`input`（用户消息）以 stdin JSON 调 `mode.py set --stdin-json`（`hook_event_name`、`session_id`、`prompt`）；`context`（每次模型请求前）把判定说明临时挂到当次请求（不落会话记录；同一轮第二次及以后的请求由扩展剥离「〔首步〕…；」复述限定句，避免每步重复合陈述）；`tool_call`（工具执行前，含嵌套/子工具调用）以 stdin JSON 调 `gate.py`，退出码 2 → `{block:true, reason}`。扩展以 `AGENT_GOVERNANCE_HOST=1`、`AGENT_GOVERNANCE_ADAPTER=pi` 调脚本，过滤 `WindowsApps` 下的 Python 别名并回退 `py -3`；脚本/解释器缺失、超时（30 秒）与异常一律 fail-closed 阻断；找不到 `.agov/hook/gate.py` 的非 agent-governance 仓库静默放行。pi 事件没有 `turn_id`，授权槽为会话级（`session_id` 原样入槽，同 Trae）；`.pi/extensions` 属 project trust 资源，**未信任则扩展不加载（无判定、无审计）**；`install.py --host pi`（默认全宿主已含 pi）写入，模板变更时原位覆盖。查看会话槽用 `mode.py get --session <session_id>`。
 
 ## Codex 事件与诊断
 

@@ -225,7 +225,8 @@ def render_context(mode: str, pending="", brief="", triggers="",
     build = mode == "build"
     state = ("可写，开工/交付前清理挂起账本" if build
              else "只读（唯一例外：%s）；其它写需末词 do 或 /do" % E.plan_exception_brief())
-    parts = ["agov 判定：%s（%s）；宿主默认模式不参与判定。先复述需求与边界，确认后动手；需写入请提示用户用「… do」回复。"
+    parts = ["agov 判定：%s（%s）；宿主默认模式不参与判定。〔首步〕复述需求边界并确认（同轮不重复）；"
+             "需写入请提示用户用「… do」回复。"
              % (mode, state)]
     if auth_line:
         parts.append(auth_line)

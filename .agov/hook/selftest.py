@@ -1878,6 +1878,8 @@ def _():
         ctx = json.loads(out.getvalue().strip())["hookSpecificOutput"]["additionalContext"]
         if "复述" not in ctx or "确认" not in ctx:
             raise AssertionError("%s 附加上下文缺少复述对齐提醒：%s" % (m, ctx))
+        if "〔首步〕" not in ctx or "同轮不重复" not in ctx:
+            raise AssertionError("%s 附加上下文缺少首步限定：%s" % (m, ctx))
 
 
 @case("66 PowerShell -Command 内层只读语义与会话首轮 brief 注入")
