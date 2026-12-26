@@ -162,6 +162,23 @@ def check_source_no_personal_paths() -> None:
     print("  通过")
 
 
+def check_replay_audit() -> None:
+    """回放 evaluation/corpus/deny-corpus.json（语料存在才运行）。"""
+    corpus = ROOT / "evaluation" / "corpus" / "deny-corpus.json"
+    if not corpus.is_file():
+        print("[ci] 审计语料回放")
+        print("  跳过（尚无 evaluation/corpus/deny-corpus.json）")
+        return
+    args = [ROOT / "evaluation" / "replay_audit.py", "--corpus", corpus]
+    baseline = corpus.with_name("deny-baseline.json")
+    if baseline.is_file():
+        args += ["--baseline", baseline]
+    try:
+        run("审计语料回放", args)
+    except CiError as exc:
+        raise CiError("审计语料回放不通过（存在新增翻转）：%s" % exc)
+
+
 def check_reachability(pkg: Path, target: Path) -> None:
     """复用临时安装，负例不改宿主配置，不额外执行目标命令。"""
     verify = runpy.run_path(str(pkg / "scripts" / "verify.py"))
@@ -536,6 +553,7 @@ def main() -> int:
             print("  跳过（尚无 docs.db）")
         run("知识库校验", [ROOT / "skill" / "scripts" / "check_knowledge.py",
                           "--target", ROOT, "--strict"])
+        check_replay_audit()
 
         tmp_root = Path(tempfile.mkdtemp(prefix="agkit-ci-"))
         # WorkBuddy 写用户级 settings.json：临时安装必须重定向到隔离目录，不能碰本机真实配置。

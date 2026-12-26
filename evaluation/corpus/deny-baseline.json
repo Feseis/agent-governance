@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "source": "fall 脱敏 audit 回放基线",
+  "note": "以下用例期望放行但当前规则层仍拒，对应挂起项 P-003（W1-a plan 只读白名单：subprocess/sqlite mode=ro/只读 heredoc/for 只读/git stash list/ai_doc check/PowerShell if）与 P-004（W1-b build/** 删除与动态写目标白名单）。规则补丁落地后应从此基线移除。",
+  "known_flips": [
+    "plan-03-py-c-git-ls",
+    "plan-09-py-c-sqlite-ro",
+    "plan-10-heredoc-read",
+    "plan-11-for-loop-read",
+    "plan-12-grep-and-py-c",
+    "plan-14-git-stash-list",
+    "plan-17-ai-doc-check",
+    "plan-19-ps-if-testpath",
+    "build-20-rm-rf-build",
+    "build-21-rm-rf-build-nested",
+    "build-22-newitem-unresolved-build"
+  ]
+}

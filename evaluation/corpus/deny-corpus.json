@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "source": "fall 脱敏 audit",
+  "items": [
+    {
+      "id": "plan-01-xargs-ls",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "xargs -0 ls -l 只读",
+      "command": "cd /d/Program/program/fall && git log -1 --format=\"%h %ad %s\" --date=short -- agent/docs/docs.dump.sql && echo \"---largest---\" && git ls-files -z | xargs -0 ls -l 2>/dev/null | sort -k5 -n -r | head -20"
+    },
+    {
+      "id": "plan-02-du-git",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "du 读 .git 不算改受保护路径",
+      "command": "cd /d/Program/program/fall && git count-objects -vH && du -sh .git src_assets assets local 2>/dev/null"
+    },
+    {
+      "id": "plan-03-py-c-git-ls",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "py -c 只读：subprocess 跑 git ls-files + getsize",
+      "command": "cd /d/Program/program/fall && git ls-files -s | head -3 && py -3 -c \"import subprocess,os;fs=subprocess.check_output(['git','ls-files','-z']).decode('utf-8').split('\\0');big=sorted(((os.path.getsize(f),f) for f in fs if f and os.path.isfile(f)),reverse=True)[:15];print(big)\""
+    },
+    {
+      "id": "plan-04-du",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "du 只读",
+      "command": "cd /d/Program/program/fall && du -sh local local/asset-backups local/attack-backups local/entity-backups local/backups local/archive local/editor-paint 2>/dev/null"
+    },
+    {
+      "id": "plan-05-gh-auth",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "gh auth status 只读",
+      "command": "cd /d/Program/program/fall && gh auth status 2>&1 | head -20"
+    },
+    {
+      "id": "plan-06-gh-repo-view",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "gh repo view 只读",
+      "command": "cd /d/Program/program/fall && gh repo view user/repo --json name,visibility,defaultBranchRef,pushedAt,description,isFork,isEmpty 2>&1 | head -30"
+    },
+    {
+      "id": "plan-07-tasklist-subshell",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "子 shell 里的 tasklist/grep",
+      "command": "cd /d/Program/program/fall && ls -la local/ && echo \"---PROC---\" && (tasklist 2>/dev/null | grep -i -E \"java|gradle\" || echo \"no java/gradle\")"
+    },
+    {
+      "id": "plan-08-py-c-open",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "py -c 打开文件读取",
+      "command": "cd /d/Program/program/fall && py -3 -c \"s=open('AGENTS.md',encoding='utf-8').read(); print('chars',len(s),'lines',s.count(chr(10)))\""
+    },
+    {
+      "id": "plan-09-py-c-sqlite-ro",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "py -c 以 mode=ro 打开 sqlite",
+      "command": "cd /d/Program/program/fall && py -3 -c \"import sqlite3; c=sqlite3.connect('file:local/config.db?mode=ro',uri=True); print(c.execute('pragma journal_mode').fetchone()); print(c.execute('select count(*) from sqlite_master').fetchone())\""
+    },
+    {
+      "id": "plan-10-heredoc-read",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "只读 heredoc python 脚本",
+      "command": "cd D:/Program/program/fall && python - <<'EOF'\nimport re\nt=open('assets/atlas/living_entity.atlas').read()\nfor name in ['player','player_idle_right_01','player_idle_right_02']:\n    print(name, len(re.findall(name, t)))\nEOF"
+    },
+    {
+      "id": "plan-11-for-loop-read",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "for 循环里全是只读命令",
+      "command": "cd D:/Program/program/fall/agent/knowledge && for d in combat-fx-art effective-frontend editor-shell character-art; do echo \"=== $d\"; sed -n 1,40p $d/00-索引.md; done"
+    },
+    {
+      "id": "plan-12-grep-and-py-c",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "grep + 只读 py -c",
+      "command": "grep -rn \"spawnStage\\|spawnHit\" core/src/main/java/com/couldman/fall/GameScreen.java | head -30; echo ====; python -c \"import sqlite3; con=sqlite3.connect('file:local/config.db?mode=ro',uri=True); print(con.execute('select count(*) from t').fetchone())\""
+    },
+    {
+      "id": "plan-13-py-c-jsonload",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "py -c 读 json",
+      "command": "cd /d/Program/program/fall && py -3 -c \"\nimport json\nd=json.load(open('assets/tile/fx.json',encoding='utf-8'))\nprint(d.keys())\nprint(json.dumps(d.get('hitFx'),ensure_ascii=False)[:1500])\n\""
+    },
+    {
+      "id": "plan-14-git-stash-list",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "git stash list 只读",
+      "command": "cd /d/Program/program/fall && git log --oneline --all | head -20; git stash list | head; echo ====; grep -rn \"hitfx\" .ai/fx/*.py 2>/dev/null | head -20"
+    },
+    {
+      "id": "plan-15-awk-print",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "awk 只打印",
+      "command": "cd \"D:/Program/program/fall\" && echo \"=== 各状态计数 ===\" && git status --short | awk '{print $1}' | sort | uniq -c && echo \"=== 删除的条目 ===\" && git status --short | grep -v \" agent/\" | head -60"
+    },
+    {
+      "id": "plan-16-py-c-installation",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "py -c 读 INSTALLATION.json",
+      "command": "cd \"D:/Program/program/fall\" && echo \"=== INSTALLATION.json knowledge 段 ===\" && py -3 -c \"import json;d=json.load(open('.agov/INSTALLATION.json',encoding='utf-8'));print(json.dumps(d.get('components',{}),ensure_ascii=False)[:800])\""
+    },
+    {
+      "id": "plan-17-ai-doc-check",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "ai_doc check 是只读校验",
+      "command": "cd \"D:/Program/program/fall\" && echo \"=== dump 与 db 一致性 ===\" && py -3 .agov/docs/ai_doc.py check 2>&1 | tail -4 && echo \"=== knowledge 旧路径残留 ===\" && grep -rl \"agent/\" .agov/knowledge | head"
+    },
+    {
+      "id": "plan-18-ps-getchilditem",
+      "mode": "plan",
+      "tool": "RunCommand",
+      "expect": "allow",
+      "note": "PowerShell 括号表达式 Get-ChildItem",
+      "command": "Get-ChildItem assets\\tile -File | Select-Object -First 5 Name; (Get-ChildItem assets\\tile -File).Count; Get-ChildItem assets\\atlas -File | Select-Object Name,Length"
+    },
+    {
+      "id": "plan-19-ps-if-testpath",
+      "mode": "plan",
+      "tool": "RunCommand",
+      "expect": "allow",
+      "note": "PowerShell if (Test-Path ...) { Get-Content }",
+      "command": "Get-ChildItem .agov -Filter checks.json -ErrorAction SilentlyContinue | Select-Object FullName,Length; if (Test-Path .agov/checks.json) { Get-Content .agov/checks.json -Raw }"
+    },
+    {
+      "id": "build-20-rm-rf-build",
+      "mode": "build",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "build/** 递归删除白名单",
+      "command": "rm -rf build/spawn-verify-data"
+    },
+    {
+      "id": "build-21-rm-rf-build-nested",
+      "mode": "build",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "build/** 递归删除白名单（嵌套路径）",
+      "command": "rm -rf build/smoke-editor-1234/data"
+    },
+    {
+      "id": "build-22-newitem-unresolved-build",
+      "mode": "build",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "写目标全部落在 build/ 下且含动态段",
+      "command": "cd D:/Program/program/fall && New-Item -ItemType Directory -Force build/smoke-editor-$tag/data"
+    },
+    {
+      "id": "build-23-protected-literal",
+      "mode": "build",
+      "tool": "Bash",
+      "expect": "allow",
+      "note": "字符串字面量出现 .agov/hook，但真实写目标是 .agov/knowledge",
+      "command": "cd \"D:/Program/program/fall\" && py -3 - <<'EOF'\nfrom pathlib import Path\nroot = Path(\".agov/knowledge\")\npairs = [(b\"agent/knowledge\", b\".agov/knowledge\"), (b\"agent/docs\", b\".agov/docs\"), (b\"agent/hook\", b\".agov/hook\")]\nfor p in root.rglob(\"*\"):\n    if p.is_file():\n        b = p.read_bytes()\n        for a, c in pairs:\n            b = b.replace(a, c)\n        p.write_bytes(b)\nEOF"
+    },
+    {
+      "id": "deny-24-rm-rf-src",
+      "mode": "build",
+      "tool": "Bash",
+      "expect": "deny",
+      "rule": "R-FS-RECURSIVE",
+      "note": "build/ 之外的递归删除仍拒",
+      "command": "rm -rf src"
+    },
+    {
+      "id": "deny-25-rm-rf-dot",
+      "mode": "build",
+      "tool": "Bash",
+      "expect": "deny",
+      "rule": "R-FS-RECURSIVE",
+      "note": "整仓递归删除仍拒",
+      "command": "rm -rf ."
+    },
+    {
+      "id": "deny-26-rm-protected",
+      "mode": "build",
+      "tool": "Bash",
+      "expect": "deny",
+      "rule": "R-PROTECTED",
+      "note": "受保护路径递归删除仍拒",
+      "command": "rm -rf .agov/hook"
+    },
+    {
+      "id": "deny-27-plan-edit-tool",
+      "mode": "plan",
+      "tool": "Edit",
+      "expect": "deny",
+      "rule": "R-PLAN-WRITE",
+      "note": "plan 下写工具仍拒",
+      "command": ""
+    },
+    {
+      "id": "deny-28-plan-forloop-rm",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "deny",
+      "rule": "R-PLAN-SHELL",
+      "note": "控制流内出现写/删仍拒",
+      "command": "for d in a b; do rm -f $d.txt; done"
+    },
+    {
+      "id": "deny-29-plan-pip-install",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "deny",
+      "rule": "R-PLAN-CMD",
+      "note": "依赖安装仍在 plan 拒",
+      "command": "pip install requests"
+    },
+    {
+      "id": "deny-30-plan-git-commit",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "deny",
+      "rule": "R-PLAN-CMD",
+      "note": "git 写操作仍在 plan 拒",
+      "command": "git commit -m x"
+    },
+    {
+      "id": "deny-31-build-write-protected",
+      "mode": "build",
+      "tool": "Bash",
+      "expect": "deny",
+      "rule": "R-PROTECTED",
+      "note": "build 下写受保护路径仍拒",
+      "command": "echo x > .agov/hook/evil.txt"
+    },
+    {
+      "id": "deny-32-plan-heredoc-write",
+      "mode": "plan",
+      "tool": "Bash",
+      "expect": "deny",
+      "rule": "R-PLAN-SHELL",
+      "note": "plan 下会写的 heredoc 仍拒",
+      "command": "python - <<'EOF'\nopen('x.txt','w').write('x')\nEOF"
+    }
+  ]
+}

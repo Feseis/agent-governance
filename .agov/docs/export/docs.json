@@ -93,25 +93,25 @@
     }
   },
   "stats": {
-    "total": 106,
-    "active": 104,
-    "effective": 64,
-    "pending": 15,
-    "todos": 15,
+    "total": 121,
+    "active": 119,
+    "effective": 66,
+    "pending": 28,
+    "todos": 28,
     "completed": 16,
     "held": 9,
     "held_all": 9,
     "historical": 2,
     "archived": 2,
     "by_kind": {
-      "decision": 63,
+      "decision": 65,
       "manual": 1,
       "spec": 1,
-      "todo": 41
+      "todo": 54
     },
     "by_status": {
-      "生效": 64,
-      "待办": 15,
+      "生效": 66,
+      "待办": 28,
       "已完成": 16,
       "搁置": 9,
       "已废弃": 2
@@ -119,7 +119,7 @@
     "by_kind_status": {
       "decision": {
         "已废弃": 1,
-        "生效": 62
+        "生效": 64
       },
       "manual": {
         "生效": 1
@@ -130,7 +130,7 @@
       "todo": {
         "已完成": 16,
         "已废弃": 1,
-        "待办": 15,
+        "待办": 28,
         "搁置": 9
       }
     }
@@ -5086,7 +5086,30 @@
           ]
         }
       ],
-      "mentioned_by": [],
+      "mentioned_by": [
+        {
+          "id": "D-064",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-046",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
       "superseded_by": [],
       "replacement_heads": [],
       "supersedes_chain": [],
@@ -5724,6 +5747,124 @@
       ]
     },
     {
+      "id": "D-064",
+      "kind": "decision",
+      "title": "批次1落地：ai_doc 文档工具强化、审计回放语料与两份规则层补丁",
+      "status": "生效",
+      "seq": 64,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "tools/subagent-limits.patch;tools/hook-readonly-build.patch;.agov/docs/ai_doc.py;evaluation/replay_audit.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "fall 脱敏审计 36 条 deny 复盘派生的 W1/W2/W4 任务。本轮完成可直接落地的部分，规则层因受保护只读以 tools/*.patch 交付人工终端 release.py 应用。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) tools/subagent-limits.patch：subagent 入 _common.DELEGATE_TOOLS（D-053 委托类默认放行并继承会话模式）；pending.py MAX_TEXT 240→2000、MAX_TARGET 120→300、add 增 --text-file；hook README 补 subagent 与 pi 探针清单。2) tools/hook-readonly-build.patch：plan 只读扩容六条（subprocess 字面量只读 argv、sqlite3 URI mode=ro、只读 python heredoc、控制流剥离后全只读、git stash list/show、ai_doc.py check 无 --verify 且 docs.db 存在）+ build 下 build/** 写删白名单，受保护路径优先。3) W2 ai_doc.py：set --sync-mentions 可组合、remap-anchor 最长前缀优先加遮蔽警告与失效锚点建议、skipped_sync_hint 指向 ai_doc.py sync 并增 --quiet、edit 支持 --rename-section 与 --delete-section；selftest_docs 42→46，计数同步 AGENTS.md、docs/使用说明书.md、skill/references/04。4) W4：evaluation/corpus/deny-corpus.json 32 条 + deny-baseline.json 11 条 + evaluation/replay_audit.py（--corpus/--baseline/--json，退出码 0/1/2）+ tools/ci.py 接入。5) skill/CHANGELOG.md 顶部当天条目补记。"
+        },
+        {
+          "seq": 3,
+          "kind": "边界",
+          "heading": "边界",
+          "body": "规则层改动不纳入 agent 提交，由人工终端 release.py 应用；补丁应用后应清空 deny-baseline.json 的 11 条已知翻转并回归；W3 反馈诊断、多代理工作流建模、LIMITS 单一真源与截断统一留待后续批次。"
+        },
+        {
+          "seq": 4,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "副本 selftest.py 107/107（两份补丁分别以启动器 runpy 跑副本自检）；selftest_docs.py 46/46；ai_doc.py --read-only check 106 篇 0 项不通过；replay 基线模式新增翻转 0（一致 21、已知待修 11）；tools/ci.py 全通过。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-053",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "决策",
+              "seq": 2,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:39",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "D-065",
+      "kind": "decision",
+      "title": "多代理工作流建模：plan/build 均可派发、子代理模式与主 agent 同步、禁止子会话自授权",
+      "status": "生效",
+      "seq": 65,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": ".agov/hook/mode.py;.agov/hook/gate.py;.agov/hook/_common.py;skill/assets/hooks/pi.ts",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "用户指出 4 个宿主对多 agent 定义不一致；pi 下 plan 主 agent 可把子任务文本末词写成 do 让子 agent 自行进入 build（提权洞）。根因：mode 判定把任何驱动输入当成用户授权来源；缺父子血缘标识；session 槽只有 mode 没有 parent/origin 继承载体。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 统一方针：plan 与 build 均可派发子 agent；子 agent 模式必须与主 agent 同步（plan 主→plan 子、build 主→build 子，链式继承）；2) 授权只来自真用户消息，子任务文本不是授权：子会话末词 do 无效并记审计 R-DELEGATE-NOAUTH，改为继承父槽模式（无父槽或父为 plan 则 plan，父降级子随降）；3) 四个宿主推广同一方针，具体问题具体分析：有血缘字段的宿主直接继承，无血缘的按探针结果决定 fail-closed 或保持现状并标未知；4) 实现由维护者定：mode.py set 增 parent_session_id 与槽 origin=delegated；pi 用环境变量传父会话 id（只改仓库内扩展与模板，不动用户级 subagent 扩展）；doctor 输出四宿主多代理能力矩阵。"
+        },
+        {
+          "seq": 3,
+          "kind": "边界",
+          "heading": "边界",
+          "body": "实装前现状不变（末词 do 仍对任何会话生效）；批次2 单独实现（tools/*.patch + 扩展 + 探针 + selftest 继承矩阵），不混入批次1 提交；无血缘宿主策略需探针证据，缺证据标未知。"
+        },
+        {
+          "seq": 4,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "T3：selftest 继承矩阵（plan 主派发末词 do 子任务→子仍 plan；build 主→子 build；父降级子随降）；pi 真机两跳探针；四宿主探针矩阵进 doctor；当前仅记录决策，未实装。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:43",
+          "op": "create"
+        }
+      ]
+    },
+    {
       "id": "M-001",
       "kind": "manual",
       "title": "第三方使用反馈闭环",
@@ -5860,6 +6001,17 @@
         },
         {
           "id": "T-034",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "T-044",
           "origin": "mention",
           "evidence": [
             {
@@ -10144,6 +10296,563 @@
         {
           "rev": 1,
           "ts": "2026-12-26T19:58:12",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-042",
+      "kind": "todo",
+      "title": "W3-a 反馈与审计：audit 轮转与保留窗口对齐（fall 2833 条 expired）；按天/规则指纹滚动摘要；Trae call 关联 session_id+tool_use_id 并记 agent_id/agent_type/hook_event；prompt 事件记 triggers 是否注入与长度；feedback denies --group 真正实现。",
+      "status": "待办",
+      "seq": 42,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "W3-a 反馈与审计：audit 轮转与保留窗口对齐（fall 2833 条 expired）；按天/规则指纹滚动摘要；Trae call 关联 session_id+tool_use_id 并记 agent_id/agent_type/hook_event；prompt 事件记 triggers 是否注入与长度；feedback denies --group 真正实现。\n\n来源：挂起项 P-007（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-007 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-043",
+      "kind": "todo",
+      "title": "W3-b 诊断：只读误拒候选检测覆盖全窗口并补动词/控制流/heredoc；记录 hook 开始/完成/耗时以暴露 30s 超时；doctor 输出宿主事件覆盖矩阵（Trae 模板缺 SubagentStart/PostToolUse）；check_all 加 --strict 或 triggers scope 零匹配失败；report 合并 audit+feedback 底稿。",
+      "status": "待办",
+      "seq": 43,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "W3-b 诊断：只读误拒候选检测覆盖全窗口并补动词/控制流/heredoc；记录 hook 开始/完成/耗时以暴露 30s 超时；doctor 输出宿主事件覆盖矩阵（Trae 模板缺 SubagentStart/PostToolUse）；check_all 加 --strict 或 triggers scope 零匹配失败；report 合并 audit+feedback 底稿。\n\n来源：挂起项 P-008（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-008 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-044",
+      "kind": "todo",
+      "title": "W4 自迭代：../agov-wt/corpus.json 32 条固化为回归语料；新增 evaluation/replay_audit.py 按 rules 指纹对比新旧判定并接入 tools/ci.py；摩擦指标（按 mode/adapter/rule 拒绝率、只读候选、deny 后重试/授权后放行）；归档 evaluation/feedback/2026-12-26-*.md 并在 M-001 记裁决与关联用例。",
+      "status": "待办",
+      "seq": 44,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "W4 自迭代：../agov-wt/corpus.json 32 条固化为回归语料；新增 evaluation/replay_audit.py 按 rules 指纹对比新旧判定并接入 tools/ci.py；摩擦指标（按 mode/adapter/rule 拒绝率、只读候选、deny 后重试/授权后放行）；归档 evaluation/feedback/2026-12-26-*.md 并在 M-001 记裁决与关联用例。\n\n来源：挂起项 P-009（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-009 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "M-001",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-045",
+      "kind": "todo",
+      "title": "W0 机制缺口：项目未受信任/hook 未加载无任何告警——doctor 输出信任与扩展加载状态；纠正“state 目录看 .agov/state”的错误前提（真实 state_dir 优先 .git/agent-governance）；并在 README 记录该误判来源。",
+      "status": "待办",
+      "seq": 45,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "W0 机制缺口：项目未受信任/hook 未加载无任何告警——doctor 输出信任与扩展加载状态；纠正“state 目录看 .agov/state”的错误前提（真实 state_dir 优先 .git/agent-governance）；并在 README 记录该误判来源。\n\n来源：挂起项 P-010（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-010 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-046",
+      "kind": "todo",
+      "title": "W1-d pi 探针实机回填：subagent 及其子代理内部工具是否触发 tool_call、plan/build 继承是否成立、Agent/isolation 参数面；结果写回 README 探针清单与 D-053 边界，缺证据标未知。",
+      "status": "待办",
+      "seq": 46,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "W1-d pi 探针实机回填：subagent 及其子代理内部工具是否触发 tool_call、plan/build 继承是否成立、Agent/isolation 参数面；结果写回 README 探针清单与 D-053 边界，缺证据标未知。\n\n来源：挂起项 P-011（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-011 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "D-053",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "目标",
+              "seq": 1,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-047",
+      "kind": "todo",
+      "title": "L-1 限制单一真源：.agov/hook/_common.py 建 LIMITS 表（名称/默认值/超限行为:拒或截断+记len/可否 config 覆盖），config.json 增 limits.* 覆盖，doctor 输出生效限制表；各模块常量改引用它，禁止散落硬编码数字。",
+      "status": "待办",
+      "seq": 47,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "L-1 限制单一真源：.agov/hook/_common.py 建 LIMITS 表（名称/默认值/超限行为:拒或截断+记len/可否 config 覆盖），config.json 增 limits.* 覆盖，doctor 输出生效限制表；各模块常量改引用它，禁止散落硬编码数字。\n\n来源：挂起项 P-012（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-012 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-048",
+      "kind": "todo",
+      "title": "L-2 删纯人为窄限：pending.py MAX_TEXT=240→放宽(建议2000)且 add 支持 --text-file；MAX_TARGET=120 放宽；ai_doc export 索引 body[:179]、pending target[:23]、retrieval variants[:16] 改可配置或去限；selftest 2189 长度用例同步。",
+      "status": "待办",
+      "seq": 48,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "L-2 删纯人为窄限：pending.py MAX_TEXT=240→放宽(建议2000)且 add 支持 --text-file；MAX_TARGET=120 放宽；ai_doc export 索引 body[:179]、pending target[:23]、retrieval variants[:16] 改可配置或去限；selftest 2189 长度用例同步。\n\n来源：挂起项 P-013（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-013 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-049",
+      "kind": "todo",
+      "title": "L-3 截断类统一：CMD_AUDIT_MAX=200/REASON_AUDIT_MAX=300/_common reason·hint[:500]/FEEDBACK_CMD_MAX=4000/approval[:40]/brief[:400] 统一到 LIMITS 并可配，且必须写 *_len 全量字段不留静默截断；brief 400 在 mode.py 与 ai_doc.py 双份→加一致性校验。",
+      "status": "待办",
+      "seq": 49,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "L-3 截断类统一：CMD_AUDIT_MAX=200/REASON_AUDIT_MAX=300/_common reason·hint[:500]/FEEDBACK_CMD_MAX=4000/approval[:40]/brief[:400] 统一到 LIMITS 并可配，且必须写 *_len 全量字段不留静默截断；brief 400 在 mode.py 与 ai_doc.py 双份→加一致性校验。\n\n来源：挂起项 P-014（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-014 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-050",
+      "kind": "todo",
+      "title": "L-4 安全上限保留但可调：py_analysis.MAX_CODE=12000、sqlite_ro MAX_SQL=4000/MAX_LIMIT=1000、_common.MODE_MAX_SLOTS=100、AUDIT_MAX_BYTES=2MB、check_knowledge MAX_RANGE_SPAN=1000 入 LIMITS 可 config 覆盖；README 增限制表与超限行为说明；selftest 补超限边界；超限报错带实际值与上限。",
+      "status": "待办",
+      "seq": 50,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "L-4 安全上限保留但可调：py_analysis.MAX_CODE=12000、sqlite_ro MAX_SQL=4000/MAX_LIMIT=1000、_common.MODE_MAX_SLOTS=100、AUDIT_MAX_BYTES=2MB、check_knowledge MAX_RANGE_SPAN=1000 入 LIMITS 可 config 覆盖；README 增限制表与超限行为说明；selftest 补超限边界；超限报错带实际值与上限。\n\n来源：挂起项 P-015（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-015 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-051",
+      "kind": "todo",
+      "title": "MC-1 多代理授权语义（规则层 patch）：子会话不按任务文本末词判授权（do 无效，记审计），改为继承父槽模式（无父槽/父为 plan 则 plan，父降级子随降）；mode.py set 增 parent_session_id/agent_id 字段；委托槽标 origin=delegated。",
+      "status": "待办",
+      "seq": 51,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "MC-1 多代理授权语义（规则层 patch）：子会话不按任务文本末词判授权（do 无效，记审计），改为继承父槽模式（无父槽/父为 plan 则 plan，父降级子随降）；mode.py set 增 parent_session_id/agent_id 字段；委托槽标 origin=delegated。\n\n来源：挂起项 P-016（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-016 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-052",
+      "kind": "todo",
+      "title": "MC-2 pi 宿主血缘接线：扩展在 input 事件把当前 session id 写 process.env.AGENT_GOVERNANCE_SESSION_ID；子 pi 进程继承该 env 并作为 parent_session_id 传给 mode.py/gate（不动用户级 subagent 扩展）；skill/assets/hooks/pi.ts 同步。",
+      "status": "待办",
+      "seq": 52,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "MC-2 pi 宿主血缘接线：扩展在 input 事件把当前 session id 写 process.env.AGENT_GOVERNANCE_SESSION_ID；子 pi 进程继承该 env 并作为 parent_session_id 传给 mode.py/gate（不动用户级 subagent 扩展）；skill/assets/hooks/pi.ts 同步。\n\n来源：挂起项 P-017（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-017 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-053",
+      "kind": "todo",
+      "title": "MC-3 跨宿主多代理契约：Codex SubagentStart/WorkBuddy/Trae 是否给父会话标识做探针矩阵并入 doctor；无血缘宿主 fail-closed 策略落地；selftest 用例并入现有 @case（计数不变）；派发 subagent 记 audit。",
+      "status": "待办",
+      "seq": 53,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "MC-3 跨宿主多代理契约：Codex SubagentStart/WorkBuddy/Trae 是否给父会话标识做探针矩阵并入 doctor；无血缘宿主 fail-closed 策略落地；selftest 用例并入现有 @case（计数不变）；派发 subagent 记 audit。\n\n来源：挂起项 P-018（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-018 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-054",
+      "kind": "todo",
+      "title": "MC-4 文档与决策：新增决策条目（多代理工作流：plan/build 均可派发、子代理模式与主同步、禁止子会话自授权）、README/references/使用说明书/宿主表更新、CHANGELOG 补条、whatis 重建。",
+      "status": "待办",
+      "seq": 54,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "MC-4 文档与决策：新增决策条目（多代理工作流：plan/build 均可派发、子代理模式与主同步、禁止子会话自授权）、README/references/使用说明书/宿主表更新、CHANGELOG 补条、whatis 重建。\n\n来源：挂起项 P-019（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-019 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:25:55",
           "op": "create"
         }
       ]

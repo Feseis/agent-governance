@@ -15,10 +15,11 @@ DB 是工作真源，dump 是 git 可见层，backup 是灾备快照。
   python .agov/docs/ai_doc.py --read-only brief  # 会话启动视图：待办/近期更新/入口
   python .agov/docs/ai_doc.py dump
   python .agov/docs/ai_doc.py export             # md 镜像 + docs.json + index.html 阅读层
-  python .agov/docs/ai_doc.py sync               # 一次刷新 dump + export + 已启用的 .agov/view
+  python .agov/docs/ai_doc.py sync [--quiet]     # 一次刷新 dump + export + 已启用的 .agov/view
   python .agov/docs/ai_doc.py remap-anchor --map 旧路径=新路径 [--dry-run]
   python .agov/docs/ai_doc.py new --kind decision --title "标题" --section-file 决策=body.md
   python .agov/docs/ai_doc.py edit D-001 --section 决策 --from-file -   # 从 stdin 读正文
+  python .agov/docs/ai_doc.py edit D-001 --rename-section 旧名=新名 --delete-section 名称
 """
 from __future__ import annotations
 
@@ -1071,12 +1072,13 @@ def skipped_sync_hint() -> None:
     """--no-dump 跳过派生同步时，仅对已启用的派生目录提示可能过期与重建命令。"""
     targets = []
     if (DOCS / "export").is_dir():
-        targets.append("ai_doc.py export")
+        targets.append("export")
     if (ROOT / ".agov" / "view").is_dir():
-        targets.append("ai_doc.py export --view --out .agov/view")
+        targets.append(".agov/view")
     if targets:
-        print("提示：--no-dump 已跳过派生同步，已启用派生目录可能过期；重建命令：%s"
-              % "；".join(targets), file=sys.stderr)
+        print("提示：--no-dump 已跳过派生同步，已启用派生目录（%s）可能过期；"
+              "重建命令：py -3 .agov/docs/ai_doc.py sync" % "、".join(targets),
+              file=sys.stderr)
 
 
 def sync_derivatives(conn, *, include_dump) -> None:
@@ -1469,8 +1471,116 @@ def _resolve_body(args, current: str) -> tuple:
     return _edit_in_editor(current).strip(), None
 
 
+def parse_section_renames(items) -> list:
+    """解析 --rename-section 旧名=新名（可重复）：返回 [(旧名, 新名)]，非法输入抛 ValueError。"""
+    out, seen = [], set()
+    for raw in items or []:
+        text = str(raw or "")
+        if "=" not in text:
+            raise ValueError("--rename-section 需为 旧名=新名：%s" % text[:60])
+        old, new = text.split("=", 1)
+        old, new = old.strip(), new.strip()
+        if not old or not new:
+            raise ValueError("--rename-section 新旧名不能为空：%s" % text[:60])
+        if old == new:
+            raise ValueError("--rename-section 新旧名相同：%s" % old)
+        if old in seen:
+            raise ValueError("--rename-section 旧名重复：%s" % old)
+        seen.add(old)
+        out.append((old, new))
+    return out
+
+
 def cmd_edit(args) -> int:
-    """编辑章节：默认只更新已有章节；新建必须 --create（或 --after/--before 隐含）。"""
+    """编辑章节：默认只更新已有章节；新建必须 --create（或 --after/--before 隐含）；
+    --rename-section/--delete-section 批量重命名或删除章节（不能与正文编辑参数同用）。"""
+    renames_raw = getattr(args, "rename_section", None) or []
+    deletes_raw = getattr(args, "delete_section", None) or []
+    section = getattr(args, "section", None)
+    if renames_raw or deletes_raw:
+        if section or getattr(args, "text", None) or getattr(args, "from_file", None) \
+                or getattr(args, "create", False) or getattr(args, "append", False) \
+                or getattr(args, "after", None) or getattr(args, "before", None):
+            print("--rename-section/--delete-section 不能与 --section/--text/--from-file/"
+                  "--create/--append/--after/--before 同用", file=sys.stderr)
+            return 2
+        try:
+            renames = parse_section_renames(renames_raw)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        deletes = []
+        for raw in deletes_raw:
+            name = str(raw or "").strip()
+            if not name:
+                print("--delete-section 章节名不能为空", file=sys.stderr)
+                return 2
+            deletes.append(name)
+        with closing(connect()) as conn:
+            doc, sections, _ = load_doc(conn, args.id)
+            if not doc:
+                print("编号不存在: %s" % args.id, file=sys.stderr)
+                return 2
+            work = [dict(s) for s in sections]
+            ops = []
+            for old, new in renames:
+                target = next((s for s in work
+                               if (s.get("heading") or s["kind"]) == old), None)
+                if target is None:
+                    print("章节不存在：%s" % old, file=sys.stderr)
+                    return 2
+                if any((s.get("heading") or s["kind"]) == new for s in work):
+                    print("章节已存在：%s" % new, file=sys.stderr)
+                    return 2
+                target["heading"] = new
+                ops.append(("rename", target["seq"], old, new))
+            required = REQUIRED.get(doc["kind"], [])
+            for name in deletes:
+                target = next((s for s in work
+                               if (s.get("heading") or s["kind"]) == name), None)
+                if target is None:
+                    print("章节不存在：%s" % name, file=sys.stderr)
+                    return 2
+                if target["kind"] in required:
+                    print("必填章节不可删除：%s（%s 需要 %s）"
+                          % (name, doc["kind"], target["kind"]), file=sys.stderr)
+                    return 2
+                work.remove(target)
+                ops.append(("delete", target["seq"], name, None))
+            for op, seq, old, new in ops:
+                if op == "rename":
+                    conn.execute("UPDATE section SET heading=? WHERE doc_id=? AND seq=?",
+                                 (new, doc["id"], seq))
+                else:
+                    conn.execute("DELETE FROM section WHERE doc_id=? AND seq=?",
+                                 (doc["id"], seq))
+            if any(op == "delete" for op, *_rest in ops):
+                # 重排 seq 连续，避免缺口；两段式避免 (doc_id, seq) 主键冲突
+                conn.execute("UPDATE section SET seq = seq + 1000 WHERE doc_id=?",
+                             (doc["id"],))
+                kept = [s for s in work]
+                for layout_i, row in enumerate(sorted(kept, key=lambda s: s["seq"]), 1):
+                    conn.execute("UPDATE section SET seq=? WHERE doc_id=? AND seq=?",
+                                 (layout_i, doc["id"], row["seq"] + 1000))
+            conn.execute("UPDATE doc SET updated=? WHERE id=?", (today(), doc["id"]))
+            payload = {"renamed": [[a, b] for a, b in renames], "deleted": deletes}
+            add_rev(conn, doc["id"], "update", payload)
+            sync_mentions(conn)
+            conn.commit()
+            if not args.no_dump:
+                sync_derivatives(conn, include_dump=True)
+            else:
+                skipped_sync_hint()
+            for op, _seq, old, new in ops:
+                if op == "rename":
+                    print("已重命名 %s / %s -> %s" % (doc["id"], old, new))
+                else:
+                    print("已删除 %s / %s" % (doc["id"], old))
+            return 0
+    if not section:
+        print("缺少 --section（或用 --rename-section/--delete-section）",
+              file=sys.stderr)
+        return 2
     with closing(connect()) as conn:
         doc, sections, _ = load_doc(conn, args.id)
         if not doc:
@@ -1572,10 +1682,16 @@ def cmd_edit(args) -> int:
 
 
 def cmd_set(args) -> int:
-    if getattr(args, "sync_mentions", False):
-        if args.id or any(getattr(args, name, None) is not None
-                          for name in ("status", "supersedes", "title", "anchor", "verify")):
-            print("--sync-mentions 单独使用", file=sys.stderr)
+    """修改字段；--sync-mentions 可与字段参数组合，先改字段后同步正文提及。"""
+    sync_wanted = bool(getattr(args, "sync_mentions", False))
+    fields = ("status", "supersedes", "title", "anchor", "verify")
+    has_fields = any(getattr(args, name, None) is not None for name in fields)
+    if not args.id:
+        if has_fields:
+            print("缺少文档编号", file=sys.stderr)
+            return 2
+        if not sync_wanted:
+            print("缺少文档编号", file=sys.stderr)
             return 2
         if not DB.exists():
             return _no_db()
@@ -1589,9 +1705,6 @@ def cmd_set(args) -> int:
                 skipped_sync_hint()
         print("正文提及已同步")
         return 0
-    if not args.id:
-        print("缺少文档编号", file=sys.stderr)
-        return 2
     with closing(connect()) as conn:
         doc, _, _ = load_doc(conn, args.id)
         if not doc:
@@ -1631,21 +1744,24 @@ def cmd_set(args) -> int:
             sets.append("verify=?")
             vals.append(args.verify)
             changes["verify"] = args.verify
-        if not sets:
+        if not sets and not sync_wanted:
             print("没有要修改的字段", file=sys.stderr)
             return 2
-        sets.append("updated=?")
-        vals.append(today())
-        vals.append(doc["id"])
-        conn.execute("UPDATE doc SET %s WHERE id=?" % ",".join(sets), vals)
-        add_rev(conn, doc["id"], "status", changes)
+        if sets:
+            sets.append("updated=?")
+            vals.append(today())
+            vals.append(doc["id"])
+            conn.execute("UPDATE doc SET %s WHERE id=?" % ",".join(sets), vals)
+            add_rev(conn, doc["id"], "status", changes)
+        # 按顺序执行：先落字段（及其 rev），再同步正文提及。
         sync_mentions(conn)
         conn.commit()
         if not args.no_dump:
             sync_derivatives(conn, include_dump=True)
         else:
             skipped_sync_hint()
-    print(json.dumps({"ok": True, "id": doc["id"], "changes": changes}, ensure_ascii=False))
+    print(json.dumps({"ok": True, "id": doc["id"], "changes": changes,
+                      "mentions_synced": sync_wanted}, ensure_ascii=False))
     return 0
 
 
@@ -2369,8 +2485,9 @@ def cmd_export(args) -> int:
     return 0
 
 
-def cmd_sync(_args) -> int:
-    """一次刷新 dump + 正式 export + 已启用的本地预览，并提示知识库校验。"""
+def cmd_sync(args=None) -> int:
+    """一次刷新 dump + 正式 export + 已启用的本地预览，并提示知识库校验；--quiet 减少输出。"""
+    quiet = bool(getattr(args, "quiet", False))
     if not DB.exists():
         return _no_db()
     try:
@@ -2386,13 +2503,15 @@ def cmd_sync(_args) -> int:
                     write_preview(conn, preview, bundle)
                 else:
                     preview_state = "未启用（跳过）"
-                print("已刷新：docs.dump.sql、.agov/docs/export、.agov/view（%s）" % preview_state)
+                if not quiet:
+                    print("已刷新：docs.dump.sql、.agov/docs/export、.agov/view（%s）" % preview_state)
             finally:
                 conn.rollback()
     except (OSError, ValueError, ImportError, sqlite3.Error) as exc:
         print("同步失败：%s" % exc, file=sys.stderr)
         return 2
-    print("提示：知识库改动仍需运行 check_knowledge --strict 并同步 00-索引.md；结构校验用 ai_doc.py check")
+    if not quiet:
+        print("提示：知识库改动仍需运行 check_knowledge --strict 并同步 00-索引.md；结构校验用 ai_doc.py check")
     return 0
 
 
@@ -2416,13 +2535,14 @@ def parse_anchor_maps(items) -> list:
 
 
 def remap_anchor_value(value: str, maps: list) -> str:
-    """按锚点分隔口径替换整段或路径前缀，保序去重；返回新锚点串。"""
+    """按锚点分隔口径替换整段或路径前缀（最长前缀优先），保序去重；返回新锚点串。"""
+    ordered = sorted(maps, key=lambda item: len(item[0]), reverse=True)
     parts = anchors({"anchor": value})
     out = []
     for part in parts:
         norm = part.replace("\\", "/")
         changed = norm
-        for old, new in maps:
+        for old, new in ordered:
             if norm == old:
                 changed = new
                 break
@@ -2432,6 +2552,60 @@ def remap_anchor_value(value: str, maps: list) -> str:
         if changed not in out:
             out.append(changed)
     return ";".join(out)
+
+
+def shadowed_map_warnings(maps: list) -> list:
+    """列出被更长前缀遮蔽的映射：短映射前缀命中长映射前缀时以长映射为准。"""
+    out = []
+    for short, s_new in maps:
+        longer = [(old, new) for old, new in maps
+                  if old != short and old.startswith(short + "/")]
+        if longer:
+            out.append("警告：映射 %s=%s 被更长前缀 %s 遮蔽（命中后者前缀时以后者为准）"
+                       % (short, s_new, "、".join("%s=%s" % item for item in longer)))
+    return out
+
+
+def repo_path_candidates(limit: int = 2000) -> list:
+    """列出仓库内相对路径，供失效锚点给修正建议（跳过常见噪音目录）。"""
+    skip = {".git", "__pycache__", ".venv", "node_modules", "backup", "dist"}
+    out = []
+    for base, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in skip]
+        rel_base = Path(base).relative_to(ROOT).as_posix()
+        for name in dirs + files:
+            rel = name if rel_base == "." else rel_base + "/" + name
+            out.append(rel.replace("\\", "/"))
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def anchor_fix_suggestion(path: str, candidates: list) -> str:
+    """为失效锚点找最相近的仓库内路径，返回修正建议（可为空串）。"""
+    norm = path.replace("\\", "/").strip("/")
+    miss = norm.split("/")
+    best = None
+    for cand in candidates:
+        parts = cand.strip("/").split("/")
+        if not parts or parts == miss:
+            continue
+        n = 0
+        while n < min(len(miss), len(parts)) and miss[-1 - n] == parts[-1 - n]:
+            n += 1
+        if n == 0:
+            continue
+        score = (n, parts[-1] == miss[-1])
+        if best is None or score > best[0]:
+            best = (score, cand, n)
+    if best is None:
+        return ""
+    _score, cand, n = best
+    miss_prefix = "/".join(miss[:-n])
+    cand_prefix = "/".join(cand.strip("/").split("/")[:-n])
+    if miss_prefix and cand_prefix and miss_prefix != cand_prefix:
+        return "（建议：--map %s=%s，候选 %s）" % (miss_prefix, cand_prefix, cand)
+    return "（建议：候选路径 %s）" % cand
 
 
 def cmd_remap_anchor(args) -> int:
@@ -2475,17 +2649,23 @@ def cmd_remap_anchor(args) -> int:
         return changes, missing, sorted(mentions)
 
     if dry:
+        for line in shadowed_map_warnings(maps):
+            print(line, file=sys.stderr)
         with closing(connect(read_only=True)) as conn:
             changes, missing, mentions = scan(conn)
         for doc_id, before, after in changes:
             print("将改 %s：%s -> %s" % (doc_id, before, after))
+        candidates = repo_path_candidates() if missing else []
         for doc_id, path in missing:
-            print("警告：替换后锚点仍不存在：%s %s" % (doc_id, path), file=sys.stderr)
+            tip = anchor_fix_suggestion(path, candidates)
+            print("警告：替换后锚点仍不存在：%s %s%s" % (doc_id, path, tip), file=sys.stderr)
         if mentions:
             print("正文仍提及旧路径的条目（需人工 edit，不自动改正文）：%s" % "、".join(mentions))
         print("预览：%d 篇文档锚点将变更（--dry-run 未写库）" % len(changes))
         return 0
 
+    for line in shadowed_map_warnings(maps):
+        print(line, file=sys.stderr)
     with closing(connect()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         changes, missing, mentions = scan(conn)
@@ -2501,8 +2681,10 @@ def cmd_remap_anchor(args) -> int:
             sync_derivatives(conn, include_dump=True)
         elif changes:
             skipped_sync_hint()
+    candidates = repo_path_candidates() if missing else []
     for doc_id, path in missing:
-        print("警告：替换后锚点仍不存在：%s %s" % (doc_id, path), file=sys.stderr)
+        tip = anchor_fix_suggestion(path, candidates)
+        print("警告：替换后锚点仍不存在：%s %s%s" % (doc_id, path, tip), file=sys.stderr)
     if mentions:
         print("正文仍提及旧路径的条目（需人工 edit，不自动改正文）：%s" % "、".join(mentions))
     if changes:
@@ -2608,9 +2790,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--summary", action="store_true", help="只输出条目摘要（可与 --format json 组合；多编号时逐条输出）")
     g.set_defaults(func=cmd_get)
 
-    e = add("edit", help="编辑某个 section")
+    e = add("edit", help="编辑某个 section（或重命名/删除章节）")
     e.add_argument("id")
-    e.add_argument("--section", required=True)
+    e.add_argument("--section", default=None)
     e.add_argument("--text", default=None, help="直接给出正文，不打开编辑器")
     e.add_argument("--from-file", default=None, help="从文件读正文（- 读 stdin），不打开编辑器")
     e.add_argument("--create", action="store_true",
@@ -2619,12 +2801,17 @@ def build_parser() -> argparse.ArgumentParser:
                    help="追加到已有章节末尾（换行分隔；只用于已有章节）")
     e.add_argument("--after", default=None, help="新建 section 时插到指定章节之后")
     e.add_argument("--before", default=None, help="新建 section 时插到指定章节之前")
+    e.add_argument("--rename-section", action="append", default=None, metavar="旧名=新名",
+                   help="重命名章节标题（可重复；不能与 --section 同用）")
+    e.add_argument("--delete-section", action="append", default=None, metavar="名称",
+                   help="删除章节（可重复；必填章节不可删）")
     e.add_argument("--no-dump", action="store_true")
     e.set_defaults(func=cmd_edit)
 
     s = add("set", help="改状态/替代关系/标题/锚点")
     s.add_argument("id", nargs="?")
-    s.add_argument("--sync-mentions", action="store_true", help="同步全部正文提及和 dump")
+    s.add_argument("--sync-mentions", action="store_true",
+                   help="同步全部正文提及和 dump（可与字段参数组合，先改字段后同步）")
     s.add_argument("--status", default=None)
     s.add_argument("--supersedes", default=None)
     s.add_argument("--title", default=None)
@@ -2708,6 +2895,7 @@ def build_parser() -> argparse.ArgumentParser:
     ex.set_defaults(func=cmd_export)
 
     sy = add("sync", help="一次刷新 dump、export 与已启用的 .agov/view 预览")
+    sy.add_argument("--quiet", action="store_true", help="减少输出：成功时不打印刷新/提示信息")
     sy.set_defaults(func=cmd_sync)
 
     ra = add("remap-anchor", help="批量迁移文档锚点路径（--map 旧=新 可重复）")

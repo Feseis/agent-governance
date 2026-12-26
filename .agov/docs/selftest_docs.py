@@ -1526,8 +1526,7 @@ def _():
                     from_file=None, after=None, before=None, create=False,
                     append=True, no_dump=True)
     eq(code, 0, out)
-    for want in ("--no-dump", "已跳过派生同步", "ai_doc.py export",
-                 "ai_doc.py export --view --out .agov/view"):
+    for want in ("--no-dump", "已跳过派生同步", "ai_doc.py sync"):
         if want not in out:
             raise AssertionError("--no-dump 应提示可能过期：%s" % out)
     with contextlib.closing(A.connect()) as conn:
@@ -1870,6 +1869,186 @@ def _():
     eq(code, 0, out)
     if "没有锚点命中" not in out:
         raise AssertionError("二次执行应幂等：%s" % out)
+    reset_export()
+
+
+@case("43 set --sync-mentions 可与字段参数组合：argparse 不互斥、先改字段后同步提及")
+def _():
+    reset_export()
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated) "
+                     "VALUES('D-002','decision','旧决策','已废弃',2,'2026-01-01','2026-01-01')")
+        conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                     ("D-002", 1, "背景", "背景", "正文"))
+        conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                     ("D-002", 2, "决策", "决策", "正文"))
+        A.add_rev(conn, "D-002", "create", {})
+        conn.execute("UPDATE section SET body='替换说明' WHERE doc_id='D-001' AND seq=2")
+        conn.commit()
+        A.dump_db(conn)
+    # argparse 不互斥，允许组合
+    parsed = A.build_parser().parse_args(
+        ["set", "D-001", "--supersedes", "D-002", "--sync-mentions", "--title", "新标题"])
+    eq((parsed.id, parsed.supersedes, parsed.sync_mentions, parsed.title),
+       ("D-001", "D-002", True, "新标题"), "argparse 组合解析")
+    code, out = run(A.cmd_set, id="D-001", status=None, supersedes="D-002",
+                    title="新标题", anchor=None, verify=None,
+                    sync_mentions=True, no_dump=True)
+    eq(code, 0, out)
+    with contextlib.closing(A.connect()) as conn:
+        row = A.one(conn, "SELECT supersedes,title FROM doc WHERE id='D-001'")
+        eq((row["supersedes"], row["title"]), ("D-002", "新标题"), "字段已改")
+        eq(conn.execute("SELECT COUNT(*) c FROM rev WHERE doc_id='D-001' AND op='status'")
+           .fetchone()["c"] >= 1, True, "写字段修订")
+    if '"mentions_synced": true' not in out:
+        raise AssertionError("组合执行应标记 mentions_synced：%s" % out)
+    # 校验无 id 带字段仍拒绝；单独 --sync-mentions 仍可用
+    code, out = run(A.cmd_set, id=None, status="生效", supersedes=None, title=None,
+                    anchor=None, verify=None, sync_mentions=True, no_dump=True)
+    eq(code, 2, out)
+    code, out = run(A.cmd_set, id=None, status=None, supersedes=None, title=None,
+                    anchor=None, verify=None, sync_mentions=True, no_dump=True)
+    eq(code, 0, out)
+    if "正文提及已同步" not in out:
+        raise AssertionError("单独同步应报已同步：%s" % out)
+    reset_export()
+
+
+@case("44 remap-anchor 最长前缀优先、遮蔽映射警告与失效锚点修正建议")
+def _():
+    reset_export()
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE doc SET anchor=? WHERE id='D-001'",
+                     ("src/old/sub/unique.py;src/old/other.py;gone/deep/unique.py",))
+        conn.commit()
+        A.dump_db(conn)
+    for rel in ("src/x/unique.py", "src/new/other.py"):
+        path = TMP / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x", encoding="utf-8")
+    maps = [("src/old", "src/new"), ("src/old/sub", "src/x")]
+    # 最长前缀优先：/sub 路径用更长映射，而非先出现的短映射
+    eq(A.remap_anchor_value("src/old/sub/unique.py;src/old/other.py", maps),
+       "src/x/unique.py;src/new/other.py", "最长前缀优先")
+    warnings = A.shadowed_map_warnings(maps)
+    if not warnings or "src/old=src/new" not in warnings[0] or "src/old/sub=src/x" not in warnings[0]:
+        raise AssertionError("遮蔽映射应警告：%r" % warnings)
+    code, out = run(A.cmd_remap_anchor,
+                    map=["src/old=src/new", "src/old/sub=src/x"], map_file=None,
+                    dry_run=False, no_dump=True, read_only=False)
+    eq(code, 0, out)
+    for want in ("被更长前缀", "src/old/sub=src/x", "src/x/unique.py", "src/new/other.py"):
+        if want not in out:
+            raise AssertionError("迁移输出缺 %s：%s" % (want, out))
+    with contextlib.closing(A.connect(read_only=True)) as conn:
+        anchor = A.one(conn, "SELECT anchor FROM doc WHERE id='D-001'")["anchor"]
+    eq(anchor, "src/x/unique.py;src/new/other.py;gone/deep/unique.py", "迁移结果")
+    # 失效锚点给修正建议（候选已有 unique.py）
+    if "建议" not in out or "unique.py" not in out:
+        raise AssertionError("失效锚点应给修正建议：%s" % out)
+    tip = A.anchor_fix_suggestion("gone/deep/unique.py",
+                                 ["impl/unique.py", "src/x/unique.py"])
+    if "impl/unique.py" not in tip and "src/x/unique.py" not in tip:
+        raise AssertionError("候选建议异常：%s" % tip)
+    if A.anchor_fix_suggestion("a/b.py", ["c/d.py"]) != "":
+        raise AssertionError("无相近候选应静默")
+    reset_export()
+
+
+@case("45 skipped_sync_hint 指向 ai_doc.py sync，sync --quiet 减少输出")
+def _():
+    reset_export()
+    seed()
+    export_dir = TMP / "export"
+    export_dir.mkdir(parents=True, exist_ok=True)
+    preview_dir = TMP / ".agov" / "view"
+    if preview_dir.exists():
+        shutil.rmtree(preview_dir)
+    code, out = run(A.cmd_edit, id="D-001", section="背景", text="跳过",
+                    from_file=None, after=None, before=None, create=False,
+                    append=True, no_dump=True)
+    eq(code, 0, out)
+    for want in ("--no-dump", "已跳过派生同步", "ai_doc.py sync"):
+        if want not in out:
+            raise AssertionError("提示语应指向 sync 且带原因：%s" % out)
+    if "ai_doc.py export" in out:
+        raise AssertionError("提示语不应再指向旧导出命令：%s" % out)
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    code, out = run(A.cmd_sync, quiet=True)
+    eq(code, 0, out)
+    eq(out, "", "--quiet 成功时静默")
+    code, out = run(A.cmd_sync, quiet=False)
+    eq(code, 0, out)
+    if "已刷新" not in out or "check_knowledge" not in out:
+        raise AssertionError("默认 sync 仍要输出提示：%s" % out)
+    shutil.rmtree(preview_dir)
+    reset_export()
+
+
+@case("46 edit --rename-section/--delete-section：校验、重排 seq、必填段不可删")
+def _():
+    reset_export()
+    seed()
+    code, out = run(A.cmd_edit, id="D-001", section="附录", text="附正文",
+                    from_file=None, after=None, before=None, create=True,
+                    append=False, no_dump=True)
+    eq(code, 0, out)
+    code, out = run(A.cmd_edit, id="D-001", section=None, text=None, from_file=None,
+                    after=None, before=None, create=False, append=False,
+                    rename_section=["附录=附录一"], delete_section=None, no_dump=True)
+    eq(code, 0, out)
+    if "已重命名" not in out:
+        raise AssertionError("重命名输出异常：%s" % out)
+    with contextlib.closing(A.connect()) as conn:
+        headings = [r["heading"] for r in A.rows(
+            conn, "SELECT heading FROM section WHERE doc_id='D-001' ORDER BY seq")]
+        eq(headings, ["背景", "决策", "附录一"], "重命名")
+        body = A.one(conn, "SELECT body FROM section WHERE doc_id='D-001' AND heading='附录一'")["body"]
+        eq(body, "附正文", "重命名保留正文")
+        rev = A.one(conn, "SELECT payload FROM rev WHERE doc_id='D-001' ORDER BY rev DESC LIMIT 1")
+        if "附录一" not in rev["payload"]:
+            raise AssertionError("重命名应写 rev：%s" % rev["payload"])
+    code, out = run(A.cmd_edit, id="D-001", section=None, text=None, from_file=None,
+                    after=None, before=None, create=False, append=False,
+                    rename_section=["不存在=新"], delete_section=None, no_dump=True)
+    eq(code, 2, out)
+    code, out = run(A.cmd_edit, id="D-001", section=None, text=None, from_file=None,
+                    after=None, before=None, create=False, append=False,
+                    rename_section=["附录一=背景"], delete_section=None, no_dump=True)
+    eq(code, 2, out)
+    code, out = run(A.cmd_edit, id="D-001", section=None, text=None, from_file=None,
+                    after=None, before=None, create=False, append=False,
+                    rename_section=["附录一=附录一"], delete_section=None, no_dump=True)
+    eq(code, 2, out)
+    code, out = run(A.cmd_edit, id="D-001", section=None, text="正文", from_file=None,
+                    after=None, before=None, create=False, append=False,
+                    rename_section=["附录一=附录二"], delete_section=None, no_dump=True)
+    eq(code, 2, out)
+    code, out = run(A.cmd_edit, id="D-001", section=None, text=None, from_file=None,
+                    after=None, before=None, create=False, append=False,
+                    rename_section=None, delete_section=["背景"], no_dump=True)
+    eq(code, 2, out)
+    code, out = run(A.cmd_edit, id="D-001", section=None, text=None, from_file=None,
+                    after=None, before=None, create=False, append=False,
+                    rename_section=None, delete_section=["没有"], no_dump=True)
+    eq(code, 2, out)
+    code, out = run(A.cmd_edit, id="D-001", section=None, text=None, from_file=None,
+                    after=None, before=None, create=False, append=False,
+                    rename_section=None, delete_section=["附录一"], no_dump=False)
+    eq(code, 0, out)
+    if "已删除" not in out:
+        raise AssertionError("删除输出异常：%s" % out)
+    with contextlib.closing(A.connect()) as conn:
+        rows_ = A.rows(conn, "SELECT seq,heading FROM section WHERE doc_id='D-001' ORDER BY seq")
+        eq([(r["seq"], r["heading"]) for r in rows_], [(1, "背景"), (2, "决策")], "删除后 seq 连续")
+    code, out = run(A.cmd_check, read_only=True)
+    eq(code, 0, out)
+    # 无 --section 且无重命名/删除参数应提示
+    code, out = run(A.cmd_edit, id="D-001", section=None, text=None, from_file=None,
+                    after=None, before=None, create=False, append=False, no_dump=True)
+    eq(code, 2, out)
     reset_export()
 
 
