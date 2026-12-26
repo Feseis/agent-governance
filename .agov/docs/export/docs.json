@@ -93,11 +93,11 @@
     }
   },
   "stats": {
-    "total": 122,
-    "active": 120,
+    "total": 123,
+    "active": 121,
     "effective": 66,
-    "pending": 29,
-    "todos": 29,
+    "pending": 30,
+    "todos": 30,
     "completed": 16,
     "held": 9,
     "held_all": 9,
@@ -107,11 +107,11 @@
       "decision": 65,
       "manual": 1,
       "spec": 1,
-      "todo": 55
+      "todo": 56
     },
     "by_status": {
       "生效": 66,
-      "待办": 29,
+      "待办": 30,
       "已完成": 16,
       "搁置": 9,
       "已废弃": 2
@@ -130,7 +130,7 @@
       "todo": {
         "已完成": 16,
         "已废弃": 1,
-        "待办": 29,
+        "待办": 30,
         "搁置": 9
       }
     }
@@ -5851,7 +5851,7 @@
           "seq": 4,
           "kind": "验证",
           "heading": "验证",
-          "body": "T3：selftest 继承矩阵（plan 主派发末词 do 子任务→子仍 plan；build 主→子 build；父降级子随降）；pi 真机两跳探针；四宿主探针矩阵进 doctor；当前仅记录决策，未实装。\n落地进展（2026-12-26）：T-051 规则层补丁已产出 tools/multiagent-inheritance.patch（_common.effective_slot 实时读父槽 + mode.py cmd_set 收 parent_session_id 转继承、忽略末词并记 R-DELEGATE-NOAUTH），副本 selftest 107/107（并入 case 44 断言：父 build→子继承、父 plan→子任务文本末词 do 仍 plan 且不写 build 槽、父降级子随降、父恢复子随恢复、父槽缺失 fail-closed plan）。T-052 pi 接线已改 .pi/extensions/agent-governance.ts 与 skill/assets/hooks/pi.ts：input 事件把当前 session id 写 process.env.AGENT_GOVERNANCE_SESSION_ID，子 pi 进程继承后 env≠自身 session 时作为 parent_session_id 传入，子进程再写回自身 id 供孙代理链式继承。待做：T-053 doctor 宿主多代理能力矩阵、T-055 五条残余漏拒、pi 真机两跳探针实测。"
+          "body": "T3：selftest 继承矩阵（plan 主派发末词 do 子任务→子仍 plan；build 主→子 build；父降级子随降）；pi 真机两跳探针；四宿主探针矩阵进 doctor；当前仅记录决策，未实装。\n落地进展（2026-12-26）：T-051 规则层补丁已产出 tools/multiagent-inheritance.patch（_common.effective_slot 实时读父槽 + mode.py cmd_set 收 parent_session_id 转继承、忽略末词并记 R-DELEGATE-NOAUTH），副本 selftest 107/107（并入 case 44 断言：父 build→子继承、父 plan→子任务文本末词 do 仍 plan 且不写 build 槽、父降级子随降、父恢复子随恢复、父槽缺失 fail-closed plan）。T-052 pi 接线已改 .pi/extensions/agent-governance.ts 与 skill/assets/hooks/pi.ts：input 事件把当前 session id 写 process.env.AGENT_GOVERNANCE_SESSION_ID，子 pi 进程继承后 env≠自身 session 时作为 parent_session_id 传入，子进程再写回自身 id 供孙代理链式继承。待做：T-053 doctor 宿主多代理能力矩阵、T-055 五条残余漏拒、pi 真机两跳探针实测。\n真机两跳探针（2026-12-26，pi-web 重启后）：plan 主会话派发 subagent、任务文本末词 do → 子会话槽记 mode=plan、origin=delegated、parent_session_id=主会话 id；子 agent 自判 plan 拒绝写探测（未调工具）。T-055 规则层补丁 tools/t055-multiagent-fixes.patch 已产出并在副本验证 selftest 107/107、replay 32/32 零翻转（os.path 只读查询、只读 PRAGMA 白名单、下游受治理仓库 ai_doc.py 按产品签名识别、PowerShell if 控制流、下游 build 动态目标，新增 governed_root 统一解析仓库根）。T-053 doctor 输出四宿主多代理血缘矩阵（pi 已实测，codex/workbuddy/trae 待探针）已入补丁。补丁应用后应清空 evaluation/corpus/deny-baseline.json。"
         }
       ],
       "outgoing": [],
@@ -5887,6 +5887,11 @@
               "section": "验证",
               "seq": 4,
               "line": 2
+            },
+            {
+              "section": "验证",
+              "seq": 4,
+              "line": 3
             }
           ]
         },
@@ -5898,6 +5903,11 @@
               "section": "验证",
               "seq": 4,
               "line": 2
+            },
+            {
+              "section": "验证",
+              "seq": 4,
+              "line": 3
             }
           ]
         }
@@ -5915,6 +5925,11 @@
         {
           "rev": 2,
           "ts": "2026-12-26T21:39:55",
+          "op": "update"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-26T21:54:10",
           "op": "update"
         }
       ]
@@ -10892,6 +10907,11 @@
               "section": "验证",
               "seq": 4,
               "line": 2
+            },
+            {
+              "section": "验证",
+              "seq": 4,
+              "line": 3
             }
           ]
         }
@@ -10986,6 +11006,11 @@
               "section": "验证",
               "seq": 4,
               "line": 2
+            },
+            {
+              "section": "验证",
+              "seq": 4,
+              "line": 3
             }
           ]
         }
@@ -10997,6 +11022,47 @@
         {
           "rev": 1,
           "ts": "2026-12-26T21:33:03",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-056",
+      "kind": "todo",
+      "title": "四宿主多代理血缘探针（请各宿主 AI 认领并标记）：Codex/WorkBuddy/Trae 实测子代理会话是否携带父会话标识（SubagentStart/PostToolUse 等事件字段）并可传 parent_session_id；有则回填 doctor 矩阵，无血缘标未知。pi 已实测（env AGENT_GOVERNANCE_SESSION_ID → delegated 槽）。",
+      "status": "待办",
+      "seq": 56,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "四宿主多代理血缘探针（请各宿主 AI 认领并标记）：Codex/WorkBuddy/Trae 实测子代理会话是否携带父会话标识（SubagentStart/PostToolUse 等事件字段）并可传 parent_session_id；有则回填 doctor 矩阵，无血缘标未知。pi 已实测（env AGENT_GOVERNANCE_SESSION_ID → delegated 槽）。\n\n来源：挂起项 P-020（proposed 转正）"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "待明确（由挂起项 P-020 转正，需补充可验收标准）"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:54:19",
           "op": "create"
         }
       ]
