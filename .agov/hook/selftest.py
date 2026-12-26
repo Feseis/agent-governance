@@ -416,6 +416,12 @@ def _():
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    code, rule, _, hint = gate.decide(
+        {"tool": "run_command", "tool_input": {"command": "python .agov/docs/ai_doc.py check"}},
+        mode="plan")
+    eq(code, C.DENY, "ai_doc check 未加 --read-only")
+    if "--read-only check" not in hint:
+        raise AssertionError("ai_doc check 被拒提示应含 --read-only check：%s" % hint)
 
 
 @case("31 内部异常也以退出码 2 阻塞（fail-closed）")
@@ -897,17 +903,118 @@ def _():
          "tool_input": {"command": "cat .agov/hook/README.md > notes.txt"}},
         mode="build")
     eq(code, C.ALLOW, "只读受保护源码重定向到外部应放行: %s" % rule)
+    # Python 内联脚本按实际写目标判定：字符串/注释里的受保护路径不算写入
+    heredoc_ok = (
+        "py -3 - <<'PY'\n"
+        "from pathlib import Path\n"
+        "root = Path('.agov/knowledge')\n"
+        "pairs = [(b'.agov/hook', b'.agov/hook')]\n"
+        "for p in sorted(root.rglob('*')):\n"
+        "    if p.is_file():\n"
+        "        b = p.read_bytes()\n"
+        "        nb = b.replace(pairs[0][0], pairs[0][1])\n"
+        "        if nb != b:\n"
+        "            p.write_bytes(nb)\n"
+        "PY\n")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": heredoc_ok}}, mode="build")
+    eq(code, C.ALLOW, "heredoc 只写 .agov/knowledge 且受保护字样仅在替换数据中应放行: %s" % rule)
+    heredoc_bad = (
+        "py -3 - <<'PY'\n"
+        "from pathlib import Path\n"
+        "Path('.agov/hook/evil.txt').write_text('x')\n"
+        "PY\n")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": heredoc_bad}}, mode="build")
+    eq(code, C.DENY, "heredoc 真写受保护路径仍拒")
+    eq(rule, "R-PROTECTED", "heredoc 真写规则")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "py -3 -c \"import pathlib; pathlib.Path('.agov/hook/x').write_text('y')\""}},
+        mode="build")
+    eq(code, C.DENY, "python -c 写受保护路径仍拒")
+    eq(rule, "R-PROTECTED", "python -c 写受保护规则")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "py -3 - <<'PY'\nimport os\nos.system('echo .agov/hook')\nPY\n"}},
+        mode="build")
+    eq(code, C.DENY, "无法解析的脚本写/执行仍走行内扫描")
+    eq(rule, "R-PROTECTED", "unknown 回退行内扫描规则")
 
 
 @case("50 任意执行在 plan 拒绝且提示设计原因，command 替换仍拒")
 def _():
+    # python -c 严格只读白名单：纯读 JSON/文本表达式放行
+    read_ok = (
+        'py -3 -c "print(1)"',
+        'py -3 -c "import json; d=json.load(open(\'assets/tile/fx.json\',encoding=\'utf-8\')); '
+        'print([(c.get(\'id\'),c.get(\'name\'),[a.get(\'name\') for a in c.get(\'actions\',[])]) '
+        'for c in d.get(\'definition\',[])])"',
+        'py -3 -c "from pathlib import Path; print(Path(\'README.md\').read_text(encoding=\'utf-8\')[:20])"',
+        'py -3 -c "import json; print(json.dumps({\'a\': 1}, ensure_ascii=False))"',
+        'py -3 -c "print(\'.agov/hook\')"',
+    )
+    for cmd in read_ok:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    # 未命中白名单或含写/执行/动态属性：维持 exec 拒绝并说明设计原因
+    write_bad = (
+        'py -3 -c "import os; os.system(\'echo x\')"',
+        'py -3 -c "import subprocess; subprocess.run([\'x\'])"',
+        'py -3 -c "import shutil; shutil.rmtree(\'x\')"',
+        'py -3 -c "open(\'x.txt\',\'w\').write(\'x\')"',
+        'py -3 -c "open(\'x.txt\',\'r+\')"',
+        'py -3 -c "import json; json.dump({}, open(\'x.json\',\'w\'))"',
+        'py -3 -c "import pathlib; pathlib.Path(\'x\').write_text(\'y\')"',
+        'py -3 -c "import sqlite3; sqlite3.connect(\'local/config.db\')"',
+        'py -3 -c "getattr(1, \'__class__\')"',
+        'py -3 -c "__import__(\'os\')"',
+        'py -3 -c "x = open; x(\'a.txt\', \'w\')"',
+        'py -3 -c "def f():\\n    pass\\nf()"',
+        'node -e "console.log(1)"',
+    )
+    for cmd in write_bad:
+        code, rule, _, hint = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, cmd)
+        eq(rule, "R-PLAN-SHELL", cmd)
+        if "设计拒绝" not in hint:
+            raise AssertionError("提示应说明设计拒绝：%s" % hint)
     code, rule, _, hint = gate.decide(
-        {"tool": "RunCommand", "tool_input": {"command": 'py -3 -c "print(1)"'}},
+        {"tool": "RunCommand",
+         "tool_input": {"command": 'py -3 -c "import sqlite3; sqlite3.connect(\'local/config.db\')"'}},
         mode="plan")
-    eq(code, C.DENY, "python -c")
-    eq(rule, "R-PLAN-SHELL", "规则")
-    if "设计拒绝" not in hint:
-        raise AssertionError("提示应说明设计拒绝：%s" % hint)
+    if "sqlite_ro.py" not in hint or "--db" not in hint:
+        raise AssertionError("python -c sqlite3 应提示 sqlite_ro.py 用法：%s" % hint)
+    # awk 保守只读：简单程序放行，写/管道/system 拒绝
+    for cmd in ("awk '{print $1}' file.txt", "awk -F, '{if ($1 > 5) print $2}' f.csv"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+    for cmd in ("awk -i inplace '{print}' f.txt", "awk 'BEGIN{system(\"x\")}' f.txt",
+                "awk '{print $1 > \"out\"}' f.txt", "awk '{print $1 | \"sh\"}' f.txt",
+                "awk -f prog.awk f.txt"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "awk -i inplace '{print}' f.txt"}},
+        mode="build")
+    eq(code, C.ALLOW, "awk -i inplace 在 build 按普通写放行: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "awk -i inplace '{print}' .agov/hook/x"}},
+        mode="build")
+    eq(code, C.DENY, "awk -i inplace 写受保护路径仍拒")
+    eq(rule, "R-PROTECTED", "awk 写受保护路径规则")
+    # ai_doc.py 未加 --read-only 被拒时提示具体只读形式（含 check）
+    code, rule, _, hint = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "py -3 .agov/docs/ai_doc.py check"}},
+        mode="plan")
+    eq(code, C.DENY, "ai_doc check 未加 --read-only")
+    if "--read-only check" not in hint:
+        raise AssertionError("ai_doc check 提示应给出 --read-only check：%s" % hint)
     code, rule, _, hint = gate.decide(
         {"tool": "RunCommand",
          "tool_input": {"command": "py -3 .agov/docs/ai_doc.py search 待办"}},
@@ -1071,6 +1178,28 @@ def _():
                 {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
             eq(code, C.DENY, "%s (%s)" % (cmd, m))
             eq(rule, "R-STATE-WRITE", "%s (%s)" % (cmd, m))
+    # check_all：help 只读放行；普通执行 plan 拒；--verify 归状态写（仅人工/CI）
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "py -3 scripts/check_all.py --help"}},
+        mode="plan")
+    eq(code, C.ALLOW, "check_all --help 只读: %s" % rule)
+    code, rule, _, hint = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "py -3 scripts/check_all.py --target ."}},
+        mode="plan")
+    eq(code, C.DENY, "check_all 普通执行 plan 拒")
+    if "check_all" not in hint:
+        raise AssertionError("check_all plan 拒绝提示应说明只读替代：%s" % hint)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": "py -3 scripts/check_all.py --target ."}},
+        mode="build")
+    eq(code, C.ALLOW, "check_all build 放行: %s" % rule)
+    for cmd in ("py -3 scripts/check_all.py --target . --verify",
+                "py -3 skill/scripts/check_all.py --verify --target ."):
+        for m in ("plan", "build"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode=m)
+            eq(code, C.DENY, "%s (%s)" % (cmd, m))
+            eq(rule, "R-STATE-WRITE", "%s (%s)" % (cmd, m))
 
 
 @case("57 ai_doc 写目标与自由文本分离，--out 受保护/动态目标拒绝")
@@ -1085,6 +1214,7 @@ def _():
         "py -3 .agov/docs/ai_doc.py search 待办",
         "py -3 .agov/docs/ai_doc.py check",
         "py -3 .agov/docs/ai_doc.py brief",
+        "py -3 .agov/docs/ai_doc.py sync",
         "D=build/out && py -3 .agov/docs/ai_doc.py export --out $D/x",
     )
     for cmd in allow_build:
@@ -1094,7 +1224,7 @@ def _():
 
     # 文档写命令自动刷新 export/view：声明为写目标后，受保护配置应拦截
     for target in (".agov/docs/export", ".agov/view"):
-        for sub in ("new", "edit", "set", "link", "import-md", "promote-pending"):
+        for sub in ("new", "edit", "set", "link", "import-md", "promote-pending", "sync"):
             code, rule, _, _ = gate.decide(
                 {"tool": "RunCommand", "tool_input": {
                     "command": "py -3 .agov/docs/ai_doc.py %s" % sub}},
@@ -1139,6 +1269,7 @@ def _():
 
     for cmd in ("py -3 .agov/docs/ai_doc.py search 待办",
                 "py -3 .agov/docs/ai_doc.py brief",
+                "py -3 .agov/docs/ai_doc.py sync",
                 "py -3 .agov/docs/ai_doc.py check --verify",
                 "py -3 .agov/docs/ai_doc.py export --out build/x"):
         code, rule, _, _ = gate.decide(
@@ -1724,7 +1855,7 @@ def _():
         raise AssertionError("极端长清单应走全部库保底：%s" % huge_text[:80])
 
 
-@case("68 触发摘要每次用户消息注入，brief 仍只首轮")
+@case("68 触发摘要按首轮/改动/检索/build 注入，纯问答后续轮省略，brief 仍只首轮")
 def _():
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -1762,11 +1893,24 @@ def _():
 
         first = prompt("sess-trig", "看看")
         second = prompt("sess-trig", "继续看看")
-        if "知识库触发（triggers.json）：示例" not in first \
-                or "知识库触发（triggers.json）：示例" not in second:
-            raise AssertionError("触发摘要应每次注入：%r / %r" % (first, second))
+        if "知识库触发（triggers.json）：示例" not in first:
+            raise AssertionError("首轮应注入触发摘要：%r" % first)
+        if "知识库触发（triggers.json）：示例" in second:
+            raise AssertionError("纯问答后续轮应省略触发摘要：%r" % second)
         if "新会话摘要" not in first or "新会话摘要" in second:
             raise AssertionError("brief 应仍只首轮注入：%r / %r" % (first, second))
+        change_turn = prompt("sess-trig", "帮我改 classify")
+        if "知识库触发（triggers.json）：示例" not in change_turn:
+            raise AssertionError("改动类消息应注入触发摘要：%r" % change_turn)
+        web_turn = prompt("sess-trig", "查一下最新版本")
+        if "知识库触发（triggers.json）：示例" not in web_turn:
+            raise AssertionError("检索类消息应注入触发摘要：%r" % web_turn)
+        path_turn = prompt("sess-trig", "看看 .ai/tools/entity-editor.html 是什么")
+        if "知识库触发（triggers.json）：示例" not in path_turn:
+            raise AssertionError("路径/文件类型命中应注入触发摘要：%r" % path_turn)
+        build_turn = prompt("sess-trig", "收尾。do")
+        if "知识库触发（triggers.json）：示例" not in build_turn:
+            raise AssertionError("build 轮应注入触发摘要：%r" % build_turn)
     finally:
         mode._brief_summary = orig_brief
         mode._trigger_summary = orig_trig
@@ -2192,6 +2336,14 @@ def _():
     eq(rule, "R-PLAN-SHELL", "规则")
     if "sqlite_ro.py" not in hint:
         raise AssertionError("应提示改用 sqlite_ro.py：%s" % hint)
+    code, rule, _, hint = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": "py -3 -c \"import sqlite3; c=sqlite3.connect('local/config.db'); "
+                                   "print(c.execute('select sql from sqlite_master').fetchone())\""}},
+        mode="plan")
+    eq(code, C.DENY, "python -c 里的 sqlite3 应拒")
+    if "sqlite_ro.py" not in hint or "--sql" not in hint:
+        raise AssertionError("python -c sqlite3 应给出 sqlite_ro.py 用法：%s" % hint)
 
 
 @case("77 doctor 过滤/指纹统计与挂起项展示，pending 摘要无损短标签")
@@ -2793,6 +2945,9 @@ def _():
     eq(mode.classify("What should I do"), "build", "英文问句不再拦截")
     eq(mode.classify("```\ndo\n```"), "plan", "末尾不是标记")
     eq(mode.classify("修复 don't 的问题 do"), "build", "英文否定不拦截")
+    eq(mode.classify("todo"), "plan", "todo 不是末词 do")
+    eq(mode.classify("undo"), "plan", "undo 不是末词 do")
+    eq(mode.classify("请改。do"), "build", "句读后 do 仍生效")
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         mode.cmd_explain(argparse.Namespace(message="请你收尾。 do"))
@@ -2849,10 +3004,18 @@ def _():
         raise AssertionError("纯问答 plan 轮应省略改动契约与外搜提醒：%s" % ctx)
     if "问答确认≠授权" not in ctx or "验证档" not in ctx:
         raise AssertionError("plan 基础契约不应省略：%s" % ctx)
+    if "宿主默认模式不参与判定" not in ctx or "… do" not in ctx:
+        raise AssertionError("判定头应说明宿主模式不参与判定并引导 ... do 授权：%s" % ctx)
 
     ctx = ctx_for("帮我改 classify")
     if "结构判定" not in ctx or "外搜" in ctx:
         raise AssertionError("改动类消息应注入结构判定且不注入外搜：%s" % ctx)
+    ctx = ctx_for("看看 .ai/tools/entity-editor.html 是什么")
+    if "结构判定" not in ctx:
+        raise AssertionError("路径/文件类型命中应视为改动类：%s" % ctx)
+    ctx = ctx_for("背景说明" * 80 + " 最后请改 entity-editor.html")
+    if "结构判定" not in ctx:
+        raise AssertionError("长消息后文出现改动指令也应全文命中：%s" % ctx[:120])
     ctx = ctx_for("查一下最新版本")
     if "外搜" not in ctx or "结构判定" in ctx:
         raise AssertionError("检索类消息应注入外搜提醒：%s" % ctx)

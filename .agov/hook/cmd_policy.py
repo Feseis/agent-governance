@@ -21,6 +21,7 @@ import os
 import re
 
 import _common as C
+import py_analysis as PA
 import script_effects as E
 import shell_lex as L
 from script_effects import expand_target, literal_value, resolve_targets, strip_quotes
@@ -208,8 +209,39 @@ def _extract_assignments(tokens: list) -> tuple:
 
 # ---------------------------------------------------------------- 脚本效果表
 
-def _python_exec_spec(args: list, cwd: str = None, env: dict = None) -> dict:
-    """解释器调用：脚本路径与 `python -m` 模块都解析到 script_effects 单一真源。"""
+HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+
+
+def _heredoc_body(raw: str) -> str:
+    """从分段原文提取第一个 heredoc 的正文（供 Python 内联脚本静态分析）。"""
+    text = raw or ""
+    m = HEREDOC_RE.search(text)
+    if not m:
+        return ""
+    delim = m.group(2)
+    lines = text.splitlines()
+    start = None
+    for idx, line in enumerate(lines):
+        if m.group(0) in line:
+            start = idx + 1
+            break
+    if start is None:
+        return ""
+    body = []
+    for line in lines[start:]:
+        if line.strip() == delim:
+            break
+        body.append(line)
+    return "\n".join(body)
+
+
+def _python_exec_spec(args: list, cwd: str = None, env: dict = None,
+                      raw_seg: str = "") -> dict:
+    """解释器调用：脚本路径与 `python -m` 模块都解析到 script_effects 单一真源。
+
+    `python -c` 与 `python -`（heredoc 正文）交 py_analysis 做静态分析：
+    严格只读白名单放行；其余维持 exec，并带上脚本文本供 build 受保护路径分析。
+    """
     i = 0
     while i < len(args):
         a = args[i]
@@ -232,6 +264,16 @@ def _python_exec_spec(args: list, cwd: str = None, env: dict = None) -> dict:
                 return {"cap": "exec"}
             rest = [strip_quotes(x) for x in args[i + 2:]]
             return E.dispatch(rel, rest, env or {}) or {"cap": "exec"}
+        if a == "-c":
+            if i + 1 >= len(args):
+                return {"cap": "exec"}
+            code = args[i + 1]
+            if getattr(code, "is_dynamic", lambda: False)():
+                return {"cap": "exec"}
+            text = str(code)
+            return {"cap": "read" if PA.readonly_expr(text) else "exec", "code": text}
+        if a == "-":
+            return {"cap": "exec", "code": _heredoc_body(raw_seg)}
         if a in ("-c", "-e") or a.startswith("-"):
             return {"cap": "exec"}
         break
@@ -243,6 +285,68 @@ def _python_exec_spec(args: list, cwd: str = None, env: dict = None) -> dict:
     if not rel:
         return {"cap": "exec"}
     return E.dispatch(rel, rest, env or {}) or {"cap": "exec"}
+
+
+AWK_VALUE_FLAGS = {"-v", "--assign", "-F", "--field-separator"}
+AWK_UNSAFE_RE = re.compile(r"\b(system|close|fflush|nextfile)\s*\(")
+AWK_PRINT_REDIR_RE = re.compile(r"\bprint(?:f)?\b[^;\n]*>>?")
+AWK_PIPE_RE = re.compile(r"\|\s*getline\b|\|\s*\"|\"\s*\|\s*getline")
+
+
+def _awk_spec(args: list, env: dict = None) -> dict:
+    """awk 保守只读：program 不含写/管道/system 时按 read；-i inplace 按 write。"""
+    raw = [strip_quotes(a) for a in args]
+    program, operands, inplace = None, [], False
+    i = 0
+    while i < len(raw):
+        a = raw[i]
+        low = a.lower()
+        if low in ("-f", "--file"):
+            return {"cap": "unknown"}          # 程序来自文件，无法静态判定
+        if low in ("-i", "--include"):
+            if i + 1 < len(raw) and raw[i + 1].lower() == "inplace":
+                inplace = True
+                i += 2
+                continue
+            return {"cap": "unknown"}
+        if low == "--in-place" or low.startswith("--include=inplace"):
+            inplace = True
+            i += 1
+            continue
+        if low in AWK_VALUE_FLAGS:
+            i += 2
+            continue
+        if low.startswith("--assign=") or low.startswith("--field-separator="):
+            i += 1
+            continue
+        if low.startswith("-v") and len(a) > 2:
+            i += 1
+            continue
+        if low.startswith("-F") and len(a) > 2:
+            i += 1
+            continue
+        if low.startswith("-"):
+            i += 1
+            continue
+        if program is None:
+            program = a
+        else:
+            operands.append(a)
+        i += 1
+    if program is None:
+        return {"cap": "unknown"}
+    text = str(program)
+    if (AWK_UNSAFE_RE.search(text) or AWK_PRINT_REDIR_RE.search(text)
+            or ">>" in text or AWK_PIPE_RE.search(text)):
+        return {"cap": "unknown"}
+    if inplace:
+        targets, unresolved = [], False
+        for item in operands:
+            val, unres = expand_target(item, env or {})
+            targets.append(val)
+            unresolved = unresolved or unres
+        return {"cap": "write", "targets": targets, "unresolved": unresolved}
+    return {"cap": "read"}
 
 
 def _is_python(verb: str) -> bool:
@@ -756,6 +860,7 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         "targets": [],
         "unresolved_writes": False,
         "unresolved_raw": [],
+        "python_code": "",
         "env": env,
     }
     if not parsed.get("ok"):
@@ -803,14 +908,19 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         cap = _posix_shell_cap(verb, args, cwd, env)
     elif _is_python(verb) or verb in EXEC_VERBS:
         if _is_python(verb):
-            spec = _python_exec_spec(args, cwd, env)
+            spec = _python_exec_spec(args, cwd, env, seg)
         else:
             spec = {"cap": "exec"}
         cap = spec.get("cap", "exec")
         declared = spec.get("targets")
         unresolved = spec.get("unresolved", False)
         info["script"] = spec.get("script", "")
+        info["python_code"] = spec.get("code", "")
         subcmd = spec.get("subcmd", "")
+    elif verb == "awk":
+        spec = _awk_spec(args, env)
+        cap, declared, unresolved = (spec.get("cap", "unknown"), spec.get("targets"),
+                                     spec.get("unresolved", False))
     elif verb == "uniq":
         ops = _split_operands(args, ("-f", "--skip-fields", "-s", "--skip-chars",
                                      "-w", "--check-chars"))

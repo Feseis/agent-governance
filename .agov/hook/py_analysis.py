@@ -1,0 +1,766 @@
+"""Python 内联脚本静态分析：只读表达式白名单与写目标提取。
+
+供 cmd_policy / gate 使用：
+- `readonly_expr(code)`：`python -c` 只读白名单，严格 AST 枚举允许节点、模块与只读方法，
+  `open` 仅允许只读模式；任何未识别节点、动态属性或危险调用一律拒绝（fail-closed）。
+- `analyze_script(code)`：提取写/执行目标，用于 build 下 Python heredoc/-c 的受保护路径判定：
+  - status=safe：无写操作，或全部写目标可静态解析（由调用方再核对受保护路径）；
+  - status=writes：targets 列出可解析目标（wildcard=True 表示目录下全部文件）；
+  - status=unknown：存在无法解析的写/执行操作，调用方继续走原有行内扫描（fail-closed）。
+"""
+from __future__ import annotations
+
+import ast
+import os
+import re
+
+MAX_CODE = 12000
+
+# ---------------------------------------------------------------- 只读表达式白名单
+
+RO_MODULE_ATTRS = {
+    "json": {"load", "loads", "dumps"},
+    "re": {"match", "search", "findall", "finditer", "fullmatch", "sub", "split",
+           "compile", "escape", "IGNORECASE", "MULTILINE", "DOTALL", "VERBOSE",
+           "I", "M", "S", "X"},
+    "math": {"ceil", "floor", "fabs", "sqrt", "pow", "log", "log2", "log10", "exp",
+             "sin", "cos", "tan", "pi", "e", "isnan", "isinf", "gcd", "lcm",
+             "factorial", "comb", "perm", "trunc", "isfinite"},
+    "datetime": {"datetime", "date", "time", "timedelta", "timezone"},
+    "pathlib": {"Path", "PurePath", "PurePosixPath", "PureWindowsPath"},
+    "collections": {"Counter", "defaultdict", "OrderedDict", "deque", "namedtuple"},
+    "itertools": {"chain", "islice", "groupby", "product", "combinations",
+                  "permutations", "zip_longest", "count", "cycle", "repeat",
+                  "starmap", "tee", "accumulate"},
+    "string": {"ascii_letters", "ascii_lowercase", "ascii_uppercase", "digits",
+               "hexdigits", "octdigits", "punctuation", "printable", "whitespace"},
+}
+
+RO_SAFE_ATTRS = {
+    # 容器与字符串只读/本地方法
+    "get", "keys", "values", "items", "copy", "count", "index",
+    "append", "extend", "insert", "pop", "sort", "reverse", "update",
+    "setdefault", "add", "discard", "union", "intersection", "difference",
+    "split", "rsplit", "splitlines", "strip", "lstrip", "rstrip",
+    "lower", "upper", "title", "capitalize", "startswith", "endswith",
+    "find", "rfind", "isdigit", "isalpha", "isalnum", "isspace",
+    "join", "format", "encode", "decode", "zfill", "ljust", "rjust", "center",
+    # pathlib 只读
+    "read_text", "read_bytes", "exists", "is_file", "is_dir", "is_absolute",
+    "is_relative_to", "glob", "rglob", "iterdir", "resolve", "joinpath",
+    "with_name", "with_suffix", "name", "stem", "suffix", "suffixes",
+    "parent", "parents", "parts", "cwd", "home", "as_posix", "as_uri",
+    "stat", "lstat",
+    # 正则 match 对象与文件只读
+    "group", "groups", "groupdict", "span", "start", "end", "pattern", "flags",
+    "read", "readline", "readlines", "close", "seek", "tell", "encoding",
+    # datetime
+    "year", "month", "day", "hour", "minute", "second", "microsecond",
+    "isoformat", "timestamp", "strftime", "weekday", "now", "today",
+    "fromisoformat", "date", "time",
+}
+
+RO_BUILTINS = {
+    "print", "len", "sorted", "list", "dict", "set", "tuple", "range",
+    "enumerate", "zip", "map", "filter", "any", "all", "sum", "min", "max",
+    "int", "float", "str", "bool", "round", "abs", "isinstance", "chr", "ord",
+    "repr", "format", "open", "reversed", "slice", "iter", "next",
+}
+RO_READ_OPEN_MODES = {"", "r", "rb", "rt", "rU", "U", "ru"}
+RO_STMT_NODES = (ast.Expr, ast.Assign, ast.AugAssign, ast.For, ast.While,
+                 ast.If, ast.With, ast.Import, ast.ImportFrom, ast.Pass,
+                 ast.Break, ast.Continue, ast.Assert)
+
+
+class _Reject(Exception):
+    pass
+
+
+def _mode_is_readonly(mode_node) -> bool:
+    if mode_node is None:
+        return True
+    if not isinstance(mode_node, ast.Constant) or not isinstance(mode_node.value, str):
+        raise _Reject("open 模式必须为字面量")
+    return mode_node.value in RO_READ_OPEN_MODES
+
+
+class _ReadOnlyVisitor(ast.NodeVisitor):
+    """严格白名单遍历：未显式允许的节点/调用直接拒绝。"""
+
+    def __init__(self):
+        self.scopes = [set()]
+        self.module_aliases = {}
+        self.callables = set(RO_BUILTINS)
+
+    def visit(self, node):
+        method = "visit_" + type(node).__name__
+        fn = getattr(self, method, None)
+        if fn is None:
+            raise _Reject("不允许的语法节点：%s" % type(node).__name__)
+        return fn(node)
+
+    def visit_Module(self, node):
+        for stmt in node.body:
+            self.visit(stmt)
+
+    def visit_Expr(self, node):
+        self.visit(node.value)
+
+    def visit_Pass(self, node):
+        return None
+
+    def visit_Break(self, node):
+        return None
+
+    def visit_Continue(self, node):
+        return None
+
+    def visit_Assert(self, node):
+        self.visit(node.test)
+
+    def visit_Constant(self, node):
+        if not isinstance(node.value, (str, bytes, int, float, bool, type(None))):
+            raise _Reject("不允许的常量类型")
+        return None
+
+    def visit_Name(self, node):
+        name = node.id
+        if name.startswith("_"):
+            raise _Reject("不允许下划线/双下划线名称：%s" % name)
+        if isinstance(node.ctx, ast.Store):
+            self.scopes[-1].add(name)
+            self.callables.discard(name)
+            return None
+        if isinstance(node.ctx, ast.Load):
+            if name in self.module_aliases or name in self.callables:
+                return None
+            if any(name in scope for scope in self.scopes):
+                return None
+            raise _Reject("不允许的名称：%s" % name)
+        raise _Reject("不允许的名称上下文")
+
+    def visit_Attribute(self, node):
+        if not isinstance(node.ctx, ast.Load):
+            raise _Reject("不允许属性写入/删除")
+        attr = node.attr
+        if attr.startswith("_"):
+            raise _Reject("不允许下划线属性：%s" % attr)
+        self.visit(node.value)
+        if isinstance(node.value, ast.Name) and node.value.id in self.module_aliases:
+            mod = self.module_aliases[node.value.id]
+            if attr not in RO_MODULE_ATTRS.get(mod, set()):
+                raise _Reject("模块 %s 不允许属性：%s" % (mod, attr))
+            return None
+        if attr not in RO_SAFE_ATTRS:
+            raise _Reject("不允许属性：%s" % attr)
+        return None
+
+    def visit_Subscript(self, node):
+        self.visit(node.value)
+        self.visit(node.slice)
+        return None
+
+    def visit_Slice(self, node):
+        for part in (node.lower, node.upper, node.step):
+            if part is not None:
+                self.visit(part)
+
+    def visit_Tuple(self, node):
+        for elt in node.elts:
+            self.visit(elt)
+
+    visit_List = visit_Tuple
+    visit_Set = visit_Tuple
+
+    def visit_Dict(self, node):
+        for k in node.keys:
+            if k is not None:
+                self.visit(k)
+        for v in node.values:
+            self.visit(v)
+
+    def visit_BinOp(self, node):
+        self.visit(node.left)
+        self.visit(node.right)
+
+    def visit_UnaryOp(self, node):
+        self.visit(node.operand)
+
+    def visit_BoolOp(self, node):
+        for v in node.values:
+            self.visit(v)
+
+    def visit_Compare(self, node):
+        self.visit(node.left)
+        for c in node.comparators:
+            self.visit(c)
+
+    def visit_IfExp(self, node):
+        self.visit(node.test)
+        self.visit(node.body)
+        self.visit(node.orelse)
+
+    def visit_JoinedStr(self, node):
+        for v in node.values:
+            self.visit(v)
+
+    def visit_FormattedValue(self, node):
+        self.visit(node.value)
+
+    def visit_keyword(self, node):
+        if node.arg is None:
+            raise _Reject("不允许 **kwargs")
+        self.visit(node.value)
+
+    def visit_Call(self, node):
+        func = node.func
+        if isinstance(func, ast.Name):
+            name = func.id
+            if name not in self.callables:
+                raise _Reject("不允许的调用：%s" % name)
+            if name == "open":
+                if len(node.args) > 1 and not _mode_is_readonly(node.args[1]):
+                    raise _Reject("open 仅允许只读模式")
+                for kw in node.keywords:
+                    if kw.arg == "mode" and not _mode_is_readonly(kw.value):
+                        raise _Reject("open 仅允许只读模式")
+            self.visit(func)
+        elif isinstance(func, ast.Attribute):
+            self.visit(func)
+        else:
+            raise _Reject("不允许的调用形式")
+        for arg in node.args:
+            if isinstance(arg, ast.Starred):
+                raise _Reject("不允许 *args")
+            self.visit(arg)
+        for kw in node.keywords:
+            self.visit(kw)
+        return None
+
+    def visit_Import(self, node):
+        for alias in node.names:
+            root = alias.name.split(".")[0]
+            if root not in RO_MODULE_ATTRS or alias.name != root:
+                raise _Reject("不允许的模块：%s" % alias.name)
+            bound = alias.asname or root
+            self.module_aliases[bound] = root
+            self.scopes[-1].add(bound)
+
+    def visit_ImportFrom(self, node):
+        if node.level or node.module not in RO_MODULE_ATTRS:
+            raise _Reject("不允许的模块导入：%s" % node.module)
+        allowed = RO_MODULE_ATTRS[node.module]
+        for alias in node.names:
+            if alias.name == "*" or alias.name not in allowed:
+                raise _Reject("不允许导入：%s.%s" % (node.module, alias.name))
+            bound = alias.asname or alias.name
+            self.scopes[-1].add(bound)
+            self.callables.add(bound)
+
+    def _bind_target(self, target):
+        if isinstance(target, ast.Name):
+            self.visit(target)
+            return
+        if isinstance(target, (ast.Tuple, ast.List)):
+            for elt in target.elts:
+                self._bind_target(elt)
+            return
+        if isinstance(target, ast.Subscript):
+            self.visit(target)
+            return
+        raise _Reject("不允许的赋值目标")
+
+    def visit_Assign(self, node):
+        self.visit(node.value)
+        for target in node.targets:
+            self._bind_target(target)
+
+    def visit_AugAssign(self, node):
+        self.visit(node.value)
+        self._bind_target(node.target)
+
+    def visit_For(self, node):
+        self.visit(node.iter)
+        self.scopes.append(set())
+        self._bind_target(node.target)
+        for stmt in node.body:
+            self.visit(stmt)
+        self.scopes.pop()
+        for stmt in node.orelse:
+            self.visit(stmt)
+
+    def visit_While(self, node):
+        self.visit(node.test)
+        self.scopes.append(set())
+        for stmt in node.body:
+            self.visit(stmt)
+        self.scopes.pop()
+        for stmt in node.orelse:
+            self.visit(stmt)
+
+    def visit_If(self, node):
+        self.visit(node.test)
+        self.scopes.append(set())
+        for stmt in node.body:
+            self.visit(stmt)
+        self.scopes.pop()
+        self.scopes.append(set())
+        for stmt in node.orelse:
+            self.visit(stmt)
+        self.scopes.pop()
+
+    def visit_With(self, node):
+        for item in node.items:
+            self.visit(item.context_expr)
+            if item.optional_vars is not None:
+                self._bind_target(item.optional_vars)
+        for stmt in node.body:
+            self.visit(stmt)
+
+    def _comp(self, node, parts):
+        self.scopes.append(set())
+        for gen in node.generators:
+            self.visit(gen.iter)
+            self._bind_target(gen.target)
+            for cond in gen.ifs:
+                self.visit(cond)
+        for part in parts:
+            self.visit(part)
+        self.scopes.pop()
+
+    def visit_ListComp(self, node):
+        self._comp(node, [node.elt])
+
+    visit_SetComp = visit_ListComp
+    visit_GeneratorExp = visit_ListComp
+
+    def visit_DictComp(self, node):
+        self._comp(node, [node.key, node.value])
+
+
+def readonly_expr(code: str) -> bool:
+    """`python -c` 只读表达式白名单：严格 AST 判定，异常/超长/未知节点一律 False。"""
+    text = str(code or "")
+    if not text.strip() or len(text) > MAX_CODE:
+        return False
+    try:
+        tree = ast.parse(text, mode="exec")
+        _ReadOnlyVisitor().visit(tree)
+        return True
+    except (_Reject, SyntaxError, ValueError, RecursionError):
+        return False
+
+
+# ---------------------------------------------------------------- 写目标提取
+
+RO_CALLS = {
+    "print", "len", "sorted", "list", "dict", "set", "tuple", "range",
+    "enumerate", "zip", "map", "filter", "any", "all", "sum", "min", "max",
+    "int", "float", "str", "bool", "round", "abs", "isinstance", "chr", "ord",
+    "repr", "format", "reversed", "slice", "iter", "next", "bytes", "bytearray",
+}
+RO_METHODS = {
+    "get", "keys", "values", "items", "copy", "count", "index", "append",
+    "extend", "insert", "pop", "sort", "reverse", "update", "setdefault",
+    "add", "discard", "union", "intersection", "difference", "split", "rsplit",
+    "splitlines", "strip", "lstrip", "rstrip", "lower", "upper", "title",
+    "capitalize", "startswith", "endswith", "find", "rfind", "replace",
+    "isdigit", "isalpha", "isalnum", "isspace", "join", "format", "encode",
+    "decode", "zfill", "ljust", "rjust", "center", "read_text", "read_bytes",
+    "exists", "is_file", "is_dir", "is_absolute", "is_relative_to", "glob",
+    "rglob", "iterdir", "resolve", "absolute", "expanduser", "joinpath",
+    "with_name", "with_suffix", "as_posix", "as_uri", "stat", "lstat",
+    "group", "groups", "groupdict", "span", "start", "end", "read", "readline",
+    "readlines", "seek", "tell", "isoformat", "strftime", "timestamp",
+    "weekday", "fromisoformat", "now", "today", "get", "load", "loads", "dumps",
+}
+PATH_CTORS = {("pathlib", "Path"), ("pathlib", "PurePath"),
+              ("pathlib", "PurePosixPath"), ("pathlib", "PureWindowsPath")}
+DATA_METHODS = {
+    "read_text", "read_bytes", "read", "readline", "readlines", "decode", "encode",
+    "strip", "lstrip", "rstrip", "replace", "split", "rsplit", "splitlines",
+    "join", "lower", "upper", "format", "dumps", "loads", "get", "keys", "values",
+    "items", "as_posix", "as_uri", "name", "stem", "suffix",
+}
+WRITE_METHODS = {
+    "write_text", "write_bytes", "touch", "mkdir", "unlink", "rmdir",
+    "rename", "replace", "chmod", "symlink_to", "hardlink_to", "link_to",
+}
+FILE_WRITE_METHODS = {"write", "writelines", "truncate"}
+OS_WRITE_FUNCS = {
+    "remove", "unlink", "rmdir", "removedirs", "rename", "renames", "replace",
+    "mkdir", "makedirs", "chmod", "chown", "truncate", "symlink", "link",
+}
+OS_EXEC_FUNCS = {
+    "system", "popen", "fork", "execv", "execve", "execvp", "execvpe",
+    "execl", "execle", "execlp", "execlpe", "spawnl", "spawnle", "spawnv",
+    "spawnve", "spawnvp", "spawnvpe",
+}
+SHUTIL_DEST_FUNCS = {"copy", "copy2", "copyfile", "copytree"}
+SHUTIL_BOTH_FUNCS = {"move", "rmtree"}
+
+
+def _norm(p: str) -> str:
+    return str(p or "").replace("\\", "/")
+
+
+def _join(*parts) -> str:
+    items = [_norm(p) for p in parts if str(p or "")]
+    if not items:
+        return ""
+    out = items[0]
+    for item in items[1:]:
+        out = out.rstrip("/") + "/" + item.lstrip("/")
+    return os.path.normpath(out).replace("\\", "/")
+
+
+class _Analyzer:
+    def __init__(self):
+        self.module_aliases = {}
+        self.from_imports = {}
+        self.env = {}
+        self.targets = []
+        self.unresolved = False
+        self.reasons = []
+
+    # ---- 环境值：("str", s) / ("path", s) / ("derived", root) / ("file",) / ("unknown",)
+    def _env_get(self, name):
+        vals = self.env.get(name)
+        if not vals or len(vals) != 1:
+            return ("unknown",)
+        return next(iter(vals))
+
+    def _env_set(self, name, val):
+        if val[0] == "unknown":
+            self.env[name] = set()
+            return
+        self.env.setdefault(name, set()).add(val)
+
+    def _resolve_name(self, node):
+        if isinstance(node, ast.Name):
+            return self._env_get(node.id)
+        return ("unknown",)
+
+    def _resolve_expr(self, node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return ("str", node.value)
+        if isinstance(node, ast.Name):
+            return self._env_get(node.id)
+        if isinstance(node, ast.Attribute):
+            base = self._resolve_expr(node.value)
+            if base[0] == "path" and node.attr in ("parent",):
+                return ("path", _join(base[1], ".."))
+            return ("unknown",)
+        if isinstance(node, ast.BinOp):
+            left, right = self._resolve_expr(node.left), self._resolve_expr(node.right)
+            if isinstance(node.op, ast.Div) and left[0] in ("path", "str") and right[0] in ("path", "str"):
+                return ("path", _join(left[1], right[1]))
+            if isinstance(node.op, ast.Add) and left[0] == "str" and right[0] == "str":
+                return ("str", left[1] + right[1])
+            return ("unknown",)
+        if isinstance(node, ast.Call):
+            q = self._qualname(node.func)
+            if q in ((None, "open"), ("io", "open")):
+                return ("file",)
+            if q in PATH_CTORS or q in (("os", "path.join"), ("pathlib", "Path")):
+                vals = [self._resolve_expr(a) for a in node.args]
+                if all(v[0] in ("str", "path") for v in vals):
+                    return ("path", _join(*[v[1] for v in vals]))
+                return ("unknown",)
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "joinpath":
+                base = self._resolve_expr(node.func.value)
+                vals = [self._resolve_expr(a) for a in node.args]
+                if base[0] in ("path", "str") and all(v[0] in ("str", "path") for v in vals):
+                    return ("path", _join(base[1], *[v[1] for v in vals]))
+                return ("unknown",)
+            if isinstance(node.func, ast.Attribute) and node.func.attr in (
+                    "resolve", "absolute", "expanduser") and not node.args:
+                base = self._resolve_expr(node.func.value)
+                return base if base[0] == "path" else ("unknown",)
+            if isinstance(node.func, ast.Attribute) and node.func.attr in DATA_METHODS:
+                return ("data",)
+            if isinstance(node.func, ast.Name) and node.func.id == "str" and len(node.args) == 1:
+                v = self._resolve_expr(node.args[0])
+                if v[0] in ("str", "path"):
+                    return ("str", v[1])
+            return ("unknown",)
+        return ("unknown",)
+
+    def _qualname(self, func):
+        if isinstance(func, ast.Name):
+            if func.id in self.from_imports:
+                return self.from_imports[func.id]
+            return (None, func.id)
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            mod = self.module_aliases.get(func.value.id)
+            if mod:
+                return (mod, func.attr)
+        if (isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Attribute)
+                and isinstance(func.value.value, ast.Name)):
+            mod = self.module_aliases.get(func.value.value.id)
+            if mod and func.value.attr == "path":
+                return (mod, "path." + func.attr)
+        return (None, None)
+
+    def _collect_imports(self, tree):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    bound = alias.asname or alias.name.split(".")[0]
+                    self.module_aliases[bound] = alias.name
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                for alias in node.names:
+                    if alias.name != "*":
+                        self.from_imports[alias.asname or alias.name] = (node.module, alias.name)
+
+    def _iter_root(self, node):
+        """若 iterable 是 root.rglob/glob/iterdir 或其 sorted/list 包装，返回 root 值。"""
+        if isinstance(node, ast.Call):
+            fn = node.func
+            if isinstance(fn, ast.Name) and fn.id in ("sorted", "list", "tuple", "set", "reversed"):
+                if node.args:
+                    return self._iter_root(node.args[0])
+            if isinstance(fn, ast.Attribute) and fn.attr in ("rglob", "glob", "iterdir"):
+                base = self._resolve_expr(fn.value)
+                if base[0] == "path":
+                    return ("derived", base[1])
+        return ("unknown",)
+
+    def _learn(self, tree):
+        """多轮传播赋值与循环变量（简单数据流，最多 4 轮至稳定）。"""
+        nodes = list(ast.walk(tree))
+        for _ in range(4):
+            before = {k: set(v) for k, v in self.env.items()}
+            for node in nodes:
+                if isinstance(node, ast.Assign):
+                    val = self._resolve_expr(node.value)
+                    for tgt in node.targets:
+                        if isinstance(tgt, ast.Name):
+                            self._env_set(tgt.id, val)
+                elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                    if isinstance(node.target, ast.Name):
+                        self._env_set(node.target.id, self._resolve_expr(node.value))
+                elif isinstance(node, ast.AugAssign):
+                    if isinstance(node.target, ast.Name):
+                        self._env_set(node.target.id, ("unknown",))
+                elif isinstance(node, ast.For):
+                    root = self._iter_root(node.iter)
+                    if isinstance(node.target, ast.Name):
+                        self._env_set(node.target.id, root)
+                    else:
+                        for tgt in ast.walk(node.target):
+                            if isinstance(tgt, ast.Name):
+                                self._env_set(tgt.id, ("unknown",))
+                elif isinstance(node, ast.With):
+                    for item in node.items:
+                        if (isinstance(item.optional_vars, ast.Name)
+                                and isinstance(item.context_expr, ast.Call)
+                                and self._qualname(item.context_expr.func) in ((None, "open"), ("io", "open"))):
+                            self._env_set(item.optional_vars.id, ("file",))
+            if before == self.env:
+                break
+
+    def _target_of(self, node):
+        val = self._resolve_expr(node)
+        if val[0] in ("str", "path"):
+            return ("path", val[1], False)
+        if val[0] == "derived":
+            return ("wild", val[1], True)
+        return None
+
+    def _add_target(self, node):
+        tgt = self._target_of(node)
+        if tgt is None:
+            self.unresolved = True
+            self.reasons.append("写目标无法静态解析")
+            return
+        self.targets.append(tgt)
+
+    def _add_unresolved(self, reason):
+        self.unresolved = True
+        self.reasons.append(reason)
+
+    def _mode_write(self, call):
+        mode = None
+        if len(call.args) > 1:
+            mode = call.args[1]
+        for kw in call.keywords:
+            if kw.arg == "mode":
+                mode = kw.value
+        if mode is None:
+            return False
+        if isinstance(mode, ast.Constant) and isinstance(mode.value, str):
+            m = mode.value.lower()
+            return any(ch in m for ch in "wax+")
+        return True                      # 模式未知：按潜在写处理
+
+    def _visit_calls(self, tree):
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            self._check_call(node)
+
+    def _check_call(self, call):
+        q = self._qualname(call.func)
+        mod, name = q
+        if mod in ("os",):
+            if name in OS_EXEC_FUNCS:
+                self._add_unresolved("os.%s 执行外部命令" % name)
+                return
+            if name in OS_WRITE_FUNCS:
+                if name in ("rename", "renames", "replace", "symlink", "link"):
+                    for arg in call.args[:2]:
+                        self._add_target(arg)
+                else:
+                    for arg in call.args[:1]:
+                        self._add_target(arg)
+                return
+            if name.startswith("path.") or name in ("path", "getcwd", "listdir", "walk",
+                                                    "stat", "exists", "isfile", "isdir"):
+                return
+            self._add_unresolved("os.%s 未识别" % name)
+            return
+        if mod == "subprocess":
+            self._add_unresolved("subprocess 执行外部命令")
+            return
+        if mod == "shutil":
+            if name in SHUTIL_DEST_FUNCS:
+                if len(call.args) > 1:
+                    self._add_target(call.args[1])
+                else:
+                    self._add_unresolved("shutil.%s 目标缺失" % name)
+                return
+            if name in SHUTIL_BOTH_FUNCS:
+                for arg in call.args[:2]:
+                    self._add_target(arg)
+                return
+            self._add_unresolved("shutil.%s 未识别" % name)
+            return
+        if mod == "sqlite3":
+            if name == "connect" and call.args:
+                val = self._resolve_expr(call.args[0])
+                if val[0] in ("str", "path"):
+                    if val[1] != ":memory:":
+                        self.targets.append(("path", val[1], False))
+                else:
+                    self._add_unresolved("sqlite3.connect 目标无法解析")
+                return
+            self._add_unresolved("sqlite3.%s 未识别" % name)
+            return
+        if mod == "json":
+            if name == "dump":
+                if len(call.args) > 1:
+                    recv = self._resolve_expr(call.args[1])
+                    if recv[0] != "file":
+                        self._add_unresolved("json.dump 目标未知")
+                return
+            if name in ("load", "loads", "dumps"):
+                return
+            self._add_unresolved("json.%s 未识别" % name)
+            return
+        if mod == "io":
+            if name == "open":
+                if self._mode_write(call) and call.args:
+                    self._add_target(call.args[0])
+                return
+            self._add_unresolved("io.%s 未识别" % name)
+            return
+        if mod in ("pathlib",) and name in ("Path", "PurePath", "PurePosixPath", "PureWindowsPath"):
+            return
+        if mod == "builtins" or (mod is None and name in ("open", "eval", "exec", "__import__")):
+            if name == "open":
+                if self._mode_write(call) and call.args:
+                    self._add_target(call.args[0])
+                return
+            if name in ("eval", "exec", "__import__", "compile"):
+                self._add_unresolved("动态执行 %s" % name)
+                return
+        if isinstance(call.func, ast.Attribute):
+            attr = call.func.attr
+            recv = self._resolve_expr(call.func.value)
+            if attr in WRITE_METHODS:
+                if attr == "replace":
+                    if recv[0] in ("data", "str"):
+                        return
+                    if recv[0] not in ("path", "derived"):
+                        self._add_unresolved("replace 目标来源未知")
+                        return
+                self._add_target_from_val(recv)
+                if attr in ("rename", "replace", "symlink_to", "hardlink_to", "link_to") and call.args:
+                    self._add_target(call.args[0])
+                return
+            if attr in FILE_WRITE_METHODS:
+                if recv[0] == "file":
+                    return
+                self._add_unresolved("文件写方法 %s 来源未知" % attr)
+                return
+            if attr == "open":
+                if self._mode_write(call):
+                    self._add_target_from_val(recv)
+                return
+            if attr in RO_METHODS or attr in ("get", "items", "values", "keys"):
+                return
+            self._add_unresolved("未知方法调用：.%s" % attr)
+            return
+        if isinstance(call.func, ast.Name):
+            fname = call.func.id
+            if fname in RO_CALLS:
+                return
+            if fname in self.from_imports:
+                fmod, fattr = self.from_imports[fname]
+                if (fmod, fattr) in PATH_CTORS:
+                    return
+                if fmod == "os" and fattr in OS_WRITE_FUNCS:
+                    for arg in call.args[:1]:
+                        self._add_target(arg)
+                    return
+                if fmod == "os" and fattr in OS_EXEC_FUNCS:
+                    self._add_unresolved("os.%s 执行外部命令" % fattr)
+                    return
+                if fmod in ("json", "re", "math", "datetime", "collections", "itertools", "string"):
+                    return
+                self._add_unresolved("未知导入调用：%s" % fname)
+                return
+            self._add_unresolved("未知函数调用：%s" % fname)
+            return
+        self._add_unresolved("未知调用形式")
+
+    def _add_target_from_val(self, val):
+        if val[0] in ("path", "str"):
+            self.targets.append(("path", val[1], False))
+        elif val[0] == "derived":
+            self.targets.append(("wild", val[1], True))
+        else:
+            self._add_unresolved("写目标无法静态解析")
+
+
+def analyze_script(code: str) -> dict:
+    """分析内联 Python 脚本的写目标；返回 status/targets/unresolved/reason。"""
+    text = str(code or "")
+    if not text.strip() or len(text) > MAX_CODE:
+        return {"status": "unknown", "targets": [], "unresolved": True,
+                "reason": "脚本为空或超长"}
+    try:
+        tree = ast.parse(text, mode="exec")
+    except (SyntaxError, ValueError, RecursionError) as exc:
+        return {"status": "unknown", "targets": [], "unresolved": True,
+                "reason": "无法解析：%s" % exc}
+    an = _Analyzer()
+    an._collect_imports(tree)
+    an._learn(tree)
+    an._visit_calls(tree)
+    if an.unresolved:
+        return {"status": "unknown", "targets": [], "unresolved": True,
+                "reason": "；".join(dict.fromkeys(an.reasons))[:200]}
+    if not an.targets:
+        return {"status": "safe", "targets": [], "unresolved": False, "reason": ""}
+    uniq = []
+    seen = set()
+    for kind, path, wildcard in an.targets:
+        key = (kind, _norm(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append({"kind": kind, "path": _norm(path), "wildcard": wildcard})
+    return {"status": "writes", "targets": uniq, "unresolved": False, "reason": ""}

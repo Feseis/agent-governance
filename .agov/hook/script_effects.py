@@ -25,7 +25,7 @@ ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 AI_DOC_SUBCMDS = {
     "new", "get", "edit", "set", "link", "search", "list", "graph",
     "check", "dump", "load", "backup", "export", "import-md", "brief", "deliver",
-    "promote-pending",
+    "promote-pending", "sync",
 }
 AI_DOC_RO = {"search", "get", "list", "graph", "check", "brief"}
 AI_DOC_WRITE_FIXED = {
@@ -36,6 +36,7 @@ AI_DOC_WRITE_FIXED = {
     "link": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
     "import-md": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
     "deliver": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+    "sync": [".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
     "load": [".agov/docs/docs.db"],
     "backup": [".agov/docs/backup"],
     "search": [".agov/docs/docs.db"],
@@ -59,13 +60,16 @@ CANONICAL = {
     "tools/check_consistency.py": "_plain_read",
     "scripts/verify.py": "_plain_read",
     "scripts/check_knowledge.py": "_plain_read",
+    "scripts/check_all.py": "_check_all_spec",
     "scripts/install.py": "_install_spec",
     "skill/scripts/verify.py": "_plain_read",
     "skill/scripts/check_knowledge.py": "_plain_read",
+    "skill/scripts/check_all.py": "_check_all_spec",
     "skill/scripts/install.py": "_install_spec",
 }
 # 仓库外分发产物脚本：只有位于带产品签名的目录时才认
-PRODUCT_RELS = ("scripts/verify.py", "scripts/check_knowledge.py", "scripts/install.py")
+PRODUCT_RELS = ("scripts/verify.py", "scripts/check_knowledge.py",
+                "scripts/check_all.py", "scripts/install.py")
 # python -m 模块名 → 规范路径（显式清单，不做通配）
 MODULES = {
     # `.agov` 隐藏目录不能作为 Python 包名，`-m agent.*` 模块入口已随目录改名废弃；统一用脚本路径调用
@@ -375,6 +379,17 @@ def _feedback_spec(args: list, env: dict) -> dict:
     return {"cap": "exec", "subcmd": sub}
 
 
+def _check_all_spec(args: list, env: dict) -> dict:
+    """统一校验入口：--verify 会执行条目 verify，仅人工终端/CI；其余按 exec 处理（plan 拒绝）。"""
+    if _help_first(args):
+        return {"cap": "read"}
+    _vals, flags = parse_cli(args, value_flags=("--target", "--skill-dir"),
+                             bool_flags=("--verify",))
+    if flags.get("--verify"):
+        return {"cap": "state", "subcmd": "verify"}
+    return {"cap": "exec"}
+
+
 def _install_spec(args: list, env: dict) -> dict:
     vals, flags = parse_cli(
         args,
@@ -425,6 +440,7 @@ HANDLERS = {
     "_pending_spec": _pending_spec,
     "_proc_guard_spec": _proc_guard_spec,
     "_feedback_spec": _feedback_spec,
+    "_check_all_spec": _check_all_spec,
     "_install_spec": _install_spec,
 }
 

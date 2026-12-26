@@ -13,16 +13,22 @@
 - 来源包：`../agent-governance-installer`（打包产物，安装时按目标仓库自动回填相对路径；移动安装包后重装刷新或手工替换）
 - 来源版本（产物 CHANGELOG 顶部日期）：2026-12-26
 - 规则自检基线：107/107
-- 产物指纹：assets/SNAPSHOT.txt sha256=0867f152fe6c
+- 产物指纹：assets/SNAPSHOT.txt sha256=0876d09d71d2
 - 说明：本页记录最近使用的来源包。组件来源、实际摘要与结果见 `.agov/INSTALLATION.json`，用产物中的 `scripts/verify.py --target . --inventory` 复核。宿主接线定义变更后由人工重新核对信任。
+
+## 给下游 AI：AGENTS.md 工作流对齐
+
+> 安装器不覆盖项目自有的 `AGENTS.md`；工作流口径以只读参考 `.agov/AGENTS.md.template`（上游 `AGENTS.md.template`，随安装/升级刷新）为准。**由下游 AI 阅读参考并更新 `AGENTS.md`，不靠人手工合并。**
+
+已对齐，无需处理（新装按最新模板生成；若手工改过 AGENTS.md，升级后以 `.agov/AGENTS.md.template` 为准复查）。
 
 ## 文件归属
 
 | 归属 | 内容 | 规则 |
 |---|---|---|
-| 上游框架（只读同步） | `.agov/hook/*`、`.agov/docs/` 框架文件（`ai_doc.py`、`retrieval.py`、`status_model.py`、`schema.sql`、`selftest_docs.py`、`view_template.html`、`preview_template.html`）、`.agov/knowledge/README.md`、`.agov/knowledge/_template/`、`.agov/CHANGELOG.md`、`.agov/UPSTREAM.md`（本文件） | 下游不手改；升级由安装包 `scripts/install.py` 覆盖同步；`.agov/hook` 属受保护路径，须在人工终端执行 |
+| 上游框架（只读同步） | `.agov/hook/*`、`.agov/docs/` 框架文件（`ai_doc.py`、`retrieval.py`、`status_model.py`、`schema.sql`、`selftest_docs.py`、`view_template.html`、`preview_template.html`）、`.agov/knowledge/README.md`、`.agov/knowledge/_template/`、`.agov/CHANGELOG.md`、`.agov/UPSTREAM.md`（本文件）、`.agov/AGENTS.md.template`（AGENTS.md 工作流参考） | 下游不手改；升级由安装包 `scripts/install.py` 覆盖同步；`.agov/hook` 属受保护路径，须在人工终端执行 |
 | 安装器维护 | `.trae/hooks.json`、`.codex/hooks.json`、WorkBuddy 用户级 `settings.json`（仓库外）、`.gitignore` 追加项、`.agov/INSTALLATION.json` | 原位合并，保留自定义 hook、其它设置键与项目自己的行；安装清单由安装器写入 |
-| 项目自有 | `AGENTS.md`、`.agov/docs` 数据（`docs.db`、`docs.dump.sql`、`export/`、`.agov/view/` 本地预览默认不入库可重建）、`.agov/knowledge/<库名>/`、`.agov/knowledge/triggers.json`、业务代码 | 下游维护；文档数据经 `.agov/docs/ai_doc.py` 读写 |
+| 项目自有 | `AGENTS.md`（下游维护，工作流口径对照 `.agov/AGENTS.md.template` 由下游 AI 合并更新，不整篇覆盖）、`.agov/docs` 数据（`docs.db`、`docs.dump.sql`、`export/`、`.agov/view/` 本地预览默认不入库可重建）、`.agov/knowledge/<库名>/`、`.agov/knowledge/triggers.json`、业务代码 | 下游维护；文档数据经 `.agov/docs/ai_doc.py` 读写 |
 | 仅上游持有（不入仓库） | `references/`、`使用说明书.md`、`scripts/*.py`、`prompts/`、`tools/`、`evaluation/` | 在本机安装包目录查看 |
 
 ## 升级与反馈
@@ -37,4 +43,5 @@
 ## 相关文档
 
 - 完整共享协议：上游安装包 `references/01-模型与边界.md`、`references/03-文档资产.md`（不随安装入仓库）。
+- AGENTS.md 工作流参考：`.agov/AGENTS.md.template`（随安装刷新；项目自有 `AGENTS.md` 不被覆盖，由下游 AI 对照更新）。
 - 本仓库入口：`AGENTS.md`；版本变更：`.agov/CHANGELOG.md`。

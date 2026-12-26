@@ -22,6 +22,7 @@ try:
     import fs_guard
     import net_guard
     import proc_guard
+    import py_analysis as PA
 except BaseException as _exc:                # 依赖缺失也必须阻塞，不能非零放行
     print("[agent-hook] R-GATE-IMPORT: %s" % _exc, file=sys.stderr)
     sys.exit(2)
@@ -173,12 +174,56 @@ def is_readonly_cmd(cmd: str) -> bool:
     return bool(P.analyze(cmd or "")["all_read"])
 
 
+def _protected_cover(root: str, guards: list, base: str = None) -> str:
+    """目录通配根：根本身受保护，或任一受保护路径落在该根之下。"""
+    hit = C.path_hit_protected(root, guards, base=base)
+    if hit:
+        return hit
+    root_base = base or str(C.repo_root())
+    root_abs = os.path.normcase(os.path.normpath(os.path.abspath(
+        root if os.path.isabs(root) else os.path.join(root_base, root))))
+    for g in guards:
+        gs = str(g)
+        gp = gs if os.path.isabs(gs) else os.path.join(str(C.repo_root()), gs)
+        gv = os.path.normcase(os.path.normpath(os.path.abspath(gp)))
+        if gv == root_abs or gv.startswith(root_abs + os.sep):
+            return gs
+    return ""
+
+
+def _python_protected(seg: dict, guards: list, base: str = None):
+    """内联 Python 脚本的受保护判定：返回 (verdict, hit)。
+
+    verdict 为 py_analysis.analyze_script 结果；status=safe 或写目标全不命中时 hit 为空，
+    调用方应跳过该段的 token/行内扫描（字符串/注释里的受保护路径字样不算写入）；
+    status=unknown 时返回 None，调用方继续原有行内扫描（fail-closed）。
+    """
+    code = seg.get("python_code") or ""
+    if not code:
+        return None, ""
+    verdict = PA.analyze_script(code)
+    status = verdict.get("status")
+    if status == "safe":
+        return verdict, ""
+    if status == "writes":
+        for target in verdict.get("targets") or []:
+            if target.get("wildcard"):
+                hit = _protected_cover(target.get("path", ""), guards, base)
+            else:
+                hit = C.path_hit_protected(target.get("path", ""), guards, base=base)
+            if hit:
+                return verdict, hit
+        return verdict, ""
+    return None, ""
+
+
 def _protected_from_analysis(analysis: dict, guards: list, inline: bool) -> str:
     """按分段判断是否触及受保护路径。
 
     - read 段放行（读源码、诊断命令不算）；
     - write/delete 段只看声明或解析出的真实写/删/移目标（白名单治理脚本只报声明写面）；
-    - exec/eval 段看全部 token；build 下额外对行内代码做路径字样兜底；
+    - exec/eval 段看全部 token；Python 内联脚本先按 AST 实际写目标判定（safe/可解析目标不命中
+      即跳过行内字样扫描，unknown 继续兜底）；build 下非 Python 行内代码做路径字样兜底；
     - unknown 段看全部 token 与写目标。
     """
     for seg in analysis.get("segments") or []:
@@ -193,6 +238,12 @@ def _protected_from_analysis(analysis: dict, guards: list, inline: bool) -> str:
                 if hit:
                     return hit
             continue
+        if cap in ("exec", "eval"):
+            verdict, hit = _python_protected(seg, guards, base)
+            if hit:
+                return hit
+            if verdict is not None:
+                continue
         scan = list(seg.get("all_tokens") or seg.get("tokens") or [])
         scan += list(seg.get("writes") or [])
         for item in scan:
@@ -233,13 +284,20 @@ def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
     bad = next((s for s in segments if s["cap"] != "read"), None)
     cap = bad["cap"] if bad else "unknown"
     shown = _seg_preview(bad, cmd) if bad else cmd[:120]
-    ai_doc_hint = ("ai_doc.py 在 plan 下须用 --read-only 形式，"
-                   "如 ai_doc.py --read-only search 关键词；普通模式会建库/写库，需 build 授权")
+    ai_doc_hint = ("ai_doc.py 在 plan 下须用 --read-only 形式（如 ai_doc.py --read-only search 关键词 "
+                   "或 ai_doc.py --read-only check）；普通模式会建库/写库，需 build 授权")
+    sqlite_hint = ("SQLite 只读查询用 py -3 .agov/hook/sqlite_ro.py --db <库> --sql \"SELECT ...\""
+                   "（URI 只读 + query_only）；直接 sqlite3 与 python -c 里的 sqlite3 不静态放行，属设计拒绝")
     if cap in ("exec", "eval"):
-        hint = ("任意脚本、-c/-m 或命令替换无法静态判定只读，属设计拒绝；"
-                "只读查看用 Read/Grep/白名单命令，需执行请让用户以 do 授权进入 build")
-        if "ai_doc.py" in cmd and "--read-only" not in cmd:
+        hint = ("任意脚本、未知 -c/-m、node -e 或命令替换无法静态判定只读（python -c 仅放行 "
+                "json/re/pathlib 等只读白名单），属设计拒绝；只读查看用 Read/Grep/白名单命令，"
+                "需执行请让用户以 do 授权进入 build")
+        if "sqlite3" in cmd:
+            hint = sqlite_hint
+        elif "ai_doc.py" in cmd and "--read-only" not in cmd:
             hint = ai_doc_hint
+        elif "check_all.py" in cmd:
+            hint = "check_all 会跑编译并写 docs 库，plan 不可用；只读校验用 py -3 .agov/docs/ai_doc.py --read-only check 或 doctor.py"
         return (C.DENY, "R-PLAN-SHELL",
                 "plan 模式下只允许只读命令（非只读段：%s）" % shown[:120], hint)
     if cap == "unknown":
@@ -249,8 +307,7 @@ def _plan_shell_deny(analysis: dict, cmd: str) -> tuple:
         elif "outputencoding" in shown.lower():
             hint = "控制台编码赋值改变会话状态。读取中文文件可预先选 Get-Content -Encoding UTF8，Python 只读入口支持 -X utf8"
         elif "sqlite3" in cmd:
-            hint = ("直接 sqlite3 无法静态保证只读；改用 "
-                    "py -3 .agov/hook/sqlite_ro.py --db <库> --sql \"SELECT ...\"")
+            hint = sqlite_hint
         return (C.DENY, "R-PLAN-SHELL",
                 "plan 模式下只允许只读命令（非只读段：%s）" % shown[:120], hint)
     hint = "写/删操作请让用户以 do 授权进入 build，或改为只读操作"
