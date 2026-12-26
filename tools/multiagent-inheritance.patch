@@ -1,0 +1,151 @@
+diff --git a/.agov/hook/README.md b/.agov/hook/README.md
+index 05bb817..8cbc178 100644
+--- a/.agov/hook/README.md
++++ b/.agov/hook/README.md
+@@ -64,6 +64,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
+    - 已知写/安装命令（gradle 构建、git 写、pip/npm 等依赖安装）→ 拒绝（`R-PLAN-CMD`）；
+    - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only` 或 `--read-only check`；`python -c` 含 sqlite3 提示 `sqlite_ro.py` 用法；`check_all` 提示只读替代；控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；PowerShell 管道别名 `select`（`select Name` / `select -Last 22` / `select -First 10`）仅当参数为只读属性名或 Select-Object 参数时归一为 `select-object` 只读，POSIX `select x in ...; do ... done` 仍按控制流拒绝；PowerShell 括号子表达式 `(...)`/`@(...)` 与属性/索引链（`(Get-ChildItem x).Count`）按内层全只读判 read，方法调用/静态调用/赋值仍拒；拒绝原因附命中分段（控制流段或首个非只读段，截断 120 字符）；
+    - `Agent`/`subagent`/`DeferExecuteTool`/`SendMessage`/`TeamCreate` 等委托类默认放行（plan/build 都可用），子代理内部工具沿用同一会话模式；`mcp__*` 等未知工具仍拒绝（`R-PLAN-UNKNOWN`）。只读工具白名单在 `_common.READ_TOOLS`（含 `tool_search`/`toolsearch` 工具发现与展示类；宿主工具名只加白名单，不按宿主分叉）。
++   - **委托槽（子代理）授权继承**（D-065）：`mode.py set --stdin-json` 收到 `parent_session_id`（或环境变量 `AGENT_GOVERNANCE_PARENT_SESSION`）且不等于自身会话时，槽记 `origin=delegated` + `parent_session_id`，**不按任务文本末词判授权**（子任务文本里的 do 无效，记审计 `R-DELEGATE-NOAUTH`），模式实时跟随父槽：父 build 才 build，父 plan/父槽缺失/循环一律 plan；`effective_slot` 每次实时读父槽，所以父降级子随降、父恢复子随恢复。
+ 8. 删除红线；联网只限制依赖安装/拉取（`pip/npm/apt/git clone|fetch|pull` 等未授权仍拒 `R-NET-NOAUTH`）；HTTP 访问资料（curl/iwr/irm/WebFetch 等）默认放行，写盘/上传按普通写操作处理。
+ 9. 登记长时进程，放行。
+ 
+diff --git a/.agov/hook/_common.py b/.agov/hook/_common.py
+index cdfb370..4abf524 100644
+--- a/.agov/hook/_common.py
++++ b/.agov/hook/_common.py
+@@ -215,6 +215,21 @@ def save_mode(data: dict, session_id: str = None):
+     return data.get("mode", "plan")
+ 
+ 
++def delegated_mode(state: dict, _depth: int = 0) -> str:
++    """委托槽实时跟随父槽：父槽 build 才 build；缺父/父 plan/循环一律 plan。"""
++    if _depth > 4 or not isinstance(state, dict):
++        return "plan"
++    parent = str(state.get("parent_session_id") or "")
++    if not parent:
++        return "plan"
++    pst = load_mode(parent)
++    if not pst:
++        return "plan"
++    if pst.get("origin") == "delegated":
++        return delegated_mode(pst, _depth + 1)
++    return "build" if pst.get("mode") == "build" else "plan"
++
++
+ def effective_slot(session_id: str = "") -> tuple:
+     """本会话槽 vs manual 槽的选择与来源单一真源：返回 (state, source)。
+ 
+@@ -222,6 +237,8 @@ def effective_slot(session_id: str = "") -> tuple:
+     """
+     manual = load_mode(MANUAL_SESSION)
+     sess = load_mode(session_id) if session_id and session_id != MANUAL_SESSION else {}
++    if sess.get("origin") == "delegated":       # 委托槽不能自授权，实时跟随父槽
++        sess = dict(sess, mode=delegated_mode(sess))
+     if not sess:
+         return (manual, "manual") if manual else ({}, "none")
+     if not manual:
+diff --git a/.agov/hook/mode.py b/.agov/hook/mode.py
+index 7ace5e4..0d3894a 100644
+--- a/.agov/hook/mode.py
++++ b/.agov/hook/mode.py
+@@ -263,6 +263,7 @@ def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "
+ def cmd_set(args) -> int:
+     msg = args.msg
+     session = turn = ""
++    parent = ""
+     codex = False
+     via_stdin = bool(getattr(args, "stdin_json", False))
+     cfg = C.load_config()
+@@ -274,6 +275,7 @@ def cmd_set(args) -> int:
+                              source="continuation", mode="unchanged", rule="internal")
+             return C.ALLOW                # 内部续跑消息不改写模式槽、不输出上下文
+         msg = _prompt_of(data)
++        parent = str(data.get("parent_session_id") or "")
+         codex = C.codex_active()
+         if codex:
+             session, turn = C.codex_scope(data, "UserPromptSubmit")
+@@ -285,6 +287,8 @@ def cmd_set(args) -> int:
+         msg = os.environ.get("AGENT_GOVERNANCE_MSG")
+     if msg is None:
+         msg = ""
++    if not parent:
++        parent = str(os.environ.get("AGENT_GOVERNANCE_PARENT_SESSION") or "").strip()
+     mode, rule = classify_detail(msg)
+     change, web = message_profile(msg)
+ 
+@@ -305,6 +309,13 @@ def cmd_set(args) -> int:
+ 
+     stored_session = session if via_stdin else (session or C.MANUAL_SESSION)
+     prev = C.load_mode(stored_session)
++    # 委托槽（子代理）不按任务文本末词判授权，改为继承父槽模式（D-065）
++    delegated = bool(via_stdin and parent and parent != stored_session)
++    if delegated:
++        prompt_mode = mode
++        mode = C.delegated_mode({"parent_session_id": parent})
++        if prompt_mode == "build":
++            rule = "R-DELEGATE-NOAUTH"
+     if (via_stdin and codex and turn and prev.get("turn_id") == turn
+             and prev.get("msg_sha") and prev.get("msg_sha") != C.sha12(msg)):
+         # 同一轮的追加消息（问答工具回复/内部续跑）：不改写授权槽，只提示不授予写权
+@@ -339,10 +350,15 @@ def cmd_set(args) -> int:
+         "turn_id": turn,
+         "authorized_download": download_auth,
+         "context_briefed": briefed,
++        "origin": "delegated" if delegated else "",
++        "parent_session_id": parent if delegated else "",
+     }) or "plan"
+     reason = ""
+-    auth_line = ("授权来源：本条用户消息判定（%s）；问答回复不授予写权限。"
+-                 % ("宿主事件" if via_stdin else "手工设置"))
++    if delegated:
++        auth_line = "授权来源：继承父会话槽（%s）；子任务文本不授予写权限。" % mode
++    else:
++        auth_line = ("授权来源：本条用户消息判定（%s）；问答回复不授予写权限。"
++                     % ("宿主事件" if via_stdin else "手工设置"))
+     C.feedback_write("prompt", cfg=cfg, adapter=C.host_adapter(), host_prompt=bool(via_stdin),
+                      session=C.sha12(session) if session else None,
+                      turn=C.sha12(turn) if turn else None, msg_sha=C.sha12(msg),
+diff --git a/.agov/hook/selftest.py b/.agov/hook/selftest.py
+index 3a125c7..1a3c7dd 100644
+--- a/.agov/hook/selftest.py
++++ b/.agov/hook/selftest.py
+@@ -755,10 +755,12 @@ def _():
+ def _():
+     C.clear_modes()
+ 
+-    def prompt(msg, session=None):
++    def prompt(msg, session=None, parent=None):
+         payload = {"prompt": msg}
+         if session is not None:
+             payload["session_id"] = session
++        if parent is not None:
++            payload["parent_session_id"] = parent
+         old = sys.stdin
+         try:
+             sys.stdin = io.StringIO(json.dumps(payload))
+@@ -786,6 +788,24 @@ def _():
+     eq(decision("sess-a")[0], C.DENY, "A 自己的新消息重判 plan")
+     eq(decision("sess-b")[0], C.ALLOW, "A 重判不影响 B")
+     eq(decision("sess-a")[1], "R-PLAN-WRITE", "A 规则")
++    # 委托槽（子代理）不按任务文本末词授权，实时跟随父槽（D-065）
++    prompt("改一下文件 do", "sess-p")
++    eq(decision("sess-p")[0], C.ALLOW, "父会话 do 授权 build")
++    prompt("评审任务 do", "sess-c", parent="sess-p")
++    eq(decision("sess-c")[0], C.ALLOW, "子会话继承父 build")
++    eq(C.load_mode("sess-c").get("origin"), "delegated", "子槽标 delegated")
++    prompt("普通子任务", "sess-c2", parent="sess-a")
++    eq(decision("sess-c2")[0], C.DENY, "plan 父不因末词 do 授权子")
++    eq(decision("sess-c2")[1], "R-PLAN-WRITE", "子会话仍按 plan 判")
++    eq(C.load_mode("sess-c2").get("mode"), "plan", "子槽不写 build")
++    prompt("评审任务 do", "sess-c3", parent="sess-c2")
++    eq(decision("sess-c3")[0], C.DENY, "孙会话链式继承仍 plan")
++    prompt("现在别做了", "sess-p")
++    eq(decision("sess-c")[0], C.DENY, "父 plan 后子实时降级")
++    prompt("继续做 do", "sess-p")
++    eq(decision("sess-c")[0], C.ALLOW, "父恢复 build 后子随之恢复")
++    prompt("评审任务", "sess-orphan", parent="sess-none")
++    eq(decision("sess-orphan")[0], C.DENY, "父槽缺失 fail-closed plan")
+     C.clear_modes()
+ 
+ 

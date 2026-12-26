@@ -41,7 +41,7 @@ agent-governance：给仓库提供「授权闸门 + 文档资产 + 短索引」�
 
 ## 非常规约定
 
-- 联网默认允许资料访问（HTTP 查询/API，plan/build 均可用），依赖安装/拉取仍需下载授权；`Agent` 等子代理默认放行并继承当前会话 plan/build 模式；受保护路径（`.agov/hook`、`.agov/state`）仍只读，升级由人工终端双击根目录 `release.cmd`（或运行 `tools/release.py`）应用补丁并同步。
+- 联网默认允许资料访问（HTTP 查询/API，plan/build 均可用），依赖安装/拉取仍需下载授权；`Agent`/`subagent` 等子代理默认放行并**继承当前会话 plan/build 模式**（plan 主→plan 子、build 主→build 子），**子任务文本不授予写权限**（记审计 R-DELEGATE-NOAUTH）；受保护路径（`.agov/hook`、`.agov/state`）仍只读，升级由人工终端双击根目录 `release.cmd`（或运行 `tools/release.py`）应用补丁并同步。
 - 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`.agov/hook`、`.agov/state`）对 agent 只读，修改走人工维护流程——**源仓库自举与升级同样走人工终端**：改 `.agov/hook` 由人工终端把补丁放 `tools/*.patch` 后运行 `tools/release.py`（自动应用并清理，校验/重建产物/更新宿主/提交源仓库与产物仓库）或人工编辑，`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 只做 `--only docs` 与文档数据。
 - 发布产物单向生成：先改源仓库，每次更新完成且 `tools/ci.py` 全过后自动运行 `tools/package.py --to ..\agent-governance-installer --commit` 重建产物、核对 `SNAPSHOT` 并提交/推送产物仓库（无需另轮确认），不反向同步；目标项目（包括实验项目 fall）与 agent-governance 彼此独立，用户把产物目录复制到目标仓库根目录并双击 `install.cmd` 安装/升级（产物根带 `README.md` 人读导航与 `AGENTS.md` AI 薄索引），见 `docs/使用说明书.md` §7.4。
 - 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 107；文档回归 46）；任何更新都统一更新全部宿主（含 pi），新增宿主直接进全宿主清单。

@@ -129,11 +129,17 @@ export default function agentGovernance(pi: any): void {
 		if (!root) return undefined;
 		if (event?.source === "extension") return undefined; // 扩展注入的消息不重判
 		const session = sessionOf(ctx);
+		// 子代理血缘（D-065）：子 pi 进程由 subagent 扩展 spawn 时继承本进程环境变量，
+		// 因此 env 里的 session 不等于自身 session 时即为父会话；子进程随后把自己写回 env。
+		const inherited = String(process.env.AGENT_GOVERNANCE_SESSION_ID || "");
+		const parent = inherited && inherited !== session ? inherited : "";
 		const res = await runHook(root, "mode.py", ["set", "--stdin-json"], {
 			hook_event_name: "UserPromptSubmit",
 			session_id: session,
 			prompt: event?.text || "",
+			parent_session_id: parent,
 		});
+		if (session) process.env.AGENT_GOVERNANCE_SESSION_ID = session;
 		let injected = "";
 		if (res.code === 0 && res.stdout.trim()) {
 			try {
