@@ -80,6 +80,21 @@ def host_coverage(root) -> list:
     return out
 
 
+# 四宿主多代理（子任务）血缘能力矩阵：只列已实测/待探针/未知，不推断（D-065，T-053）
+MULTIAGENT_MATRIX = (
+    ("pi", "已实测", "env AGENT_GOVERNANCE_SESSION_ID → parent_session_id → delegated 槽"),
+    ("codex", "待探针", "存在 SubagentStart 事件；父会话/子代理标识字段未知"),
+    ("workbuddy", "待探针", "模板仅 UserPromptSubmit/PreToolUse；父子血缘字段未知"),
+    ("trae", "待探针", "模板缺 SubagentStart/PostToolUse；父子血缘字段未知"),
+)
+
+
+def multiagent_matrix() -> list:
+    """返回四宿主多代理血缘能力矩阵（宿主, 证据状态, 说明）。"""
+    return list(MULTIAGENT_MATRIX)
+
+
+
 def prompt_evidence(slots, now, window):
     """仅报告宿主标记的消息槽，旧槽与手工槽不能证明宿主已接通。"""
     times = [s["ts"] for s in slots if s.get("host_prompt") is True
@@ -447,6 +462,8 @@ def main() -> int:
                          "files": len(feedback_mod.event_files()),
                          "events": len(feedback_mod.load_events(since))},
             "coverage_notes": host_coverage(C.repo_root()), "evidence": evidence,
+            "multiagent": [{"host": h, "state": st, "detail": d}
+                            for h, st, d in multiagent_matrix()],
             "commands": ["python -X utf8 .agov/hook/doctor.py --stats --denies",
                          "python -X utf8 .agov/hook/doctor.py --feedback",
                          "python -X utf8 .agov/hook/pending.py list"],
@@ -520,6 +537,9 @@ def main() -> int:
         _line("宿主覆盖", coverage[0])
         for note in coverage[1:]:
             _line("", note)
+    _line("多代理", "；".join("%s=%s" % (h, st) for h, st, _ in multiagent_matrix()))
+    for host, state, detail in multiagent_matrix():
+        _line("", "%s：%s（%s）" % (host, state, detail))
 
     manual = C.load_mode(C.MANUAL_SESSION)
     slots = C.list_modes()

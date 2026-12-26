@@ -361,7 +361,10 @@ def _python_exec_spec(args: list, cwd: str = None, env: dict = None,
     rel = E.resolve_script(script, cwd)
     if not rel:
         return {"cap": "exec"}
-    return E.dispatch(rel, rest, env or {}) or {"cap": "exec"}
+    env2 = dict(env or {})
+    if cwd and not env2.get("_cwd"):
+        env2["_cwd"] = cwd
+    return E.dispatch(rel, rest, env2) or {"cap": "exec"}
 
 
 AWK_VALUE_FLAGS = {"-v", "--assign", "-F", "--field-separator"}
@@ -1192,6 +1195,15 @@ def _segment_residual_readonly(seg: dict, depth: int = 0) -> bool:
             if getattr(t, "is_dynamic", lambda: False)():
                 return False
         return True
+    if verb == "if":
+        m = re.match(r"(?is)^\s*if\s*\((.*?)\)\s*\{(.*)\}\s*$", raw)
+        if m:
+            cond, body = m.group(1).strip(), m.group(2).strip()
+            if not _residual_text_readonly(cond, seg.get("cwd"), seg.get("env"), depth):
+                return False
+            inner = body.strip().strip("{}").strip()
+            return True if not inner else _residual_text_readonly(
+                inner, seg.get("cwd"), seg.get("env"), depth)
     if verb in (CF_HEADER_CMD_WORDS | CF_BODY_WORDS):
         rest = _strip_first_word(raw)
         if not rest.strip():
@@ -1230,7 +1242,8 @@ def build_target_allowed(target: str, base: str = None, guards: list = None) -> 
     else:
         abs_path = os.path.normpath(os.path.join(work, flat))
     low = os.path.normcase(abs_path)
-    broot = _build_root_abs()
+    broot = os.path.normcase(os.path.normpath(
+        os.path.join(str(C.governed_root(work)), "build")))
     return low.startswith(broot + os.sep)
 
 

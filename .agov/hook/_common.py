@@ -55,6 +55,23 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def governed_root(cwd: str = None) -> Path:
+    """从 cwd 向上找含 .agov/hook/gate.py 的受治理仓库根；找不到回退本 hook 的仓库根。
+
+    用于下游仓库场景（命令已 cd 到另一个已装治理的仓库）：build/ 白名单与下游
+    ai_doc.py 身份判定都按“那段命令自己的仓库根”算，而不是本 hook 所在仓库。
+    """
+    start = Path(cwd) if cwd else repo_root()
+    try:
+        cur = start.expanduser().resolve()
+    except OSError:
+        return repo_root()
+    for cand in [cur, *cur.parents]:
+        if (cand / ".agov" / "hook" / "gate.py").is_file():
+            return cand
+    return repo_root()
+
+
 def _git_state_dir(root: Path):
     """优先放进 git 目录：不进版本库，且每个 worktree 各自独立。"""
     dot = root / ".git"

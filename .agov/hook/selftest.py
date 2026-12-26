@@ -1116,7 +1116,7 @@ def _():
         'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=ro\')"',
         'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=ro\', uri=True); c.execute(\'DELETE FROM t\')"',
         'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=ro\', uri=True); c.execute(\'SELECT 1; DROP TABLE t\')"',
-        'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=ro\', uri=True); c.execute(\'PRAGMA journal_mode\')"',
+        'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=ro\', uri=True); c.execute(\'PRAGMA journal_mode=WAL\')"',
     )
     for cmd in write_bad:
         code, rule, _, hint = gate.decide(
@@ -2603,11 +2603,16 @@ def _():
         "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro')\"",
         "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro', uri=True); c.execute('DELETE FROM t')\"",
         "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro', uri=True); c.execute('SELECT 1; DROP TABLE t')\"",
-        "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro', uri=True); c.execute('PRAGMA journal_mode')\"",
+        "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro', uri=True); c.execute('PRAGMA journal_mode=WAL')\"",
     ):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, "非只读 sqlite python -c 仍拒：%s" % cmd)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command":
+         "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro', uri=True); c.execute('PRAGMA journal_mode')\""}},
+        mode="plan")
+    eq(code, C.ALLOW, "只读 PRAGMA 在 mode=ro 连接下放行：%s" % rule)
 
 
 @case("77 doctor 过滤/指纹统计与挂起项展示，pending 摘要无损短标签")
@@ -3364,6 +3369,12 @@ def _():
     event = {"session_id": "host-session", "turn_id": "turn", "tool_use_id": "call",
              "hook_event_name": "PreToolUse", "tool_name": "Bash"}
     eq(C.codex_scope(event, "PreToolUse"), ("codex:host-session", "turn"))
+    # 四宿主多代理血缘矩阵：pi 已实测；其余标待探针，不推断（D-065/T-053）
+    matrix = {h: st for h, st, _ in doctor.multiagent_matrix()}
+    eq(set(matrix), {"pi", "codex", "workbuddy", "trae"}, "矩阵覆盖四宿主")
+    eq(matrix.get("pi"), "已实测", "pi 已实测")
+    for host in ("codex", "workbuddy", "trae"):
+        eq(matrix.get(host), "待探针", "%s 待探针" % host)
     eq(C.codex_scope({**event, "turn_id": ""}, "PreToolUse"), ("", ""))
     with patch.dict(os.environ, {"AGENT_GOVERNANCE_HOST": "1", "AGENT_GOVERNANCE_ADAPTER": "codex"}):
         first = C.event_metadata(event, "policy")

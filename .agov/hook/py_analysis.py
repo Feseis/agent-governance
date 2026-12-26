@@ -36,6 +36,17 @@ RO_MODULE_ATTRS = {
                "hexdigits", "octdigits", "punctuation", "printable", "whitespace"},
     "subprocess": {"run", "check_output"},
     "sqlite3": {"connect"},
+    "os": {"path", "getcwd", "listdir", "sep", "name"},
+}
+
+# 二级模块的只读属性（如 os.path.getsize）：必须显式列名，不按前缀猜
+RO_DOTTED_ATTRS = {
+    ("os", "path"): {
+        "abspath", "basename", "commonpath", "commonprefix", "dirname",
+        "exists", "getatime", "getctime", "getmtime", "getsize", "isabs",
+        "isdir", "isfile", "islink", "ismount", "join", "lexists", "normcase",
+        "normpath", "realpath", "relpath", "samefile", "split", "splitext",
+    },
 }
 
 RO_SAFE_ATTRS = {
@@ -84,6 +95,15 @@ SQL_FORBIDDEN_RE = re.compile(
 SQL_REPLACE_INTO_RE = re.compile(r"(?i)\breplace\s+into\b")
 SQLITE_RO_URI_RE = re.compile(r"(?i)[?&]mode=ro(?:&|$)")
 SQLITE_BAD_MODE_RE = re.compile(r"(?i)[?&]mode=(?!ro(?:&|$))[^&]*")
+# 只读 PRAGMA 白名单：无赋值、无括号赋值；写型 PRAGMA 与未列入的一律拒
+SQL_PRAGMA_RO = {
+    "journal_mode", "page_count", "page_size", "freelist_count",
+    "schema_version", "user_version", "integrity_check", "quick_check",
+    "table_info", "table_xinfo", "table_list", "index_list", "index_info",
+    "index_xinfo", "foreign_key_list", "database_list", "compile_options",
+    "collation_list", "function_list", "module_list", "pragma_list",
+}
+SQL_PRAGMA_STMT_RE = re.compile(r"(?is)^\s*pragma\s+([a-z_][a-z0-9_]*)\s*(?:\([^()]*\))?\s*;?\s*$")
 
 
 def _sql_readonly(text) -> bool:
@@ -94,6 +114,9 @@ def _sql_readonly(text) -> bool:
     for line in s.splitlines():
         if line.strip().startswith("."):
             return False
+    pm = SQL_PRAGMA_STMT_RE.match(s)
+    if pm:
+        return "=" not in s and pm.group(1).lower() in SQL_PRAGMA_RO
     if not SQL_START_RE.match(s):
         return False
     if ";" in s:
@@ -328,6 +351,14 @@ class _ReadOnlyVisitor(ast.NodeVisitor):
             mod = self.module_aliases[node.value.id]
             if attr not in RO_MODULE_ATTRS.get(mod, set()):
                 raise _Reject("模块 %s 不允许属性：%s" % (mod, attr))
+            return None
+        if (isinstance(node.value, ast.Attribute)
+                and isinstance(node.value.value, ast.Name)
+                and node.value.value.id in self.module_aliases):
+            mod = self.module_aliases[node.value.value.id]
+            allowed = RO_DOTTED_ATTRS.get((mod, node.value.attr), set())
+            if attr not in allowed:
+                raise _Reject("模块 %s.%s 不允许属性：%s" % (mod, node.value.attr, attr))
             return None
         if self._sqlite_kind(node.value) and attr in (
                 "description", "rowcount", "execute", "cursor",

@@ -170,6 +170,37 @@ def _repo_root_norm() -> str:
     return _lower(str(C.repo_root()))
 
 
+def _governed_roots(cwd: str = None) -> list:
+    """cwd 向上找到的受治理仓库根（含 .agov/hook/gate.py，且非本 hook 自身仓库）。"""
+    out = []
+    cur = cwd or str(C.repo_root())
+    try:
+        cur = os.path.abspath(cur)
+    except Exception:
+        return out
+    own = _repo_root_norm()
+    for _ in range(12):
+        if os.path.isfile(os.path.join(cur, ".agov", "hook", "gate.py")):
+            if _lower(cur) != own:
+                out.append(_lower(cur))
+            break
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return out
+
+
+def _product_signature(path: str) -> bool:
+    """同产品签名：脚本文本含 agent-governance 标记（防同名影子脚本冒充）。"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return False
+    return "agent-governance" in text and "ai_doc" in text.lower()
+
+
 def resolve_script(script_path: str, cwd: str = None) -> str:
     """把解释器脚本路径解析为规范相对路径；认不出返回空串。
 
@@ -193,6 +224,12 @@ def resolve_script(script_path: str, cwd: str = None) -> str:
             rel = real_low[len(prefix):]
             if rel in CANONICAL:
                 return rel
+        for g in _governed_roots(cwd):
+            if real_low.startswith(g.rstrip("/") + "/"):
+                rel = real_low[len(g) + 1:]
+                if rel == ".agov/docs/ai_doc.py" and _product_signature(real):
+                    return rel          # 下游受治理仓库的同产品 ai_doc.py（按产品签名认）
+                break
         for rel in PRODUCT_RELS:
             if real_low == rel or real_low.endswith("/" + rel):
                 product = os.path.dirname(os.path.dirname(real))
@@ -295,8 +332,9 @@ def _help_first(args: list) -> bool:
     return False
 
 
-def _docs_db_present() -> bool:
-    return (C.repo_root() / ".agov" / "docs" / "docs.db").is_file()
+def _docs_db_present(env: dict = None) -> bool:
+    root = C.governed_root((env or {}).get("_cwd")) if (env or {}).get("_cwd") else C.repo_root()
+    return (root / ".agov" / "docs" / "docs.db").is_file()
 
 
 def _ai_doc_spec(args: list, env: dict) -> dict:
@@ -329,7 +367,7 @@ def _ai_doc_spec(args: list, env: dict) -> dict:
         _vals, flags = parse_cli(sub_args, bool_flags=("--verify",))
         if flags["--verify"]:
             return {"cap": "state", "subcmd": sub}   # 执行条目内命令，仅人工终端/CI
-        if _docs_db_present():
+        if _docs_db_present(env):
             return {"cap": "read", "subcmd": sub}    # 库已存在：不建库，可按只读放行
         return {"cap": "write", "targets": [".agov/docs/docs.db"], "subcmd": sub}
     if sub in AI_DOC_WRITE_FIXED:
