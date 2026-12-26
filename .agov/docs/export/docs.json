@@ -93,11 +93,11 @@
     }
   },
   "stats": {
-    "total": 102,
-    "active": 100,
+    "total": 103,
+    "active": 101,
     "effective": 62,
-    "pending": 13,
-    "todos": 13,
+    "pending": 14,
+    "todos": 14,
     "completed": 16,
     "held": 9,
     "held_all": 9,
@@ -107,11 +107,11 @@
       "decision": 61,
       "manual": 1,
       "spec": 1,
-      "todo": 39
+      "todo": 40
     },
     "by_status": {
       "生效": 62,
-      "待办": 13,
+      "待办": 14,
       "已完成": 16,
       "搁置": 9,
       "已废弃": 2
@@ -130,7 +130,7 @@
       "todo": {
         "已完成": 16,
         "已废弃": 1,
-        "待办": 13,
+        "待办": 14,
         "搁置": 9
       }
     }
@@ -9887,6 +9887,47 @@
         {
           "rev": 1,
           "ts": "2026-12-26T18:04:32",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-040",
+      "kind": "todo",
+      "title": "pi 宿主实机探针验收（trust 后 plan 拒绝 / do 放行 / host=true 审计）",
+      "status": "待办",
+      "seq": 40,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "skill/assets/hooks/pi.ts;.pi/extensions/agent-governance.ts",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "由人工在 pi 中验收接线：信任当前项目（.pi/extensions 需 project trust）并 /reload 或重启，按 .agov/hook/README.md「宿主工具覆盖检查」逐项探针 read/grep/find/ls/tool_search 放行、write/edit/bash/powershell 在 plan 拒绝且 audit.jsonl 记 host=true 与 adapter=pi、codemode/mcp__* 在 plan 按未知拒绝；并记录 pi 版本的工具有无未触发 tool_call 的缺口。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "python .agov/hook/doctor.py 显示 pi 覆盖提醒；plan 下写文件被 R-PLAN-WRITE 拒绝且审计有 host=true、auth.adapter=pi；消息末词 do 后写同一文件放行；下一条普通消息回落 plan；探针结果回填 .agov/hook/README.md「宿主工具覆盖检查」pi 行或记 blocked-check。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T19:39:52",
           "op": "create"
         }
       ]
