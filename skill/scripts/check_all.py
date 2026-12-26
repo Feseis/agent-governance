@@ -149,9 +149,9 @@ def main() -> int:
 
     verify = HERE / "verify.py"
     if verify.is_file():
-        checks.append(("verify.py", [verify, "--target", target]))
+        checks.append(("verify.py（安装/形态）", [verify, "--target", target]))
     else:
-        checks.append(("verify.py", None, "未找到 scripts/verify.py"))
+        checks.append(("verify.py（安装/形态）", None, "未找到 scripts/verify.py"))
 
     extra, extra_error = project_checks(target)
     for name, command, timeout in extra:
@@ -184,9 +184,14 @@ def main() -> int:
         if name == "ai_doc check":
             for line in lines:
                 if "未执行" in line and "verify" in line:
-                    print("NOTE  %-*s  %s" % (width, "ai_doc verify", line))
+                    print("NOTE  %-*s  %s" % (width, "ai_doc 条目 verify", line))
                     break
     print("\n汇总：通过 %d / 失败 %d / 跳过 %d" % (passed, failed, skipped))
+    if args.verify:
+        print("口径：verify.py（安装/形态）与 ai_doc 条目 verify（本次 --verify 已执行）分开计数。")
+    else:
+        print("口径：verify.py（安装/形态）与 ai_doc 条目 verify 命令分开；"
+              "条目 verify 默认不执行，由人工终端/CI 加 --verify。")
     return 1 if failed else 0
 
 

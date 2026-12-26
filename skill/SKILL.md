@@ -80,7 +80,7 @@ python .agov/docs/ai_doc.py --read-only brief  # 会话启动视图，可按需�
 python scripts/check_all.py --target .     # 下游统一校验入口（缺项显式跳过；自动跑 .agov/checks.json 项目检查）
 ```
 
-`ai_doc.py check --verify` 与 `check_all.py --verify` 会执行条目内 verify 命令，与 `mode.py set/reset`、`proc_guard record/clear` 同属 `R-STATE-WRITE`，由人工终端/CI 执行。
+`ai_doc.py check --verify` 与 `check_all.py --verify` 会执行条目内 verify 命令，与 `mode.py set/reset`、`proc_guard record/clear` 同属 `R-STATE-WRITE`，由人工终端/CI 执行；`check_all` 输出把 `verify.py（安装/形态）` 与 `ai_doc 条目 verify` 分开计数并给口径行。
 
 再做一次行为验收：发一条**不授权**的改文件请求，应被拒（`R-PLAN-WRITE`）；在消息末尾加 `do`（或 `/do`）再发，应放行。
 

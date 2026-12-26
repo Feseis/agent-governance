@@ -1,0 +1,637 @@
+diff --git a/.agov/hook/README.md b/.agov/hook/README.md
+index 322f363..983db55 100644
+--- a/.agov/hook/README.md
++++ b/.agov/hook/README.md
+@@ -21,8 +21,8 @@
+ | `mode.py` | 末词判定（去尾空白后末词独立 `do` 或 `/do` → build，其余 plan；`todo`/`undo`/`do。` 不算标记；不做否定/问句/引号/围栏/长文本判断）、写会话槽、首轮 brief 摘要与按需的 `triggers.json` 触发摘要注入（`UserPromptSubmit`：首轮/改动类/检索类/build 注入，纯问答后续轮省略）；全文扫描改动词与路径/文件类型；WorkBuddy 适配：`UserPromptSubmit` 用 `workbuddy:<sid>` 会话槽（无 `turn_id`，不绑轮次），`is_internal_continuation=true` 的内部续跑消息不改写槽、不输出上下文；`classify`/`explain` 只读诊断；触发摘要委托 `trigger_digest.py`；`hint` 为可注入短约束，`note` 仅人读不注入；上下文按消息分层：plan 纯问答只留最小约束（问答确认≠授权+验证档），改动类加结构判定契约，检索类加外搜提醒，build 恒全量；判定头说明宿主默认模式不参与判定并引导用户用「… do」回复；交付可见性提醒（声称界面/编辑器可见须核对入口可达与目标可见） | 用户消息到达时 |
+ | `trigger_digest.py` | 触发摘要单一预算渲染器（mode/doctor/check_knowledge 共用）：固定骨架（全部库 id + 精简尾注）后按优先级分配预算，hint 均衡水位分配（完整/截断 `…`/极少预算时显式省略并记录），再填 scope/actions/entry；返回 `text` 与 hint 覆盖元数据 | 被 mode/doctor/check_knowledge import |
+ | `pending.py` | 会话挂起账本（状态目录 `pending.jsonl`）：`proposed`（plan 阶段待转正暂存，build 用 `ai_doc.py promote-pending` 转 T-xxx；旧 `todo` 兼容映射）/延后取舍/占位/限制/上游框架缺陷/被阻塞验证；plan 可用 `add`/`list`，`resolve`（须非空 `--ref`）/`drop` 仅 build，build 不新增 `proposed`/`todo`（`R-PENDING-PROPOSED`）；锁诊断区分打开失败（权限/占用，不可重试）与锁竞争超时（可重试）并保留 errno/winerror；摘要预算内优先全文，放不下改全部 `P-xxx[kind]` 短标签不丢编号 | 发现遗留/阻塞项或收尾时 |
+-| `cmd_policy.py` | 命令分析：委托 `shell_lex` 分段/分词/重定向，动词 → 能力（read/write/delete/state/exec/eval/unknown）与写/删目标；`python -c` 交 `py_analysis.readonly_expr` 严格白名单、`awk` 保守只读（`-i inplace` 按 write） | 被 gate / fs_guard import |
+-| `py_analysis.py` | Python 内联脚本静态分析：`readonly_expr`（AST 严格只读白名单：json/re/math/datetime/pathlib/collections/itertools/string 只读属性与只读方法，open 仅只读模式；拒绝 os/sqlite3/json.dump/写方法/dunder/getattr/动态调用）与 `analyze_script`（提取写/执行目标，供 build 受保护路径判定；未知写/执行返回 unknown 交回行内扫描） | 被 cmd_policy / gate import |
++| `cmd_policy.py` | 命令分析：委托 `shell_lex` 分段/分词/重定向，动词 → 能力（read/write/delete/state/exec/eval/unknown）与写/删目标；`python -c` 交 `py_analysis.readonly_expr` 严格白名单、`awk` 保守只读（合并所有 `-e/--source` 程序后扫描；`-i inplace` 按 write；`-f`/`-l`/未知 `-` 选项拒绝） | 被 gate / fs_guard import |
++| `py_analysis.py` | Python 内联脚本静态分析：`readonly_expr`（AST 严格只读白名单：json/re/math/datetime/pathlib/collections/itertools/string 只读属性与只读方法，open 仅只读模式；拒绝 os/sqlite3/json.dump/写方法/dunder/getattr/动态调用）与 `analyze_script`（提取写/执行目标，解析 `Path.cwd()`/`Path(".")`/`os.getcwd()` 等动态根；unknown 只返回写/执行 sink 及其传递赋值里的 `risk_literals`，供 gate 按实际写目标判定，不再扫全文） | 被 cmd_policy / gate import |
+ | `gate.py` | 总闸：mode + 工具 + 命令能力；build 下 Python 内联脚本先按 AST 实际写目标判受保护路径（仅字符串/注释含受保护字样不算写入，unknown 回退行内扫描） | 每次工具调用前 |
+ | `fs_guard.py` | 删除红线：只允许显式点名具体文件（可一次多个，禁目录/通配/递归/受保护） | 被 gate 调用 |
+ | `net_guard.py` | 下载与依赖拉取红线 | 被 gate 调用 |
+@@ -47,7 +47,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
+ 1. 事件里没有工具名 → 拒绝（`R-GATE-NOEVENT`）。
+ 2. 只读工具 → 放行。带动作语义的宿主工具（如 `Schedule`）只放行白名单 action（`get`/`list`），其余按写工具；动作缺失按未知处理。
+ 3. 命令分析（`cmd_policy.analyze`）：按引号感知分段，剥离重定向与空设备（`/dev/null`、`nul`），得到每段能力：
+-   - `read`：只读动词/子命令（文件查看、git 只读子命令含 `check-ignore`、PowerShell 只读 cmdlet、`javap`、`xargs` 后接只读白名单命令、`ForEach-Object` 脚本块内全部只读、`awk` 无写/管道/system 的保守只读、`python -c` 命中 `py_analysis` 严格只读白名单、白名单治理脚本等）；
++   - `read`：只读动词/子命令（文件查看、git 只读子命令含 `check-ignore`、PowerShell 只读 cmdlet、`javap`、`xargs` 后接只读白名单命令、`ForEach-Object` 脚本块内全部只读、`awk` 合并全部 `-e/--source` 程序后无写/管道/system 的保守只读、`python -c` 命中 `py_analysis` 严格只读白名单、白名单治理脚本等）；
+    - `write`：显式写/变更命令、写向真实文件的重定向、只读动词的写出口（`sort -o`、`uniq <in> <out>`、`xxd in outfile`、`git --output`、`awk -i inplace`）；
+    - `delete`：删除类动词；
+    - `state`：治理脚本写状态/改模式或执行条目命令（`mode.py set/reset`、`proc_guard check/record/clear`、`ai_doc check --verify`、`check_all --verify`）；
+@@ -58,7 +58,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
+ 4. 状态写判定（所有模式）：命中 `state` 段即拒（`R-STATE-WRITE`），状态与条目 verify 只由宿主事件、人工终端或 CI 管理。
+ 5. 未解析写目标判定：`write` 段的写目标含变量动态展开、通配或命令替换时拒（`R-UNRESOLVED-TARGET`），原因指出动词与未解析目标片段；同命令内 `VAR=字面量` / PowerShell `$var = 字面量` 可静态传播。heredoc/here-string 数据区不当作写目标；PowerShell `-Value`/`-Encoding` 等选项值与 `{...}`/`@(...)`/`@{...}`/类型字面量等表达式不作为写目标（`Set-Content -Path x -Value "{@(...)[$i]}"` 放行，`-Path $ROOT/x` 仍拒）；`bash <<EOF` 等交给解释器执行的正文仍保留受保护路径行内扫描；plan 下含数据区的命令维持 fail-closed（`R-PLAN-SHELL`）。
+ 5b. 挂起账本写限制：build 下 `pending.py add --kind proposed|todo` 拒绝（`R-PENDING-PROPOSED`），跨轮待办直接 `ai_doc.py new --kind todo` 或 `promote-pending`；plan 仍可登记 `proposed`。
+-6. 受保护路径判定（所有模式）：只读段永远放行；`write`/`delete` 段只看声明或解析出的真实写入/删除/移动目标；`exec`/`eval`/`unknown` 段看命令里的路径参数（build 下 `exec`/`eval` 另做行内路径字样兜底）。Python 内联脚本（`python -c` / `python - <<EOF`）在 build 下先交 `py_analysis.analyze_script` 按实际写目标判定：无写或写目标均可静态解析且不命中受保护路径（含通配根覆盖判断）即跳过行内字样扫描，字符串/注释里的受保护路径不算写入；存在无法解析的写/执行时回退原有行内扫描（fail-closed），真写受保护路径仍拒。路径按 realpath 比较，覆盖 `..`、反斜杠、盘符、大小写、8.3 短名与符号链接/junction。命中即拒（`R-PLAN-PROTECTED` / `R-PROTECTED`）。`protected_paths` 配置优先：即使对白名单脚本，真实写目标落在受保护范围仍拒。plan 下含控制流（`for/while/if` 等）的命令先归因 `R-PLAN-SHELL`（控制流提示），不再被循环头/体里的路径字样误判 `R-PLAN-PROTECTED`；build 下仍保留受保护路径 token 兜底。
++6. 受保护路径判定（所有模式）：只读段永远放行；`write`/`delete` 段只看声明或解析出的真实写入/删除/移动目标；`exec`/`eval`/`unknown` 段看命令里的路径参数（build 下 `exec`/`eval` 另做行内路径字样兜底）。Python 内联脚本（`python -c` / `python - <<EOF`）在 build 下先交 `py_analysis.analyze_script(code, cwd=分段工作目录)` 按实际写目标判定：解析 `Path.cwd()`/`Path(".")`/`os.getcwd()` 等动态根；无写、写目标可解析、或可解析脚本的 unknown sink 传递出的字符串均不命中受保护路径（含通配根覆盖判断）即跳过行内字样扫描，字符串/注释/无关替换数据里的受保护路径不算写入；仅脚本为空/超长/语法错误等无法解析时回退原有行内扫描（fail-closed），真写受保护路径与未知 sink 内受保护字面量仍拒。路径按 realpath 比较，覆盖 `..`、反斜杠、盘符、大小写、8.3 短名与符号链接/junction。命中即拒（`R-PLAN-PROTECTED` / `R-PROTECTED`）。`protected_paths` 配置优先：即使对白名单脚本，真实写目标落在受保护范围仍拒。plan 下含控制流（`for/while/if` 等）的命令先归因 `R-PLAN-SHELL`（控制流提示），不再被循环头/体里的路径字样误判 `R-PLAN-PROTECTED`；build 下仍保留受保护路径 token 兜底。
+ 7. plan 模式下：
+    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
+    - 已知写/安装命令（gradle 构建、git 写、pip/npm 等依赖安装）→ 拒绝（`R-PLAN-CMD`）；
+@@ -84,7 +84,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
+ - 补丁式写工具（Codex `apply_patch`）：从补丁文本的 `*** Add|Update|Delete File:` 与 `*** Move to:` 取真实写/删目标，按目标判定受保护路径与删除红线；只对名字含 `patch` 的工具生效，`Write/Edit` 正文里出现补丁文本不算目标。
+ 
+ `audit.jsonl` 的 `cmd` 摘要写入前会脱敏（`token/password/secret/api-key`、URL 查询参数、`Authorization`/`Bearer` 值 → `***`），再截断 200 字符；feedback 的 `policy` 事件另存 `reason`、`hint`、`tool_kind`、`cmd_full` 与 `cmd_len`（`cmd_digest` 兼容保留）。每条记录带 `rules` 规则层指纹（`.agov/hook/*.py` 内容哈希前 12 位），与 `doctor` 输出的「规则指纹」比对可区分升级前旧记录与当前规则层缺陷；复盘用 `doctor.py --stats [--since TS] [--rules 指纹]`（含按规则/规则指纹/日期/指纹×规则分布，读 `audit.1.jsonl`+`audit.jsonl` 两代）与 `doctor.py --denies [--since TS] [--rules 指纹] [--last N] [--group]`（`--group` 按规则/指纹/命令形态聚合并标出只读命令误拒候选，`--json` 输出结构化结果）；默认输出列出挂起项数量、陈旧项（>7 天）与前 5 条。
+-静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed）；Python 内联脚本（`python -c` / `python - <<EOF`）在 build 下先按 AST 实际写目标判受保护路径（仅字符串/注释含受保护字样不算写入；无法解析的写/执行回退行内扫描 fail-closed），其他解释器执行时保留受保护路径行内扫描；PowerShell `ForEach-Object` 脚本块仅在块内命令全部只读时放行（跨管道断开的 `{... | ...}` 先合并再判定），其他 PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；`xargs` 仅后接只读白名单命令时放行；对抗式绕过请用 OS/容器沙箱。
++静态命令解析的已知边界：heredoc/here-string 正文按数据区屏蔽（不作为写目标/重定向；plan 仍 fail-closed）；Python 内联脚本（`python -c` / `python - <<EOF`）在 build 下先按 AST 实际写目标判受保护路径（解析 cwd 动态根；unknown 只查写/执行 sink 及其传递赋值里的受保护字面量；注释/无关替换数据不算写入；仅无法解析脚本时回退行内扫描 fail-closed），其他解释器执行时保留受保护路径行内扫描；PowerShell `ForEach-Object` 脚本块仅在块内命令全部只读时放行（跨管道断开的 `{... | ...}` 先合并再判定），其他 PowerShell 脚本块、变量间接拼接等无法完全静态判定，按 fail-closed 处理或受限于字符串扫描；`xargs` 仅后接只读白名单命令时放行；对抗式绕过请用 OS/容器沙箱。
+ `ai_doc.py` 在 plan 下只放行 `--read-only` 形式（如 `--read-only check`、`--read-only search`）；非 `--read-only` 的只读子命令在 build 放行。
+ `scripts/verify.py`、`scripts/check_knowledge.py` 属诊断脚本，放行；`python -c` 仅命中 `py_analysis.readonly_expr` 严格白名单（只读模块/只读方法/只读 open）才在 plan 放行；`node -e`、未知 `python -m`、任意自定义脚本、`sh -c` 不静态判定为只读（设计拒绝，需进入 build）。
+ 网络策略：资料访问（curl/wget/Invoke-WebRequest/iwr/irm 等只读请求，含外网）默认放行，plan/build 都可用（写盘 `-o`/`-OutFile`、上传/POST 按写操作判定）；依赖安装与拉取仍需 `--allow-download` 或 `allow_network`。`gh` 仅只读子命令（auth status、repo/pr/issue/release/run view|list）、`node --version`、`du`、`tasklist` 等纳入只读白名单。
+diff --git a/.agov/hook/cmd_policy.py b/.agov/hook/cmd_policy.py
+index dc87075..9cbd8ae 100644
+--- a/.agov/hook/cmd_policy.py
++++ b/.agov/hook/cmd_policy.py
+@@ -294,15 +294,39 @@ AWK_PIPE_RE = re.compile(r"\|\s*getline\b|\|\s*\"|\"\s*\|\s*getline")
+ 
+ 
+ def _awk_spec(args: list, env: dict = None) -> dict:
+-    """awk 保守只读：program 不含写/管道/system 时按 read；-i inplace 按 write。"""
++    """awk 保守只读：合并所有 -e/--source 程序后扫描；未知选项与扩展加载一律拒绝。
++
++    白名单选项：-F/--field-separator、-v/--assign、-e/--source（可多个，含贴写与 = 形式）、
++    --、-i inplace（按 write）；-f/--file、-l/--load、非 inplace 的 -i 与其它未知 - 选项 → unknown。
++    """
+     raw = [strip_quotes(a) for a in args]
+-    program, operands, inplace = None, [], False
++    programs, operands = [], []
++    inplace = False
++    saw_source = False
++    end_opts = False
+     i = 0
++
++    def take_value(pos):
++        return raw[pos + 1] if pos + 1 < len(raw) else None
++
+     while i < len(raw):
+         a = raw[i]
+         low = a.lower()
+-        if low in ("-f", "--file"):
++        if end_opts:
++            if not saw_source and not programs:
++                programs.append(a)
++            else:
++                operands.append(a)
++            i += 1
++            continue
++        if a == "--":
++            end_opts = True
++            i += 1
++            continue
++        if low in ("-f", "--file") or low.startswith("--file="):
+             return {"cap": "unknown"}          # 程序来自文件，无法静态判定
++        if low in ("-l", "--load") or low.startswith("--load="):
++            return {"cap": "unknown"}          # 扩展加载
+         if low in ("-i", "--include"):
+             if i + 1 < len(raw) and raw[i + 1].lower() == "inplace":
+                 inplace = True
+@@ -313,29 +337,45 @@ def _awk_spec(args: list, env: dict = None) -> dict:
+             inplace = True
+             i += 1
+             continue
+-        if low in AWK_VALUE_FLAGS:
++        if low in ("-e", "--source"):
++            val = take_value(i)
++            if val is None:
++                return {"cap": "unknown"}
++            programs.append(val)
++            saw_source = True
+             i += 2
+             continue
+-        if low.startswith("--assign=") or low.startswith("--field-separator="):
++        if low.startswith("--source="):
++            programs.append(a.split("=", 1)[1])
++            saw_source = True
+             i += 1
+             continue
+-        if low.startswith("-v") and len(a) > 2:
++        if a.startswith("-e") and len(a) > 2:
++            programs.append(a[2:])
++            saw_source = True
+             i += 1
+             continue
+-        if low.startswith("-F") and len(a) > 2:
++        if low in AWK_VALUE_FLAGS:
++            if take_value(i) is None:
++                return {"cap": "unknown"}
++            i += 2
++            continue
++        if low.startswith("--assign=") or low.startswith("--field-separator="):
+             i += 1
+             continue
+-        if low.startswith("-"):
++        if (a.startswith("-v") and len(a) > 2) or (a.startswith("-F") and len(a) > 2):
+             i += 1
+             continue
+-        if program is None:
+-            program = a
++        if low.startswith("-"):
++            return {"cap": "unknown"}          # 未知选项（含 -W/-M/-b 等）一律拒绝
++        if not saw_source and not programs:
++            programs.append(a)
+         else:
+             operands.append(a)
+         i += 1
+-    if program is None:
++    if not programs:
+         return {"cap": "unknown"}
+-    text = str(program)
++    text = "\n".join(str(p) for p in programs)
+     if (AWK_UNSAFE_RE.search(text) or AWK_PRINT_REDIR_RE.search(text)
+             or ">>" in text or AWK_PIPE_RE.search(text)):
+         return {"cap": "unknown"}
+diff --git a/.agov/hook/gate.py b/.agov/hook/gate.py
+index 3ac65dc..c542a9d 100644
+--- a/.agov/hook/gate.py
++++ b/.agov/hook/gate.py
+@@ -191,17 +191,36 @@ def _protected_cover(root: str, guards: list, base: str = None) -> str:
+     return ""
+ 
+ 
++def _risk_literal_hit(literals: list, guards: list, base: str = None) -> str:
++    """写/执行 sink 传递出的字符串里是否含受保护路径（与行内扫描同口径）。"""
++    for item in literals or []:
++        text = str(item or "")
++        if not text:
++            continue
++        hit = C.path_hit_protected(text, guards, base=base)
++        if hit:
++            return hit
++        low = text.replace("\\", "/").lower()
++        for g in guards:
++            gs = str(g).replace("\\", "/").lower().strip("/")
++            if not gs:
++                continue
++            if re.search(re.escape(gs) + r"(?=$|[/'\s\"])", low):
++                return str(g)
++    return ""
++
++
+ def _python_protected(seg: dict, guards: list, base: str = None):
+     """内联 Python 脚本的受保护判定：返回 (verdict, hit)。
+ 
+-    verdict 为 py_analysis.analyze_script 结果；status=safe 或写目标全不命中时 hit 为空，
+-    调用方应跳过该段的 token/行内扫描（字符串/注释里的受保护路径字样不算写入）；
+-    status=unknown 时返回 None，调用方继续原有行内扫描（fail-closed）。
++    verdict 为 py_analysis.analyze_script 结果；status=safe / writes / 可解析 unknown
++    都按实际写目标或 sink 传递出的字符串判定，命中即拒、未命中即跳过 token/行内扫描；
++    只有脚本为空/超长/语法错误等无法解析的情况返回 None，继续原有行内扫描（fail-closed）。
+     """
+     code = seg.get("python_code") or ""
+     if not code:
+         return None, ""
+-    verdict = PA.analyze_script(code)
++    verdict = PA.analyze_script(code, cwd=base)
+     status = verdict.get("status")
+     if status == "safe":
+         return verdict, ""
+@@ -214,6 +233,8 @@ def _python_protected(seg: dict, guards: list, base: str = None):
+             if hit:
+                 return verdict, hit
+         return verdict, ""
++    if verdict.get("parsed"):
++        return verdict, _risk_literal_hit(verdict.get("risk_literals"), guards, base)
+     return None, ""
+ 
+ 
+@@ -222,8 +243,8 @@ def _protected_from_analysis(analysis: dict, guards: list, inline: bool) -> str:
+ 
+     - read 段放行（读源码、诊断命令不算）；
+     - write/delete 段只看声明或解析出的真实写/删/移目标（白名单治理脚本只报声明写面）；
+-    - exec/eval 段看全部 token；Python 内联脚本先按 AST 实际写目标判定（safe/可解析目标不命中
+-      即跳过行内字样扫描，unknown 继续兜底）；build 下非 Python 行内代码做路径字样兜底；
++    - exec/eval 段看全部 token；Python 内联脚本先按 AST 实际写目标判定（safe/可解析目标/sink 传递
++      字符串不命中即跳过行内字样扫描，仅语法错误等无法解析时兜底）；build 下非 Python 行内代码做路径字样兜底；
+     - unknown 段看全部 token 与写目标。
+     """
+     for seg in analysis.get("segments") or []:
+diff --git a/.agov/hook/py_analysis.py b/.agov/hook/py_analysis.py
+index 39d9745..0b010df 100644
+--- a/.agov/hook/py_analysis.py
++++ b/.agov/hook/py_analysis.py
+@@ -415,14 +415,25 @@ def _join(*parts) -> str:
+ 
+ 
+ class _Analyzer:
+-    def __init__(self):
++    def __init__(self, cwd=None):
+         self.module_aliases = {}
+         self.from_imports = {}
+         self.env = {}
+         self.targets = []
++        self.sink_nodes = []
++        self.assign_nodes = {}
++        self.cwd = cwd or os.getcwd()
+         self.unresolved = False
+         self.reasons = []
+ 
++    def _is_path_class(self, node):
++        if isinstance(node, ast.Name):
++            return self.from_imports.get(node.id) in PATH_CTORS
++        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
++            mod = self.module_aliases.get(node.value.id)
++            return (mod, node.attr) in PATH_CTORS
++        return False
++
+     # ---- 环境值：("str", s) / ("path", s) / ("derived", root) / ("file",) / ("unknown",)
+     def _env_get(self, name):
+         vals = self.env.get(name)
+@@ -462,7 +473,18 @@ class _Analyzer:
+             q = self._qualname(node.func)
+             if q in ((None, "open"), ("io", "open")):
+                 return ("file",)
++            if (isinstance(node.func, ast.Attribute) and node.func.attr in ("cwd", "home")
++                    and not node.args and self._is_path_class(node.func.value)):
++                return ("path", self.cwd if node.func.attr == "cwd" else os.path.expanduser("~"))
++            if q == ("os", "getcwd") and not node.args:
++                return ("path", self.cwd)
++            if q in (("os", "path.abspath"), ("os", "path.realpath")) and node.args:
++                v = self._resolve_expr(node.args[0])
++                if v[0] in ("str", "path"):
++                    return ("path", v[1])
+             if q in PATH_CTORS or q in (("os", "path.join"), ("pathlib", "Path")):
++                if not node.args:
++                    return ("path", ".")
+                 vals = [self._resolve_expr(a) for a in node.args]
+                 if all(v[0] in ("str", "path") for v in vals):
+                     return ("path", _join(*[v[1] for v in vals]))
+@@ -527,8 +549,42 @@ class _Analyzer:
+                     return ("derived", base[1])
+         return ("unknown",)
+ 
++    def _collect_assignments(self, tree):
++        """记录变量赋值/循环来源，供 unknown 回退时做 sink 级传递分析。"""
++        for node in ast.walk(tree):
++            if isinstance(node, ast.Assign):
++                for tgt in node.targets:
++                    for name in self._target_names(tgt):
++                        self.assign_nodes.setdefault(name, []).append(node.value)
++            elif isinstance(node, ast.AnnAssign) and node.value is not None:
++                for name in self._target_names(node.target):
++                    self.assign_nodes.setdefault(name, []).append(node.value)
++            elif isinstance(node, ast.AugAssign):
++                for name in self._target_names(node.target):
++                    self.assign_nodes.setdefault(name, []).append(node)
++            elif isinstance(node, ast.For):
++                for name in self._target_names(node.target):
++                    self.assign_nodes.setdefault(name, []).append(node.iter)
++            elif isinstance(node, ast.With):
++                for item in node.items:
++                    for name in self._target_names(item.optional_vars):
++                        self.assign_nodes.setdefault(name, []).append(item.context_expr)
++
++    def _target_names(self, target):
++        if target is None:
++            return []
++        if isinstance(target, ast.Name):
++            return [target.id]
++        if isinstance(target, (ast.Tuple, ast.List)):
++            out = []
++            for elt in target.elts:
++                out.extend(self._target_names(elt))
++            return out
++        return []
++
+     def _learn(self, tree):
+         """多轮传播赋值与循环变量（简单数据流，最多 4 轮至稳定）。"""
++        self._collect_assignments(tree)
+         nodes = list(ast.walk(tree))
+         for _ in range(4):
+             before = {k: set(v) for k, v in self.env.items()}
+@@ -569,7 +625,13 @@ class _Analyzer:
+             return ("wild", val[1], True)
+         return None
+ 
++    def _record_sink(self, *nodes):
++        for node in nodes:
++            if node is not None:
++                self.sink_nodes.append(node)
++
+     def _add_target(self, node):
++        self._record_sink(node)
+         tgt = self._target_of(node)
+         if tgt is None:
+             self.unresolved = True
+@@ -577,7 +639,8 @@ class _Analyzer:
+             return
+         self.targets.append(tgt)
+ 
+-    def _add_unresolved(self, reason):
++    def _add_unresolved(self, reason, *nodes):
++        self._record_sink(*nodes)
+         self.unresolved = True
+         self.reasons.append(reason)
+ 
+@@ -606,7 +669,7 @@ class _Analyzer:
+         mod, name = q
+         if mod in ("os",):
+             if name in OS_EXEC_FUNCS:
+-                self._add_unresolved("os.%s 执行外部命令" % name)
++                self._add_unresolved("os.%s 执行外部命令" % name, call)
+                 return
+             if name in OS_WRITE_FUNCS:
+                 if name in ("rename", "renames", "replace", "symlink", "link"):
+@@ -619,23 +682,23 @@ class _Analyzer:
+             if name.startswith("path.") or name in ("path", "getcwd", "listdir", "walk",
+                                                     "stat", "exists", "isfile", "isdir"):
+                 return
+-            self._add_unresolved("os.%s 未识别" % name)
++            self._add_unresolved("os.%s 未识别" % name, call)
+             return
+         if mod == "subprocess":
+-            self._add_unresolved("subprocess 执行外部命令")
++            self._add_unresolved("subprocess 执行外部命令", call)
+             return
+         if mod == "shutil":
+             if name in SHUTIL_DEST_FUNCS:
+                 if len(call.args) > 1:
+                     self._add_target(call.args[1])
+                 else:
+-                    self._add_unresolved("shutil.%s 目标缺失" % name)
++                    self._add_unresolved("shutil.%s 目标缺失" % name, call)
+                 return
+             if name in SHUTIL_BOTH_FUNCS:
+                 for arg in call.args[:2]:
+                     self._add_target(arg)
+                 return
+-            self._add_unresolved("shutil.%s 未识别" % name)
++            self._add_unresolved("shutil.%s 未识别" % name, call)
+             return
+         if mod == "sqlite3":
+             if name == "connect" and call.args:
+@@ -644,27 +707,27 @@ class _Analyzer:
+                     if val[1] != ":memory:":
+                         self.targets.append(("path", val[1], False))
+                 else:
+-                    self._add_unresolved("sqlite3.connect 目标无法解析")
++                    self._add_unresolved("sqlite3.connect 目标无法解析", call.args[0])
+                 return
+-            self._add_unresolved("sqlite3.%s 未识别" % name)
++            self._add_unresolved("sqlite3.%s 未识别" % name, call)
+             return
+         if mod == "json":
+             if name == "dump":
+                 if len(call.args) > 1:
+                     recv = self._resolve_expr(call.args[1])
+                     if recv[0] != "file":
+-                        self._add_unresolved("json.dump 目标未知")
++                        self._add_unresolved("json.dump 目标未知", call.args[1])
+                 return
+             if name in ("load", "loads", "dumps"):
+                 return
+-            self._add_unresolved("json.%s 未识别" % name)
++            self._add_unresolved("json.%s 未识别" % name, call)
+             return
+         if mod == "io":
+             if name == "open":
+                 if self._mode_write(call) and call.args:
+                     self._add_target(call.args[0])
+                 return
+-            self._add_unresolved("io.%s 未识别" % name)
++            self._add_unresolved("io.%s 未识别" % name, call)
+             return
+         if mod in ("pathlib",) and name in ("Path", "PurePath", "PurePosixPath", "PureWindowsPath"):
+             return
+@@ -674,7 +737,7 @@ class _Analyzer:
+                     self._add_target(call.args[0])
+                 return
+             if name in ("eval", "exec", "__import__", "compile"):
+-                self._add_unresolved("动态执行 %s" % name)
++                self._add_unresolved("动态执行 %s" % name, call)
+                 return
+         if isinstance(call.func, ast.Attribute):
+             attr = call.func.attr
+@@ -684,24 +747,24 @@ class _Analyzer:
+                     if recv[0] in ("data", "str"):
+                         return
+                     if recv[0] not in ("path", "derived"):
+-                        self._add_unresolved("replace 目标来源未知")
++                        self._add_unresolved("replace 目标来源未知", call.func.value, *call.args)
+                         return
+-                self._add_target_from_val(recv)
++                self._add_target_from_val(recv, call.func.value)
+                 if attr in ("rename", "replace", "symlink_to", "hardlink_to", "link_to") and call.args:
+                     self._add_target(call.args[0])
+                 return
+             if attr in FILE_WRITE_METHODS:
+                 if recv[0] == "file":
+                     return
+-                self._add_unresolved("文件写方法 %s 来源未知" % attr)
++                self._add_unresolved("文件写方法 %s 来源未知" % attr, call.func.value, *call.args)
+                 return
+             if attr == "open":
+                 if self._mode_write(call):
+-                    self._add_target_from_val(recv)
++                    self._add_target_from_val(recv, call.func.value)
+                 return
+             if attr in RO_METHODS or attr in ("get", "items", "values", "keys"):
+                 return
+-            self._add_unresolved("未知方法调用：.%s" % attr)
++            self._add_unresolved("未知方法调用：.%s" % attr, call)
+             return
+         if isinstance(call.func, ast.Name):
+             fname = call.func.id
+@@ -716,45 +779,84 @@ class _Analyzer:
+                         self._add_target(arg)
+                     return
+                 if fmod == "os" and fattr in OS_EXEC_FUNCS:
+-                    self._add_unresolved("os.%s 执行外部命令" % fattr)
++                    self._add_unresolved("os.%s 执行外部命令" % fattr, call)
+                     return
+                 if fmod in ("json", "re", "math", "datetime", "collections", "itertools", "string"):
+                     return
+-                self._add_unresolved("未知导入调用：%s" % fname)
++                self._add_unresolved("未知导入调用：%s" % fname, call)
+                 return
+-            self._add_unresolved("未知函数调用：%s" % fname)
++            self._add_unresolved("未知函数调用：%s" % fname, call)
+             return
+-        self._add_unresolved("未知调用形式")
++        self._add_unresolved("未知调用形式", call)
+ 
+-    def _add_target_from_val(self, val):
++    def _add_target_from_val(self, val, node=None):
++        if node is not None:
++            self._record_sink(node)
+         if val[0] in ("path", "str"):
+             self.targets.append(("path", val[1], False))
+         elif val[0] == "derived":
+             self.targets.append(("wild", val[1], True))
+         else:
+-            self._add_unresolved("写目标无法静态解析")
++            self.unresolved = True
++            self.reasons.append("写目标无法静态解析")
+ 
++    def risk_literals(self) -> list:
++        """unknown 回退：只收集写/执行 sink 表达式及其传递赋值里的字符串字面量。"""
++        out = []
++        seen_names = set()
+ 
+-def analyze_script(code: str) -> dict:
+-    """分析内联 Python 脚本的写目标；返回 status/targets/unresolved/reason。"""
++        def collect(node):
++            if node is None:
++                return
++            val = self._resolve_expr(node)
++            if val[0] in ("str", "path"):
++                out.append(val[1])
++            for sub in ast.walk(node):
++                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
++                    if sub.id in seen_names:
++                        continue
++                    seen_names.add(sub.id)
++                    for expr in self.assign_nodes.get(sub.id, []):
++                        collect(expr)
++                elif isinstance(sub, ast.Constant) and isinstance(sub.value, (str, bytes)):
++                    text = sub.value.decode("utf-8", "ignore") if isinstance(sub.value, bytes) else sub.value
++                    out.append(text)
++                elif isinstance(sub, (ast.BinOp, ast.JoinedStr, ast.Call)):
++                    val2 = self._resolve_expr(sub)
++                    if val2[0] in ("str", "path"):
++                        out.append(val2[1])
++
++        for node in self.sink_nodes:
++            collect(node)
++        return list(dict.fromkeys(x for x in out if x))
++
++
++def analyze_script(code: str, cwd: str = None) -> dict:
++    """分析内联 Python 脚本的写目标；返回 status/targets/unresolved/reason。
++
++    parsed=True 的 unknown 附带 risk_literals（仅来自写/执行 sink 及其传递赋值），
++    调用方据此按实际写目标判定，不再扫描无关注释/替换数据里的受保护字样。
++    """
+     text = str(code or "")
+     if not text.strip() or len(text) > MAX_CODE:
+         return {"status": "unknown", "targets": [], "unresolved": True,
+-                "reason": "脚本为空或超长"}
++                "reason": "脚本为空或超长", "parsed": False, "risk_literals": []}
+     try:
+         tree = ast.parse(text, mode="exec")
+     except (SyntaxError, ValueError, RecursionError) as exc:
+         return {"status": "unknown", "targets": [], "unresolved": True,
+-                "reason": "无法解析：%s" % exc}
+-    an = _Analyzer()
++                "reason": "无法解析：%s" % exc, "parsed": False, "risk_literals": []}
++    an = _Analyzer(cwd=cwd)
+     an._collect_imports(tree)
+     an._learn(tree)
+     an._visit_calls(tree)
+     if an.unresolved:
+         return {"status": "unknown", "targets": [], "unresolved": True,
+-                "reason": "；".join(dict.fromkeys(an.reasons))[:200]}
++                "reason": "；".join(dict.fromkeys(an.reasons))[:200],
++                "parsed": True, "risk_literals": an.risk_literals()}
+     if not an.targets:
+-        return {"status": "safe", "targets": [], "unresolved": False, "reason": ""}
++        return {"status": "safe", "targets": [], "unresolved": False,
++                "reason": "", "parsed": True, "risk_literals": []}
+     uniq = []
+     seen = set()
+     for kind, path, wildcard in an.targets:
+@@ -763,4 +865,5 @@ def analyze_script(code: str) -> dict:
+             continue
+         seen.add(key)
+         uniq.append({"kind": kind, "path": _norm(path), "wildcard": wildcard})
+-    return {"status": "writes", "targets": uniq, "unresolved": False, "reason": ""}
++    return {"status": "writes", "targets": uniq, "unresolved": False,
++            "reason": "", "parsed": True, "risk_literals": []}
+diff --git a/.agov/hook/selftest.py b/.agov/hook/selftest.py
+index 13b9cae..89e261f 100644
+--- a/.agov/hook/selftest.py
++++ b/.agov/hook/selftest.py
+@@ -940,6 +940,70 @@ def _():
+         mode="build")
+     eq(code, C.DENY, "无法解析的脚本写/执行仍走行内扫描")
+     eq(rule, "R-PROTECTED", "unknown 回退行内扫描规则")
++    # 动态根路径：Path.cwd() 可解析，写 .agov/knowledge 且替换数据含受保护字样应放行
++    heredoc_cwd = (
++        "py -3 - <<'PY'\n"
++        "from pathlib import Path\n"
++        "root = Path.cwd()\n"
++        "pairs = [(b'.agov/hook', b'.agov/hook')]\n"
++        "for p in sorted((root / '.agov/knowledge').rglob('*')):\n"
++        "    if p.is_file():\n"
++        "        b = p.read_bytes()\n"
++        "        nb = b.replace(pairs[0][0], pairs[0][1])\n"
++        "        if nb != b:\n"
++        "            p.write_bytes(nb)\n"
++        "PY\n")
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand", "tool_input": {"command": heredoc_cwd}}, mode="build")
++    eq(code, C.ALLOW, "Path.cwd() 动态根写 .agov/knowledge 且替换数据含受保护字样应放行: %s" % rule)
++    # 未知动态根（Path(__file__)）+ 仅注释/替换数据含受保护字样：sink 级判定放行
++    heredoc_dyn_ok = (
++        "py -3 - <<'PY'\n"
++        "from pathlib import Path\n"
++        "# 说明：替换数据里提到 .agov/hook，但实际只写 notes.txt\n"
++        "base = Path(__file__).resolve().parent\n"
++        "target = base / 'notes.txt'\n"
++        "pairs = [(b'.agov/hook', b'.agov/hook')]\n"
++        "target.write_text('x')\n"
++        "PY\n")
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand", "tool_input": {"command": heredoc_dyn_ok}}, mode="build")
++    eq(code, C.ALLOW, "未知动态根但 sink 不含受保护路径应放行: %s" % rule)
++    # 未知动态根 + 写目标含受保护字面量：仍拒
++    heredoc_dyn_bad = (
++        "py -3 - <<'PY'\n"
++        "from pathlib import Path\n"
++        "base = Path(__file__).resolve().parent\n"
++        "(base / '.agov/hook/evil.txt').write_text('x')\n"
++        "PY\n")
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand", "tool_input": {"command": heredoc_dyn_bad}}, mode="build")
++    eq(code, C.DENY, "未知动态根拼受保护字面量仍拒")
++    eq(rule, "R-PROTECTED", "未知动态根规则")
++    # 变量别名把受保护路径带进 sink：仍拒
++    heredoc_alias_bad = (
++        "py -3 - <<'PY'\n"
++        "from pathlib import Path\n"
++        "p = '.agov/hook'\n"
++        "base = Path(__file__).resolve().parent\n"
++        "(base / p / 'evil.txt').write_text('x')\n"
++        "PY\n")
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand", "tool_input": {"command": heredoc_alias_bad}}, mode="build")
++    eq(code, C.DENY, "变量别名把受保护路径带进写目标仍拒")
++    eq(rule, "R-PROTECTED", "变量别名规则")
++    # 通配根覆盖受保护目录（Path('.')）：仍拒
++    heredoc_root_bad = (
++        "py -3 - <<'PY'\n"
++        "from pathlib import Path\n"
++        "for p in sorted(Path('.').rglob('*')):\n"
++        "    if p.is_file():\n"
++        "        p.write_text('x')\n"
++        "PY\n")
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand", "tool_input": {"command": heredoc_root_bad}}, mode="build")
++    eq(code, C.DENY, "通配根覆盖受保护目录仍拒")
++    eq(rule, "R-PROTECTED", "通配根规则")
+ 
+ 
+ @case("50 任意执行在 plan 拒绝且提示设计原因，command 替换仍拒")
+@@ -988,13 +1052,19 @@ def _():
+     if "sqlite_ro.py" not in hint or "--db" not in hint:
+         raise AssertionError("python -c sqlite3 应提示 sqlite_ro.py 用法：%s" % hint)
+     # awk 保守只读：简单程序放行，写/管道/system 拒绝
+-    for cmd in ("awk '{print $1}' file.txt", "awk -F, '{if ($1 > 5) print $2}' f.csv"):
++    for cmd in ("awk '{print $1}' file.txt", "awk -F, '{if ($1 > 5) print $2}' f.csv",
++                "awk -e '{print $1}' -e '{print $2}' f.txt",
++                "awk -- '{print $1}' f.txt", "awk --source '{print $1}' f.txt"):
+         code, rule, _, _ = gate.decide(
+             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+     for cmd in ("awk -i inplace '{print}' f.txt", "awk 'BEGIN{system(\"x\")}' f.txt",
+                 "awk '{print $1 > \"out\"}' f.txt", "awk '{print $1 | \"sh\"}' f.txt",
+-                "awk -f prog.awk f.txt"):
++                "awk -f prog.awk f.txt",
++                "awk -e '{print $1}' -e 'BEGIN{system(\"x\")}' f.txt",
++                "awk -e '{print > \"out\"}' f.txt",
++                "awk -l ext '{print}' f.txt", "awk --load=ext '{print}' f.txt",
++                "awk -x '{print}' f.txt", "awk -e"):
+         code, rule, _, _ = gate.decide(
+             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+         eq(code, C.DENY, "%s -> %s" % (cmd, rule))

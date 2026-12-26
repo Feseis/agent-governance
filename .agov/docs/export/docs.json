@@ -5369,6 +5369,12 @@
           "kind": "验证",
           "heading": "验证",
           "body": "验证档 T1：补丁在临时副本 git apply --check/apply 通过，selftest.py 107/107（扩展用例 30/49/50/56/57/68/76/105/106 断言，用例数保持 107）；selftest_docs.py 41/41（用例 40 扩展 --section-file/--from-file -/sync）；check_consistency.py PASS；build_whatis.py --check PASS 且页面 JS 样例 13/13；tools/ci.py 在应用补丁的临时副本全通过（含临时安装与 check_all）。"
+        },
+        {
+          "seq": 4,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-26 复核补丁 tools/feedback-2026-12-26b.patch（人工终端 release.cmd 应用）：① py_analysis 解析 Path.cwd()/Path(\".\")/os.getcwd() 等动态根；analyze_script 对可解析脚本的 unknown 返回写/执行 sink 及其传递赋值的 risk_literals，gate 据此按实际写目标判定，不再整段扫 raw（注释/无关替换数据里的受保护字样不再误伤；sink 含受保护字面量/变量别名/exec 仍拒；语法错误等无法解析仍回退行内扫描）；selftest 补 Path.cwd()、Path(__file__) 未知根、变量别名、Path(\".\") 通配根正反例（107/107）。② cmd_policy._awk_spec 合并所有 -e/--source（含贴写与 = 形式）程序后统一扫描，拒绝 -f/-l/--load/非 inplace 的 -i/未知 - 选项与缺值；selftest 补多 -e/--source/--/-l/未知选项用例。③ check_all 输出标签改为 verify.py（安装/形态）与 ai_doc 条目 verify，汇总后固定输出口径行；references/04、使用说明书、SKILL 补 .agov/checks.json 示例与口径说明；fall 是否创建 .agov/checks.json 由下游项目决定。验证：补丁在临时副本 apply --check/apply 通过，selftest 107/107、selftest_docs 41/41、check_consistency、build_whatis --check、tools/ci.py 全通过（含临时安装 verify 29/29 与 check_all 口径输出）。"
         }
       ],
       "outgoing": [],
@@ -5400,6 +5406,11 @@
           "rev": 2,
           "ts": "2026-12-26T14:15:37",
           "op": "status"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-26T15:12:57",
+          "op": "update"
         }
       ]
     },
@@ -9625,6 +9636,12 @@
           "kind": "验收",
           "heading": "验收",
           "body": "扩展变量/容器/函数调用的写目标跟踪或提供受控声明；保持真写受保护路径与未知写 fail-closed；补 selftest 正反例并同步 README"
+        },
+        {
+          "seq": 3,
+          "kind": "进展",
+          "heading": "进展",
+          "body": "2026-12-26 进展：py_analysis 已解析 Path.cwd()/Path(\".\")/os.getcwd() 动态根；unknown 不再整段扫 raw，改为只查写/执行 sink 及其传递赋值的受保护字面量（注释/无关替换数据放行，sink 内受保护字面量/变量别名/exec 仍拒，无法解析脚本回退行内扫描）；selftest 已补动态根正反例。剩余：任意未知变量/函数调用返回值的路径仍无法完全静态解析，保持待办观察真实误伤再补。"
         }
       ],
       "outgoing": [],
@@ -9644,6 +9661,11 @@
           "rev": 2,
           "ts": "2026-12-26T14:15:40",
           "op": "status"
+        },
+        {
+          "rev": 3,
+          "ts": "2026-12-26T15:13:00",
+          "op": "update"
         }
       ]
     }
