@@ -1,18 +1,12 @@
 {
   "version": 1,
   "source": "fall 脱敏 audit 回放基线",
-  "note": "以下用例期望放行但当前规则层仍拒，对应挂起项 P-003（W1-a plan 只读白名单：subprocess/sqlite mode=ro/只读 heredoc/for 只读/git stash list/ai_doc check/PowerShell if）与 P-004（W1-b build/** 删除与动态写目标白名单）。规则补丁落地后应从此基线移除。",
+  "note": "tools/hook-readonly-build.patch 已应用后仍期望放行但被拒的 5 条残余翻转（11 → 5，已修 6 条：plan-10/11/12/14、build-20/21）。逐条原因：plan-03 脚本内 os.path.getsize/isfile 等只读查询未被 py_analysis.readonly_expr 认可；plan-09 sqlite pragma journal_mode 被 _sql_readonly 一律拒（应允许只读 PRAGMA 查询）；plan-17 ai_doc.py 位于下游 fall 目录，脚本身份只认本仓库内规范脚本；plan-19 PowerShell if (Test-Path ...) { Get-Content ... } 控制流语法未覆盖；build-22 New-Item 目标 build/smoke-editor-$tag/data 含动态段仍 R-UNRESOLVED-TARGET。对应挂起项 T-055，修复后从此基线移除。",
   "known_flips": [
     "plan-03-py-c-git-ls",
     "plan-09-py-c-sqlite-ro",
-    "plan-10-heredoc-read",
-    "plan-11-for-loop-read",
-    "plan-12-grep-and-py-c",
-    "plan-14-git-stash-list",
     "plan-17-ai-doc-check",
     "plan-19-ps-if-testpath",
-    "build-20-rm-rf-build",
-    "build-21-rm-rf-build-nested",
     "build-22-newitem-unresolved-build"
   ]
 }

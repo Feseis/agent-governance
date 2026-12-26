@@ -93,11 +93,11 @@
     }
   },
   "stats": {
-    "total": 121,
-    "active": 119,
+    "total": 122,
+    "active": 120,
     "effective": 66,
-    "pending": 28,
-    "todos": 28,
+    "pending": 29,
+    "todos": 29,
     "completed": 16,
     "held": 9,
     "held_all": 9,
@@ -107,11 +107,11 @@
       "decision": 65,
       "manual": 1,
       "spec": 1,
-      "todo": 54
+      "todo": 55
     },
     "by_status": {
       "生效": 66,
-      "待办": 28,
+      "待办": 29,
       "已完成": 16,
       "搁置": 9,
       "已废弃": 2
@@ -130,7 +130,7 @@
       "todo": {
         "已完成": 16,
         "已废弃": 1,
-        "待办": 28,
+        "待办": 29,
         "搁置": 9
       }
     }
@@ -5756,7 +5756,7 @@
       "updated": "2026-12-26",
       "supersedes": null,
       "deleted_at": null,
-      "anchor": "tools/subagent-limits.patch;tools/hook-readonly-build.patch;.agov/docs/ai_doc.py;evaluation/replay_audit.py",
+      "anchor": ".agov/docs/ai_doc.py;evaluation/replay_audit.py;evaluation/corpus/deny-corpus.json;tools/ci.py",
       "verify": "",
       "sections": [
         {
@@ -5808,6 +5808,11 @@
           "rev": 1,
           "ts": "2026-12-26T21:25:39",
           "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-26T21:32:58",
+          "op": "status"
         }
       ]
     },
@@ -10853,6 +10858,47 @@
         {
           "rev": 1,
           "ts": "2026-12-26T21:25:55",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "T-055",
+      "kind": "todo",
+      "title": "replay 剩余 5 条翻转（plan-03/09/17/19、build-22）规则层补丁第二批",
+      "status": "待办",
+      "seq": 55,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "evaluation/corpus/deny-baseline.json;.agov/hook/py_analysis.py;.agov/hook/script_effects.py;.agov/hook/fs_guard.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "tools/hook-readonly-build.patch 应用后 replay 仍翻转 5 条：plan-03 py -c 内 os.path.getsize/isfile 只读查询未被 py_analysis.readonly_expr 认可；plan-09 sqlite pragma journal_mode 被 _sql_readonly 一律拒（应允许只读 PRAGMA 查询）；plan-17 ai_doc.py 位于下游 fall 目录不被认作仓库内规范脚本；plan-19 PowerShell if (Test-Path ...) { Get-Content ... } 控制流语法未覆盖；build-22 New-Item 目标 build/smoke-editor-/data 含动态段仍 R-UNRESOLVED-TARGET。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "产出 tools/*.patch 交人工终端 release.py 应用；副本 selftest.py 107/107 且不新增误拒；evaluation/replay_audit.py 去掉 --baseline 后 0 翻转并清空 deny-baseline.json 的 known_flips；README 与 CHANGELOG 同步。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T21:33:03",
           "op": "create"
         }
       ]
