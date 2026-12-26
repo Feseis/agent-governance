@@ -294,15 +294,39 @@ AWK_PIPE_RE = re.compile(r"\|\s*getline\b|\|\s*\"|\"\s*\|\s*getline")
 
 
 def _awk_spec(args: list, env: dict = None) -> dict:
-    """awk 保守只读：program 不含写/管道/system 时按 read；-i inplace 按 write。"""
+    """awk 保守只读：合并所有 -e/--source 程序后扫描；未知选项与扩展加载一律拒绝。
+
+    白名单选项：-F/--field-separator、-v/--assign、-e/--source（可多个，含贴写与 = 形式）、
+    --、-i inplace（按 write）；-f/--file、-l/--load、非 inplace 的 -i 与其它未知 - 选项 → unknown。
+    """
     raw = [strip_quotes(a) for a in args]
-    program, operands, inplace = None, [], False
+    programs, operands = [], []
+    inplace = False
+    saw_source = False
+    end_opts = False
     i = 0
+
+    def take_value(pos):
+        return raw[pos + 1] if pos + 1 < len(raw) else None
+
     while i < len(raw):
         a = raw[i]
         low = a.lower()
-        if low in ("-f", "--file"):
+        if end_opts:
+            if not saw_source and not programs:
+                programs.append(a)
+            else:
+                operands.append(a)
+            i += 1
+            continue
+        if a == "--":
+            end_opts = True
+            i += 1
+            continue
+        if low in ("-f", "--file") or low.startswith("--file="):
             return {"cap": "unknown"}          # 程序来自文件，无法静态判定
+        if low in ("-l", "--load") or low.startswith("--load="):
+            return {"cap": "unknown"}          # 扩展加载
         if low in ("-i", "--include"):
             if i + 1 < len(raw) and raw[i + 1].lower() == "inplace":
                 inplace = True
@@ -313,29 +337,45 @@ def _awk_spec(args: list, env: dict = None) -> dict:
             inplace = True
             i += 1
             continue
+        if low in ("-e", "--source"):
+            val = take_value(i)
+            if val is None:
+                return {"cap": "unknown"}
+            programs.append(val)
+            saw_source = True
+            i += 2
+            continue
+        if low.startswith("--source="):
+            programs.append(a.split("=", 1)[1])
+            saw_source = True
+            i += 1
+            continue
+        if a.startswith("-e") and len(a) > 2:
+            programs.append(a[2:])
+            saw_source = True
+            i += 1
+            continue
         if low in AWK_VALUE_FLAGS:
+            if take_value(i) is None:
+                return {"cap": "unknown"}
             i += 2
             continue
         if low.startswith("--assign=") or low.startswith("--field-separator="):
             i += 1
             continue
-        if low.startswith("-v") and len(a) > 2:
-            i += 1
-            continue
-        if low.startswith("-F") and len(a) > 2:
+        if (a.startswith("-v") and len(a) > 2) or (a.startswith("-F") and len(a) > 2):
             i += 1
             continue
         if low.startswith("-"):
-            i += 1
-            continue
-        if program is None:
-            program = a
+            return {"cap": "unknown"}          # 未知选项（含 -W/-M/-b 等）一律拒绝
+        if not saw_source and not programs:
+            programs.append(a)
         else:
             operands.append(a)
         i += 1
-    if program is None:
+    if not programs:
         return {"cap": "unknown"}
-    text = str(program)
+    text = "\n".join(str(p) for p in programs)
     if (AWK_UNSAFE_RE.search(text) or AWK_PRINT_REDIR_RE.search(text)
             or ">>" in text or AWK_PIPE_RE.search(text)):
         return {"cap": "unknown"}

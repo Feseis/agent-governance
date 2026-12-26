@@ -11,31 +11,31 @@
         ".agov/docs/view_template.html": "f8149dab95a6de43fdfc356bd84fd78b9d38ce06b10cc8b247f397eb702b54fa"
       },
       "result": "匹配来源包",
-      "source": "assets/SNAPSHOT.txt sha256=0876d09d71d2"
+      "source": "assets/SNAPSHOT.txt sha256=953670a25828"
     },
     "hook": {
       "files": {
-        ".agov/hook/README.md": "f7cf85c30d27fa48c60982e4cdc2229e43a2f80773b6223a3ef686e74d1fcb24",
+        ".agov/hook/README.md": "7b2569e09c60a45b84f77333f770b87df2edbaadf74b7b954f018126d2d523c9",
         ".agov/hook/_common.py": "c0c3778b4024726538deddce0375c061d62fe86b38cf43e0bf3fbc8164795d98",
-        ".agov/hook/cmd_policy.py": "91d833e7fcb297cd7c8e3087b31eff22fb3ca6890f3d9ec0b92eef1cec47b757",
+        ".agov/hook/cmd_policy.py": "4db9e16a3ba6672c78714374b3193b14c3dd8035ccfb365cc423279ccee9ce8c",
         ".agov/hook/doctor.py": "574b2b1cf57c52028bd22d02c465e57409d4d99b2723f37c69b5078d6db54537",
         ".agov/hook/feedback.py": "39bc1019616706438f0bd00073fd145853109e8a73e1c2a7394431e25df5d7af",
         ".agov/hook/fs_guard.py": "d1ebcf152e8460d7d9b254103e32f27a0d9ccdaa6445b1358563411ac7ad393e",
-        ".agov/hook/gate.py": "18ac83716d7ea4b8550335d2ffd873906be2129e2322d98cb9c7e6bb8d76794f",
+        ".agov/hook/gate.py": "e9181d5c15b42c6b7a9a1631f1d6321b99c7ee597f9be87b915e8cfc849d9743",
         ".agov/hook/host_runtime.py": "c2d067eab04815820ee9aee7d7900faedd0d8ce07b18f01ed52ff0b2e7aba770",
         ".agov/hook/mode.py": "2054fae8456964249a40812026788eae2275f600a91473641432cd0d3517d776",
         ".agov/hook/net_guard.py": "d69a3959e63793527da4772450447c07d371e4666157329b73fd56b4431d79b9",
         ".agov/hook/pending.py": "26c5927cf90c253056d76a1f8d74199b167945ab73a7775d150bcdd221d1a749",
         ".agov/hook/proc_guard.py": "161c83db373b25f4fc040804256b4a6fab9d0b024314c990efaa808f86ac4e85",
-        ".agov/hook/py_analysis.py": "5e51215fed0f7eea5142584cb624d462be59434e91a8222daa4ec5f2a9ecfe6d",
+        ".agov/hook/py_analysis.py": "5d96413cacbb735da830886c75837222c6be68a6b71ff5011ff81eced562c19c",
         ".agov/hook/script_effects.py": "70fdf469542347c8ab145c540145e4cd992cc07b6911da61691aef879e773a19",
-        ".agov/hook/selftest.py": "c65551bf0a95c08faf0445e1300adbfe1cf7f81e3c2f3e4ebce0e43e0141634a",
+        ".agov/hook/selftest.py": "d710960106948ae932273ba310bad1893f5ca8e97d5fafae91b15fa3ac79600b",
         ".agov/hook/shell_lex.py": "00676c38916bdb49a40381e1e0e0ddb7180d1732c3d88c6f8ff06fe5e488b76e",
         ".agov/hook/sqlite_ro.py": "11cd97d7d201c78df501052c63186c116be158649a50a12c8e6a8dc16a71a0a8",
         ".agov/hook/trigger_digest.py": "0b38c98559ecf6c30c2b8d4c05ebbf6e363bfed3ba44d148bda4f07a177469c0"
       },
       "result": "匹配来源包",
-      "source": "assets/SNAPSHOT.txt sha256=0876d09d71d2"
+      "source": "assets/SNAPSHOT.txt sha256=953670a25828"
     },
     "knowledge": {
       "files": {
@@ -44,7 +44,7 @@
         ".agov/knowledge/_template/00-索引.md": "fb1f7f7fa33a53a0422e62b24a19e6c55a3fda7fabae2590dc4c91bd3f4f6d46"
       },
       "result": "匹配来源包",
-      "source": "assets/SNAPSHOT.txt sha256=0876d09d71d2"
+      "source": "assets/SNAPSHOT.txt sha256=953670a25828"
     }
   },
   "hosts": {

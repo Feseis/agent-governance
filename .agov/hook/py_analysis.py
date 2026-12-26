@@ -415,13 +415,24 @@ def _join(*parts) -> str:
 
 
 class _Analyzer:
-    def __init__(self):
+    def __init__(self, cwd=None):
         self.module_aliases = {}
         self.from_imports = {}
         self.env = {}
         self.targets = []
+        self.sink_nodes = []
+        self.assign_nodes = {}
+        self.cwd = cwd or os.getcwd()
         self.unresolved = False
         self.reasons = []
+
+    def _is_path_class(self, node):
+        if isinstance(node, ast.Name):
+            return self.from_imports.get(node.id) in PATH_CTORS
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            mod = self.module_aliases.get(node.value.id)
+            return (mod, node.attr) in PATH_CTORS
+        return False
 
     # ---- 环境值：("str", s) / ("path", s) / ("derived", root) / ("file",) / ("unknown",)
     def _env_get(self, name):
@@ -462,7 +473,18 @@ class _Analyzer:
             q = self._qualname(node.func)
             if q in ((None, "open"), ("io", "open")):
                 return ("file",)
+            if (isinstance(node.func, ast.Attribute) and node.func.attr in ("cwd", "home")
+                    and not node.args and self._is_path_class(node.func.value)):
+                return ("path", self.cwd if node.func.attr == "cwd" else os.path.expanduser("~"))
+            if q == ("os", "getcwd") and not node.args:
+                return ("path", self.cwd)
+            if q in (("os", "path.abspath"), ("os", "path.realpath")) and node.args:
+                v = self._resolve_expr(node.args[0])
+                if v[0] in ("str", "path"):
+                    return ("path", v[1])
             if q in PATH_CTORS or q in (("os", "path.join"), ("pathlib", "Path")):
+                if not node.args:
+                    return ("path", ".")
                 vals = [self._resolve_expr(a) for a in node.args]
                 if all(v[0] in ("str", "path") for v in vals):
                     return ("path", _join(*[v[1] for v in vals]))
@@ -527,8 +549,42 @@ class _Analyzer:
                     return ("derived", base[1])
         return ("unknown",)
 
+    def _collect_assignments(self, tree):
+        """记录变量赋值/循环来源，供 unknown 回退时做 sink 级传递分析。"""
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    for name in self._target_names(tgt):
+                        self.assign_nodes.setdefault(name, []).append(node.value)
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                for name in self._target_names(node.target):
+                    self.assign_nodes.setdefault(name, []).append(node.value)
+            elif isinstance(node, ast.AugAssign):
+                for name in self._target_names(node.target):
+                    self.assign_nodes.setdefault(name, []).append(node)
+            elif isinstance(node, ast.For):
+                for name in self._target_names(node.target):
+                    self.assign_nodes.setdefault(name, []).append(node.iter)
+            elif isinstance(node, ast.With):
+                for item in node.items:
+                    for name in self._target_names(item.optional_vars):
+                        self.assign_nodes.setdefault(name, []).append(item.context_expr)
+
+    def _target_names(self, target):
+        if target is None:
+            return []
+        if isinstance(target, ast.Name):
+            return [target.id]
+        if isinstance(target, (ast.Tuple, ast.List)):
+            out = []
+            for elt in target.elts:
+                out.extend(self._target_names(elt))
+            return out
+        return []
+
     def _learn(self, tree):
         """多轮传播赋值与循环变量（简单数据流，最多 4 轮至稳定）。"""
+        self._collect_assignments(tree)
         nodes = list(ast.walk(tree))
         for _ in range(4):
             before = {k: set(v) for k, v in self.env.items()}
@@ -569,7 +625,13 @@ class _Analyzer:
             return ("wild", val[1], True)
         return None
 
+    def _record_sink(self, *nodes):
+        for node in nodes:
+            if node is not None:
+                self.sink_nodes.append(node)
+
     def _add_target(self, node):
+        self._record_sink(node)
         tgt = self._target_of(node)
         if tgt is None:
             self.unresolved = True
@@ -577,7 +639,8 @@ class _Analyzer:
             return
         self.targets.append(tgt)
 
-    def _add_unresolved(self, reason):
+    def _add_unresolved(self, reason, *nodes):
+        self._record_sink(*nodes)
         self.unresolved = True
         self.reasons.append(reason)
 
@@ -606,7 +669,7 @@ class _Analyzer:
         mod, name = q
         if mod in ("os",):
             if name in OS_EXEC_FUNCS:
-                self._add_unresolved("os.%s 执行外部命令" % name)
+                self._add_unresolved("os.%s 执行外部命令" % name, call)
                 return
             if name in OS_WRITE_FUNCS:
                 if name in ("rename", "renames", "replace", "symlink", "link"):
@@ -619,23 +682,23 @@ class _Analyzer:
             if name.startswith("path.") or name in ("path", "getcwd", "listdir", "walk",
                                                     "stat", "exists", "isfile", "isdir"):
                 return
-            self._add_unresolved("os.%s 未识别" % name)
+            self._add_unresolved("os.%s 未识别" % name, call)
             return
         if mod == "subprocess":
-            self._add_unresolved("subprocess 执行外部命令")
+            self._add_unresolved("subprocess 执行外部命令", call)
             return
         if mod == "shutil":
             if name in SHUTIL_DEST_FUNCS:
                 if len(call.args) > 1:
                     self._add_target(call.args[1])
                 else:
-                    self._add_unresolved("shutil.%s 目标缺失" % name)
+                    self._add_unresolved("shutil.%s 目标缺失" % name, call)
                 return
             if name in SHUTIL_BOTH_FUNCS:
                 for arg in call.args[:2]:
                     self._add_target(arg)
                 return
-            self._add_unresolved("shutil.%s 未识别" % name)
+            self._add_unresolved("shutil.%s 未识别" % name, call)
             return
         if mod == "sqlite3":
             if name == "connect" and call.args:
@@ -644,27 +707,27 @@ class _Analyzer:
                     if val[1] != ":memory:":
                         self.targets.append(("path", val[1], False))
                 else:
-                    self._add_unresolved("sqlite3.connect 目标无法解析")
+                    self._add_unresolved("sqlite3.connect 目标无法解析", call.args[0])
                 return
-            self._add_unresolved("sqlite3.%s 未识别" % name)
+            self._add_unresolved("sqlite3.%s 未识别" % name, call)
             return
         if mod == "json":
             if name == "dump":
                 if len(call.args) > 1:
                     recv = self._resolve_expr(call.args[1])
                     if recv[0] != "file":
-                        self._add_unresolved("json.dump 目标未知")
+                        self._add_unresolved("json.dump 目标未知", call.args[1])
                 return
             if name in ("load", "loads", "dumps"):
                 return
-            self._add_unresolved("json.%s 未识别" % name)
+            self._add_unresolved("json.%s 未识别" % name, call)
             return
         if mod == "io":
             if name == "open":
                 if self._mode_write(call) and call.args:
                     self._add_target(call.args[0])
                 return
-            self._add_unresolved("io.%s 未识别" % name)
+            self._add_unresolved("io.%s 未识别" % name, call)
             return
         if mod in ("pathlib",) and name in ("Path", "PurePath", "PurePosixPath", "PureWindowsPath"):
             return
@@ -674,7 +737,7 @@ class _Analyzer:
                     self._add_target(call.args[0])
                 return
             if name in ("eval", "exec", "__import__", "compile"):
-                self._add_unresolved("动态执行 %s" % name)
+                self._add_unresolved("动态执行 %s" % name, call)
                 return
         if isinstance(call.func, ast.Attribute):
             attr = call.func.attr
@@ -684,24 +747,24 @@ class _Analyzer:
                     if recv[0] in ("data", "str"):
                         return
                     if recv[0] not in ("path", "derived"):
-                        self._add_unresolved("replace 目标来源未知")
+                        self._add_unresolved("replace 目标来源未知", call.func.value, *call.args)
                         return
-                self._add_target_from_val(recv)
+                self._add_target_from_val(recv, call.func.value)
                 if attr in ("rename", "replace", "symlink_to", "hardlink_to", "link_to") and call.args:
                     self._add_target(call.args[0])
                 return
             if attr in FILE_WRITE_METHODS:
                 if recv[0] == "file":
                     return
-                self._add_unresolved("文件写方法 %s 来源未知" % attr)
+                self._add_unresolved("文件写方法 %s 来源未知" % attr, call.func.value, *call.args)
                 return
             if attr == "open":
                 if self._mode_write(call):
-                    self._add_target_from_val(recv)
+                    self._add_target_from_val(recv, call.func.value)
                 return
             if attr in RO_METHODS or attr in ("get", "items", "values", "keys"):
                 return
-            self._add_unresolved("未知方法调用：.%s" % attr)
+            self._add_unresolved("未知方法调用：.%s" % attr, call)
             return
         if isinstance(call.func, ast.Name):
             fname = call.func.id
@@ -716,45 +779,84 @@ class _Analyzer:
                         self._add_target(arg)
                     return
                 if fmod == "os" and fattr in OS_EXEC_FUNCS:
-                    self._add_unresolved("os.%s 执行外部命令" % fattr)
+                    self._add_unresolved("os.%s 执行外部命令" % fattr, call)
                     return
                 if fmod in ("json", "re", "math", "datetime", "collections", "itertools", "string"):
                     return
-                self._add_unresolved("未知导入调用：%s" % fname)
+                self._add_unresolved("未知导入调用：%s" % fname, call)
                 return
-            self._add_unresolved("未知函数调用：%s" % fname)
+            self._add_unresolved("未知函数调用：%s" % fname, call)
             return
-        self._add_unresolved("未知调用形式")
+        self._add_unresolved("未知调用形式", call)
 
-    def _add_target_from_val(self, val):
+    def _add_target_from_val(self, val, node=None):
+        if node is not None:
+            self._record_sink(node)
         if val[0] in ("path", "str"):
             self.targets.append(("path", val[1], False))
         elif val[0] == "derived":
             self.targets.append(("wild", val[1], True))
         else:
-            self._add_unresolved("写目标无法静态解析")
+            self.unresolved = True
+            self.reasons.append("写目标无法静态解析")
+
+    def risk_literals(self) -> list:
+        """unknown 回退：只收集写/执行 sink 表达式及其传递赋值里的字符串字面量。"""
+        out = []
+        seen_names = set()
+
+        def collect(node):
+            if node is None:
+                return
+            val = self._resolve_expr(node)
+            if val[0] in ("str", "path"):
+                out.append(val[1])
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                    if sub.id in seen_names:
+                        continue
+                    seen_names.add(sub.id)
+                    for expr in self.assign_nodes.get(sub.id, []):
+                        collect(expr)
+                elif isinstance(sub, ast.Constant) and isinstance(sub.value, (str, bytes)):
+                    text = sub.value.decode("utf-8", "ignore") if isinstance(sub.value, bytes) else sub.value
+                    out.append(text)
+                elif isinstance(sub, (ast.BinOp, ast.JoinedStr, ast.Call)):
+                    val2 = self._resolve_expr(sub)
+                    if val2[0] in ("str", "path"):
+                        out.append(val2[1])
+
+        for node in self.sink_nodes:
+            collect(node)
+        return list(dict.fromkeys(x for x in out if x))
 
 
-def analyze_script(code: str) -> dict:
-    """分析内联 Python 脚本的写目标；返回 status/targets/unresolved/reason。"""
+def analyze_script(code: str, cwd: str = None) -> dict:
+    """分析内联 Python 脚本的写目标；返回 status/targets/unresolved/reason。
+
+    parsed=True 的 unknown 附带 risk_literals（仅来自写/执行 sink 及其传递赋值），
+    调用方据此按实际写目标判定，不再扫描无关注释/替换数据里的受保护字样。
+    """
     text = str(code or "")
     if not text.strip() or len(text) > MAX_CODE:
         return {"status": "unknown", "targets": [], "unresolved": True,
-                "reason": "脚本为空或超长"}
+                "reason": "脚本为空或超长", "parsed": False, "risk_literals": []}
     try:
         tree = ast.parse(text, mode="exec")
     except (SyntaxError, ValueError, RecursionError) as exc:
         return {"status": "unknown", "targets": [], "unresolved": True,
-                "reason": "无法解析：%s" % exc}
-    an = _Analyzer()
+                "reason": "无法解析：%s" % exc, "parsed": False, "risk_literals": []}
+    an = _Analyzer(cwd=cwd)
     an._collect_imports(tree)
     an._learn(tree)
     an._visit_calls(tree)
     if an.unresolved:
         return {"status": "unknown", "targets": [], "unresolved": True,
-                "reason": "；".join(dict.fromkeys(an.reasons))[:200]}
+                "reason": "；".join(dict.fromkeys(an.reasons))[:200],
+                "parsed": True, "risk_literals": an.risk_literals()}
     if not an.targets:
-        return {"status": "safe", "targets": [], "unresolved": False, "reason": ""}
+        return {"status": "safe", "targets": [], "unresolved": False,
+                "reason": "", "parsed": True, "risk_literals": []}
     uniq = []
     seen = set()
     for kind, path, wildcard in an.targets:
@@ -763,4 +865,5 @@ def analyze_script(code: str) -> dict:
             continue
         seen.add(key)
         uniq.append({"kind": kind, "path": _norm(path), "wildcard": wildcard})
-    return {"status": "writes", "targets": uniq, "unresolved": False, "reason": ""}
+    return {"status": "writes", "targets": uniq, "unresolved": False,
+            "reason": "", "parsed": True, "risk_literals": []}

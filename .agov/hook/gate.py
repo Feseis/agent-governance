@@ -191,17 +191,36 @@ def _protected_cover(root: str, guards: list, base: str = None) -> str:
     return ""
 
 
+def _risk_literal_hit(literals: list, guards: list, base: str = None) -> str:
+    """写/执行 sink 传递出的字符串里是否含受保护路径（与行内扫描同口径）。"""
+    for item in literals or []:
+        text = str(item or "")
+        if not text:
+            continue
+        hit = C.path_hit_protected(text, guards, base=base)
+        if hit:
+            return hit
+        low = text.replace("\\", "/").lower()
+        for g in guards:
+            gs = str(g).replace("\\", "/").lower().strip("/")
+            if not gs:
+                continue
+            if re.search(re.escape(gs) + r"(?=$|[/'\s\"])", low):
+                return str(g)
+    return ""
+
+
 def _python_protected(seg: dict, guards: list, base: str = None):
     """内联 Python 脚本的受保护判定：返回 (verdict, hit)。
 
-    verdict 为 py_analysis.analyze_script 结果；status=safe 或写目标全不命中时 hit 为空，
-    调用方应跳过该段的 token/行内扫描（字符串/注释里的受保护路径字样不算写入）；
-    status=unknown 时返回 None，调用方继续原有行内扫描（fail-closed）。
+    verdict 为 py_analysis.analyze_script 结果；status=safe / writes / 可解析 unknown
+    都按实际写目标或 sink 传递出的字符串判定，命中即拒、未命中即跳过 token/行内扫描；
+    只有脚本为空/超长/语法错误等无法解析的情况返回 None，继续原有行内扫描（fail-closed）。
     """
     code = seg.get("python_code") or ""
     if not code:
         return None, ""
-    verdict = PA.analyze_script(code)
+    verdict = PA.analyze_script(code, cwd=base)
     status = verdict.get("status")
     if status == "safe":
         return verdict, ""
@@ -214,6 +233,8 @@ def _python_protected(seg: dict, guards: list, base: str = None):
             if hit:
                 return verdict, hit
         return verdict, ""
+    if verdict.get("parsed"):
+        return verdict, _risk_literal_hit(verdict.get("risk_literals"), guards, base)
     return None, ""
 
 
@@ -222,8 +243,8 @@ def _protected_from_analysis(analysis: dict, guards: list, inline: bool) -> str:
 
     - read 段放行（读源码、诊断命令不算）；
     - write/delete 段只看声明或解析出的真实写/删/移目标（白名单治理脚本只报声明写面）；
-    - exec/eval 段看全部 token；Python 内联脚本先按 AST 实际写目标判定（safe/可解析目标不命中
-      即跳过行内字样扫描，unknown 继续兜底）；build 下非 Python 行内代码做路径字样兜底；
+    - exec/eval 段看全部 token；Python 内联脚本先按 AST 实际写目标判定（safe/可解析目标/sink 传递
+      字符串不命中即跳过行内字样扫描，仅语法错误等无法解析时兜底）；build 下非 Python 行内代码做路径字样兜底；
     - unknown 段看全部 token 与写目标。
     """
     for seg in analysis.get("segments") or []:

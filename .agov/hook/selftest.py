@@ -940,6 +940,70 @@ def _():
         mode="build")
     eq(code, C.DENY, "无法解析的脚本写/执行仍走行内扫描")
     eq(rule, "R-PROTECTED", "unknown 回退行内扫描规则")
+    # 动态根路径：Path.cwd() 可解析，写 .agov/knowledge 且替换数据含受保护字样应放行
+    heredoc_cwd = (
+        "py -3 - <<'PY'\n"
+        "from pathlib import Path\n"
+        "root = Path.cwd()\n"
+        "pairs = [(b'.agov/hook', b'.agov/hook')]\n"
+        "for p in sorted((root / '.agov/knowledge').rglob('*')):\n"
+        "    if p.is_file():\n"
+        "        b = p.read_bytes()\n"
+        "        nb = b.replace(pairs[0][0], pairs[0][1])\n"
+        "        if nb != b:\n"
+        "            p.write_bytes(nb)\n"
+        "PY\n")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": heredoc_cwd}}, mode="build")
+    eq(code, C.ALLOW, "Path.cwd() 动态根写 .agov/knowledge 且替换数据含受保护字样应放行: %s" % rule)
+    # 未知动态根（Path(__file__)）+ 仅注释/替换数据含受保护字样：sink 级判定放行
+    heredoc_dyn_ok = (
+        "py -3 - <<'PY'\n"
+        "from pathlib import Path\n"
+        "# 说明：替换数据里提到 .agov/hook，但实际只写 notes.txt\n"
+        "base = Path(__file__).resolve().parent\n"
+        "target = base / 'notes.txt'\n"
+        "pairs = [(b'.agov/hook', b'.agov/hook')]\n"
+        "target.write_text('x')\n"
+        "PY\n")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": heredoc_dyn_ok}}, mode="build")
+    eq(code, C.ALLOW, "未知动态根但 sink 不含受保护路径应放行: %s" % rule)
+    # 未知动态根 + 写目标含受保护字面量：仍拒
+    heredoc_dyn_bad = (
+        "py -3 - <<'PY'\n"
+        "from pathlib import Path\n"
+        "base = Path(__file__).resolve().parent\n"
+        "(base / '.agov/hook/evil.txt').write_text('x')\n"
+        "PY\n")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": heredoc_dyn_bad}}, mode="build")
+    eq(code, C.DENY, "未知动态根拼受保护字面量仍拒")
+    eq(rule, "R-PROTECTED", "未知动态根规则")
+    # 变量别名把受保护路径带进 sink：仍拒
+    heredoc_alias_bad = (
+        "py -3 - <<'PY'\n"
+        "from pathlib import Path\n"
+        "p = '.agov/hook'\n"
+        "base = Path(__file__).resolve().parent\n"
+        "(base / p / 'evil.txt').write_text('x')\n"
+        "PY\n")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": heredoc_alias_bad}}, mode="build")
+    eq(code, C.DENY, "变量别名把受保护路径带进写目标仍拒")
+    eq(rule, "R-PROTECTED", "变量别名规则")
+    # 通配根覆盖受保护目录（Path('.')）：仍拒
+    heredoc_root_bad = (
+        "py -3 - <<'PY'\n"
+        "from pathlib import Path\n"
+        "for p in sorted(Path('.').rglob('*')):\n"
+        "    if p.is_file():\n"
+        "        p.write_text('x')\n"
+        "PY\n")
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand", "tool_input": {"command": heredoc_root_bad}}, mode="build")
+    eq(code, C.DENY, "通配根覆盖受保护目录仍拒")
+    eq(rule, "R-PROTECTED", "通配根规则")
 
 
 @case("50 任意执行在 plan 拒绝且提示设计原因，command 替换仍拒")
@@ -988,13 +1052,19 @@ def _():
     if "sqlite_ro.py" not in hint or "--db" not in hint:
         raise AssertionError("python -c sqlite3 应提示 sqlite_ro.py 用法：%s" % hint)
     # awk 保守只读：简单程序放行，写/管道/system 拒绝
-    for cmd in ("awk '{print $1}' file.txt", "awk -F, '{if ($1 > 5) print $2}' f.csv"):
+    for cmd in ("awk '{print $1}' file.txt", "awk -F, '{if ($1 > 5) print $2}' f.csv",
+                "awk -e '{print $1}' -e '{print $2}' f.txt",
+                "awk -- '{print $1}' f.txt", "awk --source '{print $1}' f.txt"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
     for cmd in ("awk -i inplace '{print}' f.txt", "awk 'BEGIN{system(\"x\")}' f.txt",
                 "awk '{print $1 > \"out\"}' f.txt", "awk '{print $1 | \"sh\"}' f.txt",
-                "awk -f prog.awk f.txt"):
+                "awk -f prog.awk f.txt",
+                "awk -e '{print $1}' -e 'BEGIN{system(\"x\")}' f.txt",
+                "awk -e '{print > \"out\"}' f.txt",
+                "awk -l ext '{print}' f.txt", "awk --load=ext '{print}' f.txt",
+                "awk -x '{print}' f.txt", "awk -e"):
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
