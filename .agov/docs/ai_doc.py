@@ -1334,8 +1334,8 @@ def doc_summary_data(doc, sections, relations):
         if text:
             body = text
             break
-    if len(body) > 180:
-        body = body[:179] + "…"
+    if len(body) > 320:
+        body = body[:319] + "…"
     return {
         "id": doc["id"], "kind": doc["kind"], "title": doc["title"],
         "status": doc["status"], "updated": doc["updated"],

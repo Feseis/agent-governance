@@ -162,7 +162,7 @@ def alias_variants(words, groups) -> list:
         options.append(alts or [low])
     variants = [()]
     for opts in options:
-        variants = [prefix + (opt,) for prefix in variants for opt in opts][:16]
+        variants = [prefix + (opt,) for prefix in variants for opt in opts][:64]
     original = tuple(word.casefold() for word in words)
     return [variant for variant in variants if variant != original]
 
