@@ -755,10 +755,12 @@ def _():
 def _():
     C.clear_modes()
 
-    def prompt(msg, session=None):
+    def prompt(msg, session=None, parent=None):
         payload = {"prompt": msg}
         if session is not None:
             payload["session_id"] = session
+        if parent is not None:
+            payload["parent_session_id"] = parent
         old = sys.stdin
         try:
             sys.stdin = io.StringIO(json.dumps(payload))
@@ -786,6 +788,24 @@ def _():
     eq(decision("sess-a")[0], C.DENY, "A 自己的新消息重判 plan")
     eq(decision("sess-b")[0], C.ALLOW, "A 重判不影响 B")
     eq(decision("sess-a")[1], "R-PLAN-WRITE", "A 规则")
+    # 委托槽（子代理）不按任务文本末词授权，实时跟随父槽（D-065）
+    prompt("改一下文件 do", "sess-p")
+    eq(decision("sess-p")[0], C.ALLOW, "父会话 do 授权 build")
+    prompt("评审任务 do", "sess-c", parent="sess-p")
+    eq(decision("sess-c")[0], C.ALLOW, "子会话继承父 build")
+    eq(C.load_mode("sess-c").get("origin"), "delegated", "子槽标 delegated")
+    prompt("普通子任务", "sess-c2", parent="sess-a")
+    eq(decision("sess-c2")[0], C.DENY, "plan 父不因末词 do 授权子")
+    eq(decision("sess-c2")[1], "R-PLAN-WRITE", "子会话仍按 plan 判")
+    eq(C.load_mode("sess-c2").get("mode"), "plan", "子槽不写 build")
+    prompt("评审任务 do", "sess-c3", parent="sess-c2")
+    eq(decision("sess-c3")[0], C.DENY, "孙会话链式继承仍 plan")
+    prompt("现在别做了", "sess-p")
+    eq(decision("sess-c")[0], C.DENY, "父 plan 后子实时降级")
+    prompt("继续做 do", "sess-p")
+    eq(decision("sess-c")[0], C.ALLOW, "父恢复 build 后子随之恢复")
+    prompt("评审任务", "sess-orphan", parent="sess-none")
+    eq(decision("sess-orphan")[0], C.DENY, "父槽缺失 fail-closed plan")
     C.clear_modes()
 
 

@@ -215,6 +215,21 @@ def save_mode(data: dict, session_id: str = None):
     return data.get("mode", "plan")
 
 
+def delegated_mode(state: dict, _depth: int = 0) -> str:
+    """委托槽实时跟随父槽：父槽 build 才 build；缺父/父 plan/循环一律 plan。"""
+    if _depth > 4 or not isinstance(state, dict):
+        return "plan"
+    parent = str(state.get("parent_session_id") or "")
+    if not parent:
+        return "plan"
+    pst = load_mode(parent)
+    if not pst:
+        return "plan"
+    if pst.get("origin") == "delegated":
+        return delegated_mode(pst, _depth + 1)
+    return "build" if pst.get("mode") == "build" else "plan"
+
+
 def effective_slot(session_id: str = "") -> tuple:
     """本会话槽 vs manual 槽的选择与来源单一真源：返回 (state, source)。
 
@@ -222,6 +237,8 @@ def effective_slot(session_id: str = "") -> tuple:
     """
     manual = load_mode(MANUAL_SESSION)
     sess = load_mode(session_id) if session_id and session_id != MANUAL_SESSION else {}
+    if sess.get("origin") == "delegated":       # 委托槽不能自授权，实时跟随父槽
+        sess = dict(sess, mode=delegated_mode(sess))
     if not sess:
         return (manual, "manual") if manual else ({}, "none")
     if not manual:

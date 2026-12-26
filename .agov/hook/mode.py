@@ -263,6 +263,7 @@ def _emit_context(mode: str, via_stdin: bool, brief: str = "", triggers: str = "
 def cmd_set(args) -> int:
     msg = args.msg
     session = turn = ""
+    parent = ""
     codex = False
     via_stdin = bool(getattr(args, "stdin_json", False))
     cfg = C.load_config()
@@ -274,6 +275,7 @@ def cmd_set(args) -> int:
                              source="continuation", mode="unchanged", rule="internal")
             return C.ALLOW                # 内部续跑消息不改写模式槽、不输出上下文
         msg = _prompt_of(data)
+        parent = str(data.get("parent_session_id") or "")
         codex = C.codex_active()
         if codex:
             session, turn = C.codex_scope(data, "UserPromptSubmit")
@@ -285,6 +287,8 @@ def cmd_set(args) -> int:
         msg = os.environ.get("AGENT_GOVERNANCE_MSG")
     if msg is None:
         msg = ""
+    if not parent:
+        parent = str(os.environ.get("AGENT_GOVERNANCE_PARENT_SESSION") or "").strip()
     mode, rule = classify_detail(msg)
     change, web = message_profile(msg)
 
@@ -305,6 +309,13 @@ def cmd_set(args) -> int:
 
     stored_session = session if via_stdin else (session or C.MANUAL_SESSION)
     prev = C.load_mode(stored_session)
+    # 委托槽（子代理）不按任务文本末词判授权，改为继承父槽模式（D-065）
+    delegated = bool(via_stdin and parent and parent != stored_session)
+    if delegated:
+        prompt_mode = mode
+        mode = C.delegated_mode({"parent_session_id": parent})
+        if prompt_mode == "build":
+            rule = "R-DELEGATE-NOAUTH"
     if (via_stdin and codex and turn and prev.get("turn_id") == turn
             and prev.get("msg_sha") and prev.get("msg_sha") != C.sha12(msg)):
         # 同一轮的追加消息（问答工具回复/内部续跑）：不改写授权槽，只提示不授予写权
@@ -339,10 +350,15 @@ def cmd_set(args) -> int:
         "turn_id": turn,
         "authorized_download": download_auth,
         "context_briefed": briefed,
+        "origin": "delegated" if delegated else "",
+        "parent_session_id": parent if delegated else "",
     }) or "plan"
     reason = ""
-    auth_line = ("授权来源：本条用户消息判定（%s）；问答回复不授予写权限。"
-                 % ("宿主事件" if via_stdin else "手工设置"))
+    if delegated:
+        auth_line = "授权来源：继承父会话槽（%s）；子任务文本不授予写权限。" % mode
+    else:
+        auth_line = ("授权来源：本条用户消息判定（%s）；问答回复不授予写权限。"
+                     % ("宿主事件" if via_stdin else "手工设置"))
     C.feedback_write("prompt", cfg=cfg, adapter=C.host_adapter(), host_prompt=bool(via_stdin),
                      session=C.sha12(session) if session else None,
                      turn=C.sha12(turn) if turn else None, msg_sha=C.sha12(msg),
