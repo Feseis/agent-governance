@@ -30,8 +30,8 @@ KINDS = ("proposed", "deferred", "placeholder", "limit", "defect", "blocked-chec
 KIND_ALIASES = {"todo": "proposed"}      # 旧调用兼容：todo 统一归为 plan 暂存 proposed
 PENDING_LOCK_TIMEOUT = 5.0
 MAX_OPEN = 100
-MAX_TEXT = 240
-MAX_TARGET = 120
+MAX_TEXT = 2000
+MAX_TARGET = 300
 ID_RE = re.compile(r"^P-\d{3,}$")
 
 
@@ -335,7 +335,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     a = sub.add_parser("add", allow_abbrev=False)
     a.add_argument("--kind", required=True, choices=KINDS + tuple(KIND_ALIASES))
-    a.add_argument("--text", required=True)
+    a.add_argument("--text", default="")
+    a.add_argument("--text-file", default="")
     a.add_argument("--target", default="")
 
     l = sub.add_parser("list", allow_abbrev=False)
@@ -356,7 +357,13 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.cmd == "add":
-            item = add_item(args.kind, args.text, args.target)
+            text = args.text
+            if args.text_file:
+                with open(args.text_file, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+            if not (text or "").strip():
+                raise ValueError("add 需要非空 --text 或 --text-file")
+            item = add_item(args.kind, text, args.target)
             print("%s 已登记（%s）" % (item["id"], item["kind"]))
             return 0
         if args.cmd == "list":

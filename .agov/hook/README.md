@@ -63,7 +63,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
    - 已知写/安装命令（gradle 构建、git 写、pip/npm 等依赖安装）→ 拒绝（`R-PLAN-CMD`）；
    - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only` 或 `--read-only check`；`python -c` 含 sqlite3 提示 `sqlite_ro.py` 用法；`check_all` 提示只读替代；控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；PowerShell 管道别名 `select`（`select Name` / `select -Last 22` / `select -First 10`）仅当参数为只读属性名或 Select-Object 参数时归一为 `select-object` 只读，POSIX `select x in ...; do ... done` 仍按控制流拒绝；PowerShell 括号子表达式 `(...)`/`@(...)` 与属性/索引链（`(Get-ChildItem x).Count`）按内层全只读判 read，方法调用/静态调用/赋值仍拒；拒绝原因附命中分段（控制流段或首个非只读段，截断 120 字符）；
-   - `Agent`/`DeferExecuteTool`/`SendMessage`/`TeamCreate` 等委托类默认放行（plan/build 都可用），子代理内部工具沿用同一会话模式；`mcp__*` 等未知工具仍拒绝（`R-PLAN-UNKNOWN`）。只读工具白名单在 `_common.READ_TOOLS`（含 `tool_search`/`toolsearch` 工具发现与展示类；宿主工具名只加白名单，不按宿主分叉）。
+   - `Agent`/`subagent`/`DeferExecuteTool`/`SendMessage`/`TeamCreate` 等委托类默认放行（plan/build 都可用），子代理内部工具沿用同一会话模式；`mcp__*` 等未知工具仍拒绝（`R-PLAN-UNKNOWN`）。只读工具白名单在 `_common.READ_TOOLS`（含 `tool_search`/`toolsearch` 工具发现与展示类；宿主工具名只加白名单，不按宿主分叉）。
 8. 删除红线；联网只限制依赖安装/拉取（`pip/npm/apt/git clone|fetch|pull` 等未授权仍拒 `R-NET-NOAUTH`）；HTTP 访问资料（curl/iwr/irm/WebFetch 等）默认放行，写盘/上传按普通写操作处理。
 9. 登记长时进程，放行。
 
@@ -184,13 +184,13 @@ WorkBuddy 事件没有 `turn_id`，授权按会话级绑定（`workbuddy:<sid>` 
 | `Read` / `Grep` / `Glob` / `Write` / `Edit` / `Shell` | 是 | 按规则放行或拒绝；Shell 在审计中记作 `RunCommand` |
 | `DeleteFile` | **否** | plan 下也可删除文件，**删除红线与 plan 写保护存在绕过缺口** |
 | `TodoWrite` | 否 | 只改待办列表，不碰文件系统，风险低 |
-| `Agent` | 否（外层） | plan/build 都放行；子代理内部工具沿用同一会话模式（未覆盖宿主的内部写靠宿主沙箱/审批兜底） |
+| `Agent`/`subagent` | 否（外层） | plan/build 都放行；子代理内部工具沿用同一会话模式（未覆盖宿主的内部写靠宿主沙箱/审批兜底） |
 | `DeferExecuteTool` | 未测 | plan/build 都按委托类放行；内部工具是否触发 hook 需宿主兜底 |
 | `Schedule` | 是 | 仅 `action=get/list` 在 plan 放行；`create/update/pause/resume/delete/trigger` 仅 build |
 
 对未覆盖的写/删工具：在宿主侧禁用，或用 OS 只读权限/容器沙箱隔离；不要只依赖 hook。
 
-pi 2026-12 探针清单（待实测回填）：`read`/`grep`/`find`/`ls`/`tool_search` 应放行，`write`/`edit`/`bash`/`powershell` 应在 plan 拒绝并写审计，`codemode`/`mcp__*` 应在 plan 按未知拒绝；若某工具无审计记录说明未触发 `tool_call`，靠宿主沙箱/审批兜底。
+pi 2026-12 探针清单（待实测回填）：`read`/`grep`/`find`/`ls`/`tool_search` 应放行，`write`/`edit`/`bash`/`powershell` 应在 plan 拒绝并写审计，`subagent`（含 single/parallel/chain）应放行并继承会话模式，`codemode`/`mcp__*` 应在 plan 按未知拒绝；若某工具无审计记录说明未触发 `tool_call`，靠宿主沙箱/审批兜底。子代理内部工具是否逐个触发 `tool_call` 待实测回填。
 
 ## build 的寿命
 

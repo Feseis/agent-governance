@@ -403,32 +403,44 @@ def _():
 
 @case("30 ai_doc 只有 --read-only 形式算只读")
 def _():
-    denied = ("python .agov/docs/ai_doc.py check",
-              "python .agov/docs/ai_doc.py check --verify",
-              "python .agov/docs/ai_doc.py list",
-              "python .agov/docs/ai_doc.py --read-only load --in x.sql")
-    for cmd in denied:
-        code, rule, _, _ = gate.decide({"tool": "run_command",
-                                        "tool_input": {"command": cmd}}, mode="plan")
-        eq(code, C.DENY, cmd)
-    for cmd in ("python .agov/docs/ai_doc.py --read-only check",
-                "py -3 .agov/docs/ai_doc.py --read-only list",
-                "py -3 .agov/docs/ai_doc.py remap-anchor --map a=b --dry-run",
-                "py -3 .agov/docs/ai_doc.py --read-only remap-anchor --map a=b --dry-run"):
-        code, rule, _, _ = gate.decide({"tool": "run_command",
-                                        "tool_input": {"command": cmd}}, mode="plan")
-        eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
-    for cmd in ("py -3 .agov/docs/ai_doc.py remap-anchor --map a=b",
-                "py -3 .agov/docs/ai_doc.py --read-only remap-anchor --map a=b"):
-        code, rule, _, _ = gate.decide({"tool": "run_command",
-                                        "tool_input": {"command": cmd}}, mode="plan")
-        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
-    code, rule, _, hint = gate.decide(
-        {"tool": "run_command", "tool_input": {"command": "python .agov/docs/ai_doc.py check"}},
-        mode="plan")
-    eq(code, C.DENY, "ai_doc check 未加 --read-only")
-    if "--read-only check" not in hint:
-        raise AssertionError("ai_doc check 被拒提示应含 --read-only check：%s" % hint)
+    with patch.object(E, "_docs_db_present", return_value=False):
+        denied = ("python .agov/docs/ai_doc.py check",
+                  "python .agov/docs/ai_doc.py check --verify",
+                  "python .agov/docs/ai_doc.py list",
+                  "python .agov/docs/ai_doc.py --read-only load --in x.sql")
+        for cmd in denied:
+            code, rule, _, _ = gate.decide({"tool": "run_command",
+                                            "tool_input": {"command": cmd}}, mode="plan")
+            eq(code, C.DENY, cmd)
+        for cmd in ("python .agov/docs/ai_doc.py --read-only check",
+                    "py -3 .agov/docs/ai_doc.py --read-only list",
+                    "py -3 .agov/docs/ai_doc.py remap-anchor --map a=b --dry-run",
+                    "py -3 .agov/docs/ai_doc.py --read-only remap-anchor --map a=b --dry-run"):
+            code, rule, _, _ = gate.decide({"tool": "run_command",
+                                            "tool_input": {"command": cmd}}, mode="plan")
+            eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
+        for cmd in ("py -3 .agov/docs/ai_doc.py remap-anchor --map a=b",
+                    "py -3 .agov/docs/ai_doc.py --read-only remap-anchor --map a=b"):
+            code, rule, _, _ = gate.decide({"tool": "run_command",
+                                            "tool_input": {"command": cmd}}, mode="plan")
+            eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        code, rule, _, hint = gate.decide(
+            {"tool": "run_command", "tool_input": {"command": "python .agov/docs/ai_doc.py check"}},
+            mode="plan")
+        eq(code, C.DENY, "docs.db 缺失时 ai_doc check 仍拒")
+        if "--read-only check" not in hint:
+            raise AssertionError("ai_doc check 被拒提示应含 --read-only check：%s" % hint)
+    with patch.object(E, "_docs_db_present", return_value=True):
+        for cmd in ("python .agov/docs/ai_doc.py check",
+                    "py -3 .agov/docs/ai_doc.py check --doc D-001"):
+            code, rule, _, _ = gate.decide({"tool": "run_command",
+                                            "tool_input": {"command": cmd}}, mode="plan")
+            eq(code, C.ALLOW, "docs.db 已存在时 check 判只读：%s -> %s" % (cmd, rule))
+        code, rule, _, _ = gate.decide(
+            {"tool": "run_command", "tool_input": {"command": "python .agov/docs/ai_doc.py check --verify"}},
+            mode="plan")
+        eq(code, C.DENY, "check --verify 仍拒")
+        eq(rule, "R-STATE-WRITE", "check --verify 规则")
 
 
 @case("31 内部异常也以退出码 2 阻塞（fail-closed）")
@@ -467,7 +479,8 @@ def _():
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
     for cmd in ("git branch", "git branch -a", "git remote -v", "git diff HEAD~1",
-                "git check-ignore -v a.txt"):
+                "git check-ignore -v a.txt", "git stash list", "git stash show",
+                "git stash list --oneline"):
         code, rule, _, _ = gate.decide({"tool": "run_command",
                                         "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
@@ -703,10 +716,15 @@ def _():
                  "search_plugins", "suggest_plugin_install"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
-    for tool in ("Agent", "DeferExecuteTool", "SendMessage"):
+    for tool in ("Agent", "subagent", "DeferExecuteTool", "SendMessage"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
-    # 只读白名单扩展按配置生效；委托类仅在登记已验证适配器时放行
+    # subagent（pi 宿主工具名）归委托类：默认放行并继承会话模式（D-053）
+    eq(C.classify_tool("subagent", {}), "delegate", "subagent delegate")
+    code, rule, _, _ = gate.decide({"tool": "subagent", "tool_input": {}}, mode="plan")
+    eq(code, C.ALLOW, "subagent plan -> %s" % rule)
+    code, rule, _, _ = gate.decide({"tool": "subagent", "tool_input": {}}, mode="build")
+    eq(code, C.ALLOW, "subagent build -> %s" % rule)
     cfg = {**C.DEFAULT_CONFIG, "readonly_tools": ["my_expert_panel"]}
     code, rule, _, _ = gate.decide({"tool": "my_expert_panel", "tool_input": {}},
                                    mode="plan", config=cfg)
@@ -1044,6 +1062,11 @@ def _():
         'py -3 -c "from pathlib import Path; print(Path(\'README.md\').read_text(encoding=\'utf-8\')[:20])"',
         'py -3 -c "import json; print(json.dumps({\'a\': 1}, ensure_ascii=False))"',
         'py -3 -c "print(\'.agov/hook\')"',
+        'py -3 -c "import subprocess; print(subprocess.run([\'git\', \'status\'], capture_output=True, text=True).stdout)"',
+        'py -3 -c "import subprocess; print(subprocess.check_output([\'ls\', \'-la\'], text=True))"',
+        'py -3 -c "from subprocess import run; run([\'git\', \'status\'], check=True)"',
+        'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:.agov/docs/docs.db?mode=ro\', uri=True); print(c.execute(\'select count(*) from doc\').fetchone())"',
+        'py -3 -c "from sqlite3 import connect; conn=connect(\'file:x.db?mode=ro&cache=shared\', uri=True); cur=conn.execute(\'WITH t AS (SELECT 1) SELECT * FROM t\'); print(cur.fetchall())"',
     )
     for cmd in read_ok:
         code, rule, _, _ = gate.decide(
@@ -1064,6 +1087,16 @@ def _():
         'py -3 -c "x = open; x(\'a.txt\', \'w\')"',
         'py -3 -c "def f():\\n    pass\\nf()"',
         'node -e "console.log(1)"',
+        'py -3 -c "import subprocess; subprocess.run([\'git\', \'commit\', \'-m\', \'x\'])"',
+        'py -3 -c "import subprocess; subprocess.run([\'git\', \'status\'], shell=True)"',
+        'py -3 -c "import subprocess; cmd=[\'git\', \'status\']; subprocess.run(cmd)"',
+        'py -3 -c "import subprocess; subprocess.run([\'python\', \'-c\', \'print(1)\'])"',
+        'py -3 -c "import subprocess; subprocess.getoutput(\'git status\')"',
+        'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=rw\', uri=True)"',
+        'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=ro\')"',
+        'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=ro\', uri=True); c.execute(\'DELETE FROM t\')"',
+        'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=ro\', uri=True); c.execute(\'SELECT 1; DROP TABLE t\')"',
+        'py -3 -c "import sqlite3; c=sqlite3.connect(\'file:x.db?mode=ro\', uri=True); c.execute(\'PRAGMA journal_mode\')"',
     )
     for cmd in write_bad:
         code, rule, _, hint = gate.decide(
@@ -1105,13 +1138,14 @@ def _():
     eq(code, C.DENY, "awk -i inplace 写受保护路径仍拒")
     eq(rule, "R-PROTECTED", "awk 写受保护路径规则")
     # ai_doc.py 未加 --read-only 被拒时提示具体只读形式（含 check）
-    code, rule, _, hint = gate.decide(
-        {"tool": "RunCommand",
-         "tool_input": {"command": "py -3 .agov/docs/ai_doc.py check"}},
-        mode="plan")
-    eq(code, C.DENY, "ai_doc check 未加 --read-only")
-    if "--read-only check" not in hint:
-        raise AssertionError("ai_doc check 提示应给出 --read-only check：%s" % hint)
+    with patch.object(E, "_docs_db_present", return_value=False):
+        code, rule, _, hint = gate.decide(
+            {"tool": "RunCommand",
+             "tool_input": {"command": "py -3 .agov/docs/ai_doc.py check"}},
+            mode="plan")
+        eq(code, C.DENY, "docs.db 缺失时 ai_doc check 仍拒")
+        if "--read-only check" not in hint:
+            raise AssertionError("ai_doc check 提示应给出 --read-only check：%s" % hint)
     code, rule, _, hint = gate.decide(
         {"tool": "RunCommand",
          "tool_input": {"command": "py -3 .agov/docs/ai_doc.py search 待办"}},
@@ -1142,12 +1176,22 @@ def _():
         ("Remove-Item -Recurse -Force logs", "R-FS-RECURSIVE"),
         ("del /s /q logs", "R-FS-RECURSIVE"),
         ("rm .agov/hook/gate.py", "R-PROTECTED"),
+        ("rm -rf build/../.agov/hook", "R-PROTECTED"),
     )
     for cmd, want in deny:
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.DENY, cmd)
         eq(rule, want, cmd)
+    allow_build = (
+        "rm -rf build/**",
+        "rm -rf build/out",
+        "rmdir build/sub",
+    )
+    for cmd in allow_build:
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "build 白名单删除应放行：%s -> %s" % (cmd, rule))
 
 
 @case("52 audit 记录命令摘要与会话指纹")
@@ -1364,14 +1408,16 @@ def _():
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
         eq(rule, "R-UNRESOLVED-TARGET", cmd)
 
-    for cmd in ("py -3 .agov/docs/ai_doc.py search 待办",
-                "py -3 .agov/docs/ai_doc.py brief",
-                "py -3 .agov/docs/ai_doc.py sync",
-                "py -3 .agov/docs/ai_doc.py check --verify",
-                "py -3 .agov/docs/ai_doc.py export --out build/x"):
-        code, rule, _, _ = gate.decide(
-            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
-        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+    with patch.object(E, "_docs_db_present", return_value=False):
+        for cmd in ("py -3 .agov/docs/ai_doc.py search 待办",
+                    "py -3 .agov/docs/ai_doc.py brief",
+                    "py -3 .agov/docs/ai_doc.py sync",
+                    "py -3 .agov/docs/ai_doc.py check --verify",
+                    "py -3 .agov/docs/ai_doc.py export --out build/x",
+                    "py -3 .agov/docs/ai_doc.py check"):
+            code, rule, _, _ = gate.decide(
+                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+            eq(code, C.DENY, "%s -> %s" % (cmd, rule))
     for cmd in ("py -3 .agov/docs/ai_doc.py --read-only brief",
                 "py -3 .agov/docs/ai_doc.py --read-only list --kind todo"):
         code, rule, _, _ = gate.decide(
@@ -1412,14 +1458,26 @@ def _():
     dynamic = (
         "mkdir -p \"$UNKNOWN/x\"",
         "echo hi > $OUT",
-        "echo hi > build/*.log",
-        "D=\"build/x-$(date)\" && mkdir -p \"$D/y\"",
     )
     for cmd in dynamic:
         code, rule, _, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
         eq(rule, "R-UNRESOLVED-TARGET", cmd)
+    for cmd in ("echo hi > build/*.log",
+                "D=\"build/x-$(date)\" && mkdir -p \"$D/y\"",
+                "mkdir -p build/$SUB/x"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.ALLOW, "build 下动态写白名单应放行：%s -> %s" % (cmd, rule))
+    # 受保护路径优先于 build 白名单：命中仍拒；build 之外的动态目标仍拒
+    for cmd, want in (("echo x > build/../.agov/hook/y", "R-PROTECTED"),
+                      ("echo x > .agov/hook/$X", "R-PROTECTED"),
+                      ("echo x > build/../outside/$X", "R-UNRESOLVED-TARGET")):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
+        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+        eq(rule, want, cmd)
 
     # 反馈误拒：PowerShell 表达式/内容值、heredoc/here-string 数据区不是写目标
     allow_data = (
@@ -1459,19 +1517,39 @@ def _():
          "tool_input": {"command": "cat <<EOF\nrm -rf build\nEOF"}}, mode="plan")
     eq(code, C.DENY, "plan 下数据区仍 fail-closed")
     eq(rule, "R-PLAN-SHELL", "plan 数据区归因")
+    for cmd in ("py -3 - <<'PY'\nprint(1)\nPY\n",
+                "python - <<EOF\nfrom pathlib import Path\nprint(Path('README.md').read_text(encoding='utf-8')[:5])\nEOF\n"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "只读 python heredoc 应放行：%s -> %s" % (cmd, rule))
+    for cmd in ("py -3 - <<'PY'\nopen('x.txt','w').write('x')\nPY\n",
+                "py -3 - <<'PY'\nimport os\nos.system('echo x')\nPY\n"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "含写/执行的 python heredoc 仍拒：%s" % cmd)
+        eq(rule, "R-PLAN-SHELL", "plan 写 heredoc 规则")
 
 
-@case("59 plan 控制流保持拒绝并提示，赋值与只读管道放行")
+@case("59 plan 控制流只读放行/含写拒绝，赋值与只读管道放行")
 def _():
     for cmd in (
             "for f in a b; do cat \"$f\"; done",
-            'for f in .agov/hook/mode.py .agov/hook/selftest.py; do cmp -s "$f" .agov/hook/mode.py; done'):
+            'for f in .agov/hook/mode.py .agov/hook/selftest.py; do cmp -s "$f" .agov/hook/mode.py; done',
+            "if true; then echo x; fi",
+            "while true; do echo x; done",
+            "for f in a; do echo $f | grep x; done"):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "控制流残余全 read 应放行：%s -> %s" % (cmd, rule))
+    for cmd in ("for f in a; do rm x; done",
+                "if rm x; then echo y; fi",
+                "for f in $(echo a); do cat \"$f\"; done"):
         code, rule, _, hint = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
-        eq(code, C.DENY, "for 循环：%s" % cmd)
+        eq(code, C.DENY, "控制流含写/动态仍拒：%s" % cmd)
         eq(rule, "R-PLAN-SHELL", "控制流归因不能误报 R-PLAN-PROTECTED：%s" % cmd)
         if "控制流" not in hint:
-            raise AssertionError("提示应说明控制流不支持：%s" % hint)
+            raise AssertionError("提示应说明控制流限制：%s" % hint)
     code, rule, _, _ = gate.decide(
         {"tool": "RunCommand",
          "tool_input": {"command": 'for f in .agov/hook/mode.py; do cat "$f"; done'}},
@@ -1487,7 +1565,7 @@ def _():
         raise AssertionError("控制流拒绝应附命中分段：%s / %s" % (reason, hint))
     for cmd, seg in (
             ("select x; do echo $x; done", "do echo $x"),
-            ("if true; then echo x; fi", "if true")):
+            ("if rm x; then echo x; fi", "if rm x")):
         code, rule, reason, _ = gate.decide(
             {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
         eq(code, C.DENY, "控制流仍拒：%s" % cmd)
@@ -2298,7 +2376,12 @@ def _():
         {"tool": "RunCommand",
          "tool_input": {"command": r'echo hi > "build/x-\\$UNKNOWN"'}},
         mode="build")
-    eq(code, C.DENY, "转义反斜杠后未知变量应拒")
+    eq(code, C.ALLOW, "build 下动态目标白名单应放行: %s" % rule)
+    code, rule, _, _ = gate.decide(
+        {"tool": "RunCommand",
+         "tool_input": {"command": r'echo hi > "out/x-\\$UNKNOWN"'}},
+        mode="build")
+    eq(code, C.DENY, "build 外未知变量仍拒")
     eq(rule, "R-UNRESOLVED-TARGET", "规则")
     # 引号内通配符是字面文件名；Windows 风格删除动词仍按保守通配拒绝
     code, rule, _, _ = gate.decide(
@@ -2483,9 +2566,28 @@ def _():
          "tool_input": {"command": "py -3 -c \"import sqlite3; c=sqlite3.connect('local/config.db'); "
                                    "print(c.execute('select sql from sqlite_master').fetchone())\""}},
         mode="plan")
-    eq(code, C.DENY, "python -c 里的 sqlite3 应拒")
+    eq(code, C.DENY, "python -c 里的 sqlite3 写模式应拒")
     if "sqlite_ro.py" not in hint or "--sql" not in hint:
         raise AssertionError("python -c sqlite3 应给出 sqlite_ro.py 用法：%s" % hint)
+    for cmd in (
+        "py -3 -c \"import sqlite3; c=sqlite3.connect('file:.agov/docs/docs.db?mode=ro', uri=True); "
+        "print(c.execute('select count(*) from doc').fetchone())\"",
+        "py -3 -c \"from sqlite3 import connect; conn=connect('file:x.db?mode=ro', uri=True); "
+        "cur=conn.execute('SELECT 1'); print(cur.fetchall())\"",
+    ):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.ALLOW, "sqlite URI mode=ro + 只读 SQL 应放行：%s -> %s" % (cmd, rule))
+    for cmd in (
+        "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=rw', uri=True)\"",
+        "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro')\"",
+        "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro', uri=True); c.execute('DELETE FROM t')\"",
+        "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro', uri=True); c.execute('SELECT 1; DROP TABLE t')\"",
+        "py -3 -c \"import sqlite3; c=sqlite3.connect('file:x.db?mode=ro', uri=True); c.execute('PRAGMA journal_mode')\"",
+    ):
+        code, rule, _, _ = gate.decide(
+            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="plan")
+        eq(code, C.DENY, "非只读 sqlite python -c 仍拒：%s" % cmd)
 
 
 @case("77 doctor 过滤/指纹统计与挂起项展示，pending 摘要无损短标签")
@@ -2853,7 +2955,7 @@ def _():
         {"tool": "Write", "tool_input": {"path": "x.txt"}}, mode="plan")
     eq(code, C.DENY, "Write")
     eq(rule, "R-PLAN-WRITE", "Write rule")
-    for tool in ("Agent", "DeferExecuteTool", "SendMessage"):
+    for tool in ("Agent", "subagent", "DeferExecuteTool", "SendMessage"):
         code, rule, _, _ = gate.decide({"tool": tool, "tool_input": {}}, mode="plan")
         eq(code, C.ALLOW, "%s -> %s" % (tool, rule))
         # 委托类带只读 command 字段仍按委托放行（不误当 shell 拒）

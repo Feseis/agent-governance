@@ -295,6 +295,10 @@ def _help_first(args: list) -> bool:
     return False
 
 
+def _docs_db_present() -> bool:
+    return (C.repo_root() / ".agov" / "docs" / "docs.db").is_file()
+
+
 def _ai_doc_spec(args: list, env: dict) -> dict:
     if _help_first(args):
         return {"cap": "read"}
@@ -325,6 +329,8 @@ def _ai_doc_spec(args: list, env: dict) -> dict:
         _vals, flags = parse_cli(sub_args, bool_flags=("--verify",))
         if flags["--verify"]:
             return {"cap": "state", "subcmd": sub}   # 执行条目内命令，仅人工终端/CI
+        if _docs_db_present():
+            return {"cap": "read", "subcmd": sub}    # 库已存在：不建库，可按只读放行
         return {"cap": "write", "targets": [".agov/docs/docs.db"], "subcmd": sub}
     if sub in AI_DOC_WRITE_FIXED:
         return {"cap": "write", "targets": list(AI_DOC_WRITE_FIXED[sub]), "subcmd": sub}

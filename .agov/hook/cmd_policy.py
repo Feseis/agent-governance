@@ -231,13 +231,15 @@ def verb_of(token: str) -> str:
 # ---------------------------------------------------------------- 变量展开
 
 def _extract_assignments(tokens: list) -> tuple:
-    """剥离开头的赋值语句，返回 (剩余 tokens, 字面量赋值表)。
+    """剥离开头的赋值语句，返回 (剩余 tokens, 字面量赋值表, 动态赋值表)。
 
     支持 shell `NAME=value`、`NAME="a b"` 与 PowerShell `$name=value` / `$name = value`。
-    Word 词携带引号/转义语义；只有纯字面量才进入静态传播表。
+    Word 词携带引号/转义语义；字面量进入静态传播表，动态赋值只保留前缀供 build 白名单
+    判定使用（展开仍标记 unresolved，不因传播而变成可信字面量）。
     """
     toks = list(tokens)
     assigns = {}
+    dyn_assigns = {}
     while toks:
         t = toks[0]
         if isinstance(t, L.Word):
@@ -246,6 +248,8 @@ def _extract_assignments(tokens: list) -> tuple:
                 name, value, literal = res
                 if literal:
                     assigns[name] = value
+                else:
+                    dyn_assigns[name] = value
                 toks.pop(0)
                 continue
             break
@@ -253,12 +257,16 @@ def _extract_assignments(tokens: list) -> tuple:
             name, value = t.split("=", 1)
             if literal_value(value):
                 assigns[name] = value
+            else:
+                dyn_assigns[name] = value
             toks.pop(0)
             continue
         m = re.match(r"^\$([A-Za-z_][A-Za-z0-9_]*)=(.*)$", t)
         if m:
             if literal_value(m.group(2)):
                 assigns[m.group(1).lower()] = m.group(2)
+            else:
+                dyn_assigns[m.group(1).lower()] = m.group(2)
             toks.pop(0)
             continue
         break
@@ -268,8 +276,10 @@ def _extract_assignments(tokens: list) -> tuple:
         name, value = str(toks[0])[1:], toks[2]
         if literal_value(value):
             assigns[name.lower()] = str(value)
+        else:
+            dyn_assigns[name.lower()] = str(value)
         toks = toks[3:]
-    return toks, assigns
+    return toks, assigns, dyn_assigns
 
 
 # ---------------------------------------------------------------- 脚本效果表
@@ -338,7 +348,9 @@ def _python_exec_spec(args: list, cwd: str = None, env: dict = None,
             text = str(code)
             return {"cap": "read" if PA.readonly_expr(text) else "exec", "code": text}
         if a == "-":
-            return {"cap": "exec", "code": _heredoc_body(raw_seg)}
+            code = _heredoc_body(raw_seg)
+            cap = "read" if (code and PA.readonly_expr(code)) else "exec"
+            return {"cap": cap, "code": code, "heredoc": True}
         if a in ("-c", "-e") or a.startswith("-"):
             return {"cap": "exec"}
         break
@@ -557,6 +569,15 @@ def _git_cap(args: list, env: dict) -> dict:
     low = sub.lower()
     if sub in GIT_READ_SUBCMDS:
         return {"cap": "read", "subcmd": low}
+    if sub == "stash":
+        action = ""
+        for t in tail:
+            if not str(t).startswith("-"):
+                action = str(t).lower()
+                break
+        if action in ("list", "show"):
+            return {"cap": "read", "subcmd": "stash " + action}
+        return {"cap": "unknown", "subcmd": "stash"}
     if sub == "branch":
         if not tail:
             return {"cap": "read", "subcmd": low}
@@ -946,8 +967,11 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
     writes = parsed["writes"]
     raw_tokens = list(tokens)
     env = dict(env or {})
-    tokens, assigns = _extract_assignments(tokens)
+    tokens, assigns, dyn_assigns = _extract_assignments(tokens)
     for k, v in assigns.items():
+        env[k] = v
+        env[k.lower()] = v
+    for k, v in dyn_assigns.items():
         env[k] = v
         env[k.lower()] = v
     info = {
@@ -959,6 +983,7 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         "writes": writes,
         "has_data_region": bool(parsed.get("has_data_region")),
         "assigns": assigns,
+        "dynamic_assigns": dyn_assigns,
         "script": "",
         "subcmd": "",
         "declared_targets": [],
@@ -966,6 +991,7 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         "unresolved_writes": False,
         "unresolved_raw": [],
         "python_code": "",
+        "python_heredoc": False,
         "env": env,
     }
     if not parsed.get("ok"):
@@ -1034,6 +1060,7 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
         unresolved = spec.get("unresolved", False)
         info["script"] = spec.get("script", "")
         info["python_code"] = spec.get("code", "")
+        info["python_heredoc"] = bool(spec.get("heredoc"))
         subcmd = spec.get("subcmd", "")
     elif verb == "awk":
         spec = _awk_spec(args, env)
@@ -1101,6 +1128,9 @@ def analyze(cmd: str) -> dict:
         for k, v in (seg.get("assigns") or {}).items():
             env[k] = v
             env[k.lower()] = v
+        for k, v in (seg.get("dynamic_assigns") or {}).items():
+            env[k] = v
+            env[k.lower()] = v
         verb = seg.get("verb") or ""
         tokens = seg.get("tokens") or []
         args = [strip_quotes(a) for a in tokens[1:]]
@@ -1117,6 +1147,91 @@ def analyze(cmd: str) -> dict:
         "segments": segments,
         "all_read": bool(segments) and all(s["cap"] == "read" for s in segments),
     }
+
+
+CF_DENY_WORDS = {"select", "case", "function"}
+CF_HEADER_CMD_WORDS = {"if", "while", "until", "elif"}
+CF_BODY_WORDS = {"do", "then", "else", "elif"}
+CF_CLOSE_WORDS = {"done", "fi", "esac"}
+
+
+def _strip_first_word(raw: str) -> str:
+    m = re.match(r"^\s*(?:\"[^\"]*\"|'[^']*'|\S+)\s*(.*)$", raw or "", re.S)
+    return m.group(1) if m else ""
+
+
+def _residual_text_readonly(text: str, cwd: str = None, env: dict = None,
+                            depth: int = 0) -> bool:
+    if depth > 8:
+        return False
+    segs = L.split_segments(text)
+    if segs is None:
+        return False
+    for s in segs:
+        seg = classify_segment(s, cwd=cwd, env=env)
+        if not _segment_residual_readonly(seg, depth + 1):
+            return False
+    return True
+
+
+def _segment_residual_readonly(seg: dict, depth: int = 0) -> bool:
+    """控制流段剥离后残余是否只读：仅放行 for/if/while/until 体段全 read。"""
+    verb = (seg.get("verb") or "").lower()
+    raw = seg.get("raw") or ""
+    tokens = seg.get("tokens") or []
+    first = str(tokens[0]).lower() if tokens else ""
+    if verb in CF_DENY_WORDS or first == "select":
+        return False
+    if verb in CF_CLOSE_WORDS:
+        return len(tokens) == 1
+    if verb == "for":
+        toks = [str(t) for t in tokens]
+        if len(toks) < 3 or toks[2] != "in":
+            return False
+        for t in tokens[3:]:
+            if getattr(t, "is_dynamic", lambda: False)():
+                return False
+        return True
+    if verb in (CF_HEADER_CMD_WORDS | CF_BODY_WORDS):
+        rest = _strip_first_word(raw)
+        if not rest.strip():
+            return True
+        return _residual_text_readonly(rest, seg.get("cwd"), seg.get("env"), depth)
+    return seg.get("cap") == "read"
+
+
+def control_flow_all_read(segments: list) -> bool:
+    """控制流命令：剥离控制流关键字/头段后，残余命令全部 read 才为 True。"""
+    segs = segments or []
+    has_cf = any((s.get("verb") or "").lower() in CONTROL_FLOW_WORDS for s in segs)
+    if not has_cf:
+        return False
+    return all(_segment_residual_readonly(s) for s in segs)
+
+
+def _build_root_abs() -> str:
+    root = str(C.repo_root())
+    return os.path.normcase(os.path.normpath(os.path.join(root, "build")))
+
+
+def build_target_allowed(target: str, base: str = None, guards: list = None) -> bool:
+    """build 模式白名单目标：必须在仓库 build/ 子树内（不含 build 本身）且不命中受保护路径。"""
+    text = str(target or "").strip().strip('"').strip("'")
+    if not text:
+        return False
+    flat = text.replace("\\", "/")
+    if any(part == ".." for part in flat.split("/")):
+        return False
+    work = base or str(C.repo_root())
+    if C.path_hit_protected(text, guards if guards is not None else C.protected_guards(), base=work):
+        return False
+    if re.match(r"^[A-Za-z]:", flat) or flat.startswith("/"):
+        abs_path = os.path.normpath(flat)
+    else:
+        abs_path = os.path.normpath(os.path.join(work, flat))
+    low = os.path.normcase(abs_path)
+    broot = _build_root_abs()
+    return low.startswith(broot + os.sep)
 
 
 def has_recursive(args: list, verb: str) -> bool:

@@ -547,7 +547,7 @@ CONSULT_TOOLS = {
 }
 # 委托执行类工具：plan 默认拒绝；仅当 config.delegate_readonly_adapters 含当前适配器
 # （宿主已实测委托内部工具仍触发 PreToolUse）时才放行。
-DELEGATE_TOOLS = {"agent", "deferexecutetool", "sendmessage", "teamcreate"}
+DELEGATE_TOOLS = {"agent", "subagent", "deferexecutetool", "sendmessage", "teamcreate"}
 
 
 def is_read_tool(name: str) -> bool:

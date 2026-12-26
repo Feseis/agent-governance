@@ -34,6 +34,8 @@ RO_MODULE_ATTRS = {
                   "starmap", "tee", "accumulate"},
     "string": {"ascii_letters", "ascii_lowercase", "ascii_uppercase", "digits",
                "hexdigits", "octdigits", "punctuation", "printable", "whitespace"},
+    "subprocess": {"run", "check_output"},
+    "sqlite3": {"connect"},
 }
 
 RO_SAFE_ATTRS = {
@@ -58,6 +60,8 @@ RO_SAFE_ATTRS = {
     "year", "month", "day", "hour", "minute", "second", "microsecond",
     "isoformat", "timestamp", "strftime", "weekday", "now", "today",
     "fromisoformat", "date", "time",
+    # subprocess 结果的只读属性
+    "stdout", "stderr", "returncode", "args",
 }
 
 RO_BUILTINS = {
@@ -70,6 +74,141 @@ RO_READ_OPEN_MODES = {"", "r", "rb", "rt", "rU", "U", "ru"}
 RO_STMT_NODES = (ast.Expr, ast.Assign, ast.AugAssign, ast.For, ast.While,
                  ast.If, ast.With, ast.Import, ast.ImportFrom, ast.Pass,
                  ast.Break, ast.Continue, ast.Assert)
+
+SQL_MAX = 4000
+SQL_START_RE = re.compile(r"^\s*(select|with|values)\b", re.IGNORECASE)
+SQL_FORBIDDEN_RE = re.compile(
+    r"(?i)\b(insert|update|delete|drop|create|alter|attach|detach|pragma|"
+    r"vacuum|reindex|begin|commit|rollback|savepoint|release|load_extension|"
+    r"writefile|readfile|edit|fts3_tokenizer)\b")
+SQL_REPLACE_INTO_RE = re.compile(r"(?i)\breplace\s+into\b")
+SQLITE_RO_URI_RE = re.compile(r"(?i)[?&]mode=ro(?:&|$)")
+SQLITE_BAD_MODE_RE = re.compile(r"(?i)[?&]mode=(?!ro(?:&|$))[^&]*")
+
+
+def _sql_readonly(text) -> bool:
+    """SQL 字符串是否为单条只读查询（与 sqlite_ro.py 约束同口径的保守静态判定）。"""
+    s = str(text or "").strip()
+    if not s or len(s) > SQL_MAX:
+        return False
+    for line in s.splitlines():
+        if line.strip().startswith("."):
+            return False
+    if not SQL_START_RE.match(s):
+        return False
+    if ";" in s:
+        body = s.rstrip()
+        if not body.endswith(";"):
+            return False
+        body = body[:-1].rstrip()
+        if ";" in body:
+            return False
+        s = body
+    if SQL_FORBIDDEN_RE.search(s) or SQL_REPLACE_INTO_RE.search(s):
+        return False
+    return True
+
+
+def _sqlite_connect_ok(node) -> bool:
+    """sqlite3.connect 仅允许 file: URI + mode=ro + uri=True 且参数为字面量。"""
+    db_node = None
+    if len(node.args) > 1:
+        return False
+    if node.args:
+        db_node = node.args[0]
+    uri = False
+    for kw in node.keywords:
+        if kw.arg is None:
+            return False
+        if kw.arg == "database":
+            if db_node is not None:
+                return False
+            db_node = kw.value
+        elif kw.arg == "uri":
+            if not (isinstance(kw.value, ast.Constant) and kw.value.value is True):
+                return False
+            uri = True
+        else:
+            return False
+    if not uri or db_node is None:
+        return False
+    if not (isinstance(db_node, ast.Constant) and isinstance(db_node.value, str)):
+        return False
+    target = db_node.value.strip()
+    # file: 后必须有内容；仅接受带 mode=ro 查询参数的 URI
+    if not target.lower().startswith("file:") or len(target) <= 5:
+        return False
+    if not SQLITE_RO_URI_RE.search(target):
+        return False
+    if SQLITE_BAD_MODE_RE.search(target):
+        return False
+    return True
+
+
+def _argv_readonly(parts: list) -> bool:
+    """subprocess argv 必须是纯字面量只读命令；复用 cmd_policy 单一真源。"""
+    if not parts or any(not isinstance(p, str) or not p for p in parts):
+        return False
+    verb = parts[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    for suf in (".exe", ".bat", ".cmd", ".ps1"):
+        if verb.endswith(suf):
+            verb = verb[:-len(suf)]
+    if verb in ("python", "python3", "py", "node", "bash", "sh", "zsh",
+                "cmd", "powershell", "pwsh", "awk", "find", "sed", "xargs") \
+            or re.match(r"^python\d+(\.\d+)?$", verb):
+        return False
+    try:
+        import cmd_policy as P
+    except Exception:
+        return False
+    if verb not in (set(P.READ_SIMPLE) | {"git", "gh"}):
+        return False
+    import shlex
+    cmd = " ".join(shlex.quote(p) for p in parts)
+    try:
+        res = P.analyze(cmd)
+    except Exception:
+        return False
+    if not (res.get("ok") and res.get("segments") and res.get("all_read")):
+        return False
+    seg = res["segments"][0]
+    return (seg.get("verb") or "") not in P.CONTROL_FLOW_WORDS
+
+
+def _subprocess_call_ok(node, attr: str) -> bool:
+    if attr not in ("run", "check_output"):
+        return False
+    if len(node.args) != 1 or not isinstance(node.args[0], (ast.List, ast.Tuple)):
+        return False
+    parts = []
+    for elt in node.args[0].elts:
+        if not (isinstance(elt, ast.Constant) and isinstance(elt.value, str)):
+            return False
+        parts.append(elt.value)
+    if not _argv_readonly(parts):
+        return False
+    allowed_kw = {"capture_output", "text", "encoding", "errors", "timeout",
+                  "check", "input", "universal_newlines", "shell"}
+    for kw in node.keywords:
+        if kw.arg is None or kw.arg not in allowed_kw:
+            return False
+        if kw.arg == "shell":
+            if not (isinstance(kw.value, ast.Constant) and kw.value.value is False):
+                return False
+        elif not isinstance(kw.value, ast.Constant):
+            return False
+    return True
+
+
+def _literal_params(node) -> bool:
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (str, bytes, int, float, bool, type(None)))
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return all(_literal_params(elt) for elt in node.elts)
+    if isinstance(node, ast.Dict):
+        return all(k is not None and _literal_params(k) for k in node.keys) \
+            and all(_literal_params(v) for v in node.values)
+    return False
 
 
 class _Reject(Exception):
@@ -90,7 +229,44 @@ class _ReadOnlyVisitor(ast.NodeVisitor):
     def __init__(self):
         self.scopes = [set()]
         self.module_aliases = {}
+        self.from_modules = {}
         self.callables = set(RO_BUILTINS)
+        self.sqlite_conns = set()
+        self.sqlite_cursors = set()
+
+    def _call_module_attr(self, node):
+        func = node.func
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            mod = self.module_aliases.get(func.value.id)
+            if mod:
+                return mod, func.attr
+        if isinstance(func, ast.Name) and func.id in self.from_modules:
+            return self.from_modules[func.id]
+        return None, None
+
+    def _sqlite_kind(self, node):
+        """返回 sqlite 只读连接/游标表达式类型；未识别返回 None。"""
+        if isinstance(node, ast.Name):
+            if node.id in self.sqlite_conns:
+                return "conn"
+            if node.id in self.sqlite_cursors:
+                return "cursor"
+            return None
+        if isinstance(node, ast.Call):
+            mod, attr = self._call_module_attr(node)
+            if mod == "sqlite3" and attr == "connect" and _sqlite_connect_ok(node):
+                return "conn"
+            func = node.func
+            if isinstance(func, ast.Attribute):
+                kind = self._sqlite_kind(func.value)
+                if kind and func.attr == "execute" and node.args \
+                        and isinstance(node.args[0], ast.Constant) \
+                        and isinstance(node.args[0].value, str) \
+                        and _sql_readonly(node.args[0].value):
+                    return "cursor"
+                if kind and func.attr == "cursor":
+                    return "cursor"
+        return None
 
     def visit(self, node):
         method = "visit_" + type(node).__name__
@@ -130,6 +306,8 @@ class _ReadOnlyVisitor(ast.NodeVisitor):
         if isinstance(node.ctx, ast.Store):
             self.scopes[-1].add(name)
             self.callables.discard(name)
+            self.sqlite_conns.discard(name)
+            self.sqlite_cursors.discard(name)
             return None
         if isinstance(node.ctx, ast.Load):
             if name in self.module_aliases or name in self.callables:
@@ -150,6 +328,10 @@ class _ReadOnlyVisitor(ast.NodeVisitor):
             mod = self.module_aliases[node.value.id]
             if attr not in RO_MODULE_ATTRS.get(mod, set()):
                 raise _Reject("模块 %s 不允许属性：%s" % (mod, attr))
+            return None
+        if self._sqlite_kind(node.value) and attr in (
+                "description", "rowcount", "execute", "cursor",
+                "fetchone", "fetchmany", "fetchall", "close"):
             return None
         if attr not in RO_SAFE_ATTRS:
             raise _Reject("不允许属性：%s" % attr)
@@ -216,16 +398,54 @@ class _ReadOnlyVisitor(ast.NodeVisitor):
         func = node.func
         if isinstance(func, ast.Name):
             name = func.id
-            if name not in self.callables:
-                raise _Reject("不允许的调用：%s" % name)
-            if name == "open":
-                if len(node.args) > 1 and not _mode_is_readonly(node.args[1]):
-                    raise _Reject("open 仅允许只读模式")
-                for kw in node.keywords:
-                    if kw.arg == "mode" and not _mode_is_readonly(kw.value):
+            fm = self.from_modules.get(name)
+            if fm:
+                mod, attr = fm
+                if mod == "subprocess" and not _subprocess_call_ok(node, attr):
+                    raise _Reject("subprocess 仅允许只读 argv 的 run/check_output")
+                if mod == "sqlite3" and (attr != "connect" or not _sqlite_connect_ok(node)):
+                    raise _Reject("sqlite3 仅允许 file: URI mode=ro + uri=True 的 connect")
+                self.visit(func)
+            else:
+                if name not in self.callables:
+                    raise _Reject("不允许的调用：%s" % name)
+                if name == "open":
+                    if len(node.args) > 1 and not _mode_is_readonly(node.args[1]):
                         raise _Reject("open 仅允许只读模式")
-            self.visit(func)
+                    for kw in node.keywords:
+                        if kw.arg == "mode" and not _mode_is_readonly(kw.value):
+                            raise _Reject("open 仅允许只读模式")
+                self.visit(func)
         elif isinstance(func, ast.Attribute):
+            mod = self.module_aliases.get(func.value.id) \
+                if isinstance(func.value, ast.Name) else None
+            if mod == "subprocess" and not _subprocess_call_ok(node, func.attr):
+                raise _Reject("subprocess 仅允许只读 argv 的 run/check_output")
+            if mod == "sqlite3" and (func.attr != "connect" or not _sqlite_connect_ok(node)):
+                raise _Reject("sqlite3 仅允许 file: URI mode=ro + uri=True 的 connect")
+            kind = self._sqlite_kind(func.value) if mod is None else None
+            if kind:
+                attr = func.attr
+                if attr == "execute":
+                    if not node.args or not isinstance(node.args[0], ast.Constant) \
+                            or not isinstance(node.args[0].value, str) \
+                            or not _sql_readonly(node.args[0].value):
+                        raise _Reject("sqlite execute 仅允许字面量只读 SQL")
+                    if len(node.args) > 2 or (len(node.args) == 2
+                                              and not _literal_params(node.args[1])):
+                        raise _Reject("sqlite execute 参数必须为字面量")
+                    if node.keywords:
+                        raise _Reject("sqlite execute 不接受关键字参数")
+                elif attr in ("fetchall", "fetchone", "close", "cursor"):
+                    if node.args or node.keywords:
+                        raise _Reject("sqlite %s 不接受参数" % attr)
+                elif attr == "fetchmany":
+                    if len(node.args) > 1 or node.keywords or (node.args and not (
+                            isinstance(node.args[0], ast.Constant)
+                            and isinstance(node.args[0].value, int))):
+                        raise _Reject("sqlite fetchmany 仅允许整数字面量")
+                else:
+                    raise _Reject("sqlite 只读连接不允许方法：%s" % attr)
             self.visit(func)
         else:
             raise _Reject("不允许的调用形式")
@@ -256,6 +476,7 @@ class _ReadOnlyVisitor(ast.NodeVisitor):
             bound = alias.asname or alias.name
             self.scopes[-1].add(bound)
             self.callables.add(bound)
+            self.from_modules[bound] = (node.module, alias.name)
 
     def _bind_target(self, target):
         if isinstance(target, ast.Name):
@@ -272,8 +493,14 @@ class _ReadOnlyVisitor(ast.NodeVisitor):
 
     def visit_Assign(self, node):
         self.visit(node.value)
+        kind = self._sqlite_kind(node.value)
         for target in node.targets:
             self._bind_target(target)
+            if isinstance(target, ast.Name):
+                if kind == "conn":
+                    self.sqlite_conns.add(target.id)
+                elif kind == "cursor":
+                    self.sqlite_cursors.add(target.id)
 
     def visit_AugAssign(self, node):
         self.visit(node.value)
@@ -312,8 +539,14 @@ class _ReadOnlyVisitor(ast.NodeVisitor):
     def visit_With(self, node):
         for item in node.items:
             self.visit(item.context_expr)
+            kind = self._sqlite_kind(item.context_expr)
             if item.optional_vars is not None:
                 self._bind_target(item.optional_vars)
+                if isinstance(item.optional_vars, ast.Name):
+                    if kind == "conn":
+                        self.sqlite_conns.add(item.optional_vars.id)
+                    elif kind == "cursor":
+                        self.sqlite_cursors.add(item.optional_vars.id)
         for stmt in node.body:
             self.visit(stmt)
 

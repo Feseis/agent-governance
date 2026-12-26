@@ -568,6 +568,7 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
 
     guards = C.protected_guards(config)
     analysis = None
+    cf_all_read = False
     if cmd:
         analysis = P.analyze(cmd)
         for seg in analysis.get("segments") or []:
@@ -602,6 +603,17 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
                                 "--section 验收=...；plan 阶段才用 pending.py add --kind proposed"))
             for seg in analysis.get("segments") or []:
                 if seg.get("cap") == "write" and seg.get("unresolved_writes"):
+                    targets = seg.get("targets") or []
+                    for item in targets:
+                        hit = C.path_hit_protected(str(item), guards, base=seg.get("cwd"))
+                        if hit:
+                            return _with_stop((C.DENY, "R-PROTECTED",
+                                               "禁止改动受保护路径：%s；命令：%s" % (hit, cmd[:120]),
+                                               "受保护路径对 agent 只读：请在人工终端执行或出补丁交用户应用"))
+                    if mode == "build" and targets and all(
+                            P.build_target_allowed(str(item), base=seg.get("cwd"), guards=guards)
+                            for item in targets):
+                        continue                    # build 下白名单：目标全在 build/ 子树的动态写
                     raw = seg.get("unresolved_raw") or []
                     if raw:
                         detail = "（%s：%s）" % (seg.get("verb") or "未知命令",
@@ -614,15 +626,19 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
         if mode == "plan" and analysis.get("ok"):
             segs = analysis.get("segments") or []
             if any((s.get("verb") or "") in P.CONTROL_FLOW_WORDS for s in segs):
-                return _with_stop(_plan_shell_deny(analysis, cmd))
+                if not P.control_flow_all_read(segs):
+                    return _with_stop(_plan_shell_deny(analysis, cmd))
+                cf_all_read = True
             data_seg = next((s for s in segs if s.get("has_data_region")), None)
-            if data_seg is not None:
+            if data_seg is not None and not (
+                    data_seg.get("cap") == "read" and data_seg.get("python_heredoc")):
                 return _with_stop((C.DENY, "R-PLAN-SHELL",
                                    "plan 模式下只允许只读命令（heredoc/here-string 数据区无法静态判定）：%s"
                                    % _seg_preview(data_seg, cmd)[:80],
                                    "plan 不接受多行数据区脚本；只读查看用 Read/Grep，"
                                    "执行脚本请让用户以 do 授权进入 build"))
-        hit = _protected_from_analysis(analysis, guards, inline=(mode != "plan"))
+        hit = (None if (mode == "plan" and cf_all_read)
+               else _protected_from_analysis(analysis, guards, inline=(mode != "plan")))
         if hit:
             rule = "R-PLAN-PROTECTED" if mode == "plan" else "R-PROTECTED"
             detail = "禁止改动受保护路径：%s" % hit
@@ -648,7 +664,8 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
             return _with_stop((C.DENY, "R-PLAN-WRITE",
                                "plan 模式下禁止写操作（tool=%s）" % tool,
                                "用户消息末词为 do 才会进入 build"))
-        if (cmd and not (analysis and analysis.get("all_read"))
+        effective_all_read = bool(analysis and analysis.get("all_read")) or cf_all_read
+        if (cmd and not effective_all_read
                 and C.matches_any(cmd, PLAN_DENY_CMDS)):
             return _with_stop((C.DENY, "R-PLAN-CMD",
                                "plan 模式下禁止该命令：%s" % cmd[:80],
@@ -658,17 +675,19 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
                 return _with_stop((C.DENY, "R-PLAN-NOCMD",
                                    "无法读取命令文本，按最严格处理",
                                    "确认宿主把 command 字段放进事件"))
-            if not analysis.get("all_read"):
+            if not effective_all_read:
                 return _with_stop(_plan_shell_deny(analysis, cmd))
         else:
             return _with_stop((C.DENY, "R-PLAN-UNKNOWN",
                                "plan 模式下禁止未知工具（tool=%s）" % tool,
                                "只读工具名需加进 _common.READ_TOOLS"))
 
-    for guard in (fs_guard, net_guard):      # 红线与模式无关
-        result = guard.check(event)
-        if result:
-            return _with_stop(result)
+    result = fs_guard.check(event, mode=mode)
+    if result:
+        return _with_stop(result)
+    result = net_guard.check(event)             # 红线与模式无关
+    if result:
+        return _with_stop(result)
 
     proc_guard.check(event)                  # 只登记，不拦截
     return (C.ALLOW, "", "", "")

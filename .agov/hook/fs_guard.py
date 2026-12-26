@@ -33,7 +33,7 @@ def _is_delete_tool(event: dict) -> bool:
     return any(h in name for h in DELETE_TOOL_HINTS)
 
 
-def _check_paths(paths: list, guards: list, base: str = None) -> tuple:
+def _check_paths(paths: list, guards: list, base: str = None, mode: str = "plan") -> tuple:
     root = str(C.repo_root())
     work = base or root
     for raw in paths:
@@ -41,18 +41,20 @@ def _check_paths(paths: list, guards: list, base: str = None) -> tuple:
         if not p:
             continue
         target = p if os.path.isabs(p) else os.path.normpath(os.path.join(work, p))
-        if os.path.isdir(target):
-            return (C.DENY, "R-FS-DIR", "删除目标是目录: %s" % p, "禁止删除目录")
         hit = C.path_hit_protected(p, guards, base=work)
         if hit:
             return (C.DENY, "R-FS-PROTECTED", "目标在受保护路径内: %s" % hit,
                     "受保护路径不允许删除")
+        if mode == "build" and P.build_target_allowed(p, base=work, guards=guards):
+            continue                       # build 下 build/** 子目录白名单
+        if os.path.isdir(target):
+            return (C.DENY, "R-FS-DIR", "删除目标是目录: %s" % p, "禁止删除目录")
         if os.path.abspath(target) == root:
             return (C.DENY, "R-FS-ROOT", "禁止删除仓库根目录", "")
     return (C.ALLOW, "", "", "")
 
 
-def check(event: dict) -> tuple:
+def check(event: dict, mode: str = "plan") -> tuple:
     """返回 (code, rule, reason, hint)；None 表示通过。"""
     guards = C.protected_guards()
     deletes = C.patch_deletes(event)
@@ -65,7 +67,7 @@ def check(event: dict) -> tuple:
             if p and any(ch in p for ch in WILDCARDS):
                 return (C.DENY, "R-FS-WILDCARD", "删除目标含通配符: %s" % p,
                         "列出具体文件名")
-        res = _check_paths(paths, guards)
+        res = _check_paths(paths, guards, mode=mode)
         return None if res[0] == C.ALLOW else res
 
     cmd = C.extract_command(event)
@@ -93,15 +95,25 @@ def check(event: dict) -> tuple:
 
         if verb not in P.DELETE_VERBS:
             continue
-        if P.has_recursive(args, verb):
-            return (C.DENY, "R-FS-RECURSIVE", "禁止递归删除", "逐个点名文件，或由用户手动执行")
         raw_targets = P.delete_targets(verb, args)
         if not raw_targets:
             return (C.DENY, "R-FS-NOTARGET", "无法确认删除目标是具体文件", "显式给出文件路径")
+        recursive = P.has_recursive(args, verb)
+        # 受保护路径优先于 build 白名单：先查原始目标与展开目标
+        targets, unresolved = P.resolve_targets(raw_targets, seg.get("env") or {})
+        for t in list(raw_targets) + list(targets):
+            hit = C.path_hit_protected(str(t), guards, base=base)
+            if hit:
+                return (C.DENY, "R-FS-PROTECTED", "目标在受保护路径内: %s" % hit,
+                        "受保护路径不允许删除")
+        if recursive:
+            if mode == "build" and targets and all(
+                    P.build_target_allowed(str(t), base=base, guards=guards) for t in targets):
+                continue                   # build 下 rm -rf build/** / build 子目录
+            return (C.DENY, "R-FS-RECURSIVE", "禁止递归删除", "逐个点名文件，或由用户手动执行")
         for t in raw_targets:
             if _has_wildcard(t, verb):
                 return (C.DENY, "R-FS-WILDCARD", "删除目标含通配符: %s" % t, "列出具体文件名")
-        targets, unresolved = P.resolve_targets(raw_targets, seg.get("env") or {})
         if unresolved:
             bad = ""
             for t in raw_targets:
@@ -113,7 +125,7 @@ def check(event: dict) -> tuple:
             if bad:
                 reason += "：%s" % bad[:80]
             return (C.DENY, "R-FS-NOTARGET", reason, "显式点名具体文件")
-        res = _check_paths(targets, guards, base=base)
+        res = _check_paths(targets, guards, base=base, mode=mode)
         if res[0] != C.ALLOW:
             return res
     return None
