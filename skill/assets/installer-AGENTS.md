@@ -34,5 +34,5 @@ agent-governance-installer：`agent-governance` 的可安装分发包（由上�
 ## 边界
 
 - 不手改本目录任何文件；要改回上游源仓库改后重新打包。
-- 安装只写包所在目录的上一级目标仓库（`.agov/`、`.trae/hooks.json`、`.codex/hooks.json`、`AGENTS.md`、`.gitignore`）与 WorkBuddy 用户级 `settings.json`，不写上游源仓库，也不自动同步其它目标项目。
+- 安装只写包所在目录的上一级目标仓库（`.agov/`、`.trae/hooks.json`、`.codex/hooks.json`、`.pi/extensions/agent-governance.ts`、`AGENTS.md`、`.gitignore`）与 WorkBuddy 用户级 `settings.json`，不写上游源仓库，也不自动同步其它目标项目。
 - 目标仓库根部的 `AGENTS.md` 由 `assets/AGENTS.md.template` 生成，不是本文件；已有 `AGENTS.md` 不被安装器覆盖，由下游 AI 按 `.agov/UPSTREAM.md` 待办与 `.agov/AGENTS.md.template` 参考合并更新。

@@ -20,7 +20,7 @@
 | `references/` | 共享协议细则（安装、宿主接入、文档资产、排障验收等） | 否（目标仓库通过 `.agov/UPSTREAM.md` 引用） |
 | `scripts/` | 安装、校验与知识库检查脚本 | 否 |
 | `assets/.agov/` | 要装进目标仓库的 `.agov/` 内容（hook、docs 工具、knowledge 骨架） | 是 → `.agov/` |
-| `assets/hooks/` | Trae / Codex / WorkBuddy 宿主接线模板 | 写入宿主配置 |
+| `assets/hooks/` | Trae / Codex / WorkBuddy / pi 宿主接线模板（pi 为项目级扩展 `.pi/extensions/agent-governance.ts`） | 写入宿主配置 |
 | `assets/AGENTS.md.template`、`assets/UPSTREAM.md.template`、`assets/example-AGENTS.md`、`assets/gitignore.append` | 目标仓库的 `AGENTS.md` / `.agov/UPSTREAM.md` 模板与 `.gitignore` 追加项；安装时把 `AGENTS.md.template` 同时写入 `.agov/AGENTS.md.template` 作为只读工作流参考 | 按需生成/追加 |
 | `assets/SNAPSHOT.txt` | 包内文件哈希清单（核对版本用） | 否 |
 | `CHANGELOG.md` | 版本、改动与升级动作 | 是 → `.agov/CHANGELOG.md` |
@@ -29,7 +29,7 @@
 ## 安装 / 升级
 
 1. 把整个 `agent-governance-installer/` 目录复制到目标仓库根目录（与 `AGENTS.md`、`.git/` 同级）。
-2. 双击包内 `install.cmd`：自动复制 `.agov/`、刷新 `.agov/UPSTREAM.md`（含「给下游 AI：AGENTS.md 工作流对齐」待办）与只读工作流参考 `.agov/AGENTS.md.template`、更新 Trae/Codex 仓库内 hooks 与 WorkBuddy 用户级 `settings.json`、按需生成/追加 `AGENTS.md` 与 `.gitignore`，并跑规则自检。
+2. 双击包内 `install.cmd`：自动复制 `.agov/`、刷新 `.agov/UPSTREAM.md`（含「给下游 AI：AGENTS.md 工作流对齐」待办）与只读工作流参考 `.agov/AGENTS.md.template`、统一更新全宿主接线（Trae/Codex 仓库内 hooks、WorkBuddy 用户级 `settings.json`、pi 项目级 `.pi/extensions/agent-governance.ts`）、按需生成/追加 `AGENTS.md` 与 `.gitignore`，并跑规则自检。
 3. 按输出提示重启宿主（或开新会话）使接线生效，并按安装器给出的 git 交接命令提交目标仓库改动。已有 `AGENTS.md` 的项目不改原文：**由下游 AI 阅读 `.agov/UPSTREAM.md` 待办与 `.agov/AGENTS.md.template` 参考，合并更新工作流口径**（保留项目自有内容）。
 
 需要细控时可在包目录或目标仓库用命令行（先 `--dry-run` 看将改什么）：
@@ -46,7 +46,7 @@ py -3 "<agent-governance-installer>\scripts\install.py" --target <目标仓库>
 ## 上下游边界与文件归属
 
 - **上游**：`agent-governance` 源仓库。所有规则、脚本、模板、协议与文档在源仓库修改，`tools/ci.py` 通过后由 `tools/package.py` 单向重建本包；改本包内文件不会回流，重打包即被覆盖。
-- **下游**：目标项目仓库（如 `fall`）。安装器只写包所在目录的上一级（目标仓库内 `.agov/`、`.trae/hooks.json`、`.codex/hooks.json`、`AGENTS.md`、`.gitignore`）与 WorkBuddy 用户级 `settings.json`，不写上游源仓库，也不会自动复制或同步到其它目标项目。
+- **下游**：目标项目仓库（如 `fall`）。安装器只写包所在目录的上一级（目标仓库内 `.agov/`、`.trae/hooks.json`、`.codex/hooks.json`、`.pi/extensions/agent-governance.ts`、`AGENTS.md`、`.gitignore`）与 WorkBuddy 用户级 `settings.json`，不写上游源仓库，也不会自动复制或同步到其它目标项目。
 - 完整共享协议看 `references/`（不随安装进目标仓库）；目标仓库的接入清单与文件归属见其 `.agov/UPSTREAM.md`。
 
 ## 校验

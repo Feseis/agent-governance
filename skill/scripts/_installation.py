@@ -16,12 +16,15 @@ COMPONENTS = ("hook", "docs", "knowledge")
 HOST_FILES = {
     "trae": Path(".trae") / "hooks.json",
     "codex": Path(".codex") / "hooks.json",
+    # pi 没有外部命令 hook：项目级扩展文件由 install.py 从 assets/hooks/pi.ts 写入，
+    # 需要 project trust 才会加载（.pi/extensions 属受信任资源）。
+    "pi": Path(".pi") / "extensions" / "agent-governance.ts",
 }
 # WorkBuddy 桌面端以 --setting-sources user 启动，只加载用户级 settings.json。
 # 同机可并存 AI 版（~/.workbuddy-ai）与 CN 版（~/.workbuddy），各自只读自己的配置目录。
 WORKBUDDY_HOST = "workbuddy"
 WORKBUDDY_DIRS = (".workbuddy-ai", ".workbuddy")
-HOST_NAMES = ("trae", "codex", WORKBUDDY_HOST)
+HOST_NAMES = ("trae", "codex", WORKBUDDY_HOST, "pi")
 
 
 def workbuddy_settings_paths():
@@ -44,7 +47,7 @@ def workbuddy_settings_path():
 
 
 def host_path(host, root):
-    """宿主配置文件路径：trae/codex 在目标仓库内，workbuddy 在用户级配置目录。"""
+    """宿主配置文件路径：trae/codex/pi 在目标仓库内，workbuddy 在用户级配置目录。"""
     if host == WORKBUDDY_HOST:
         return workbuddy_settings_path()
     return Path(root) / HOST_FILES[host]

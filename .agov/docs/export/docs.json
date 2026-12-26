@@ -93,9 +93,9 @@
     }
   },
   "stats": {
-    "total": 100,
-    "active": 98,
-    "effective": 60,
+    "total": 102,
+    "active": 100,
+    "effective": 62,
     "pending": 13,
     "todos": 13,
     "completed": 16,
@@ -104,13 +104,13 @@
     "historical": 2,
     "archived": 2,
     "by_kind": {
-      "decision": 59,
+      "decision": 61,
       "manual": 1,
       "spec": 1,
       "todo": 39
     },
     "by_status": {
-      "生效": 60,
+      "生效": 62,
       "待办": 13,
       "已完成": 16,
       "搁置": 9,
@@ -119,7 +119,7 @@
     "by_kind_status": {
       "decision": {
         "已废弃": 1,
-        "生效": 58
+        "生效": 60
       },
       "manual": {
         "生效": 1
@@ -5480,6 +5480,105 @@
         {
           "rev": 2,
           "ts": "2026-12-26T18:14:22",
+          "op": "status"
+        }
+      ]
+    },
+    {
+      "id": "D-060",
+      "kind": "decision",
+      "title": "pi 宿主适配：薄传输层扩展与 adapter 登记",
+      "status": "生效",
+      "seq": 60,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "skill/assets/hooks/pi.ts;skill/scripts/install.py;tools/pi-adaptation.patch",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "pi 没有 hooks.json 这类外部命令 hook 机制，宿主侧只能在进程内用 TypeScript 扩展（.pi/extensions）托管事件。agov 的治理方法论与判定规则与宿主无关：gate.py 读 stdin JSON、退出码 0/2 表达放行/阻断，mode.py 写会话槽；宿主只负责传输三件事——事件送进来、结论接回去、提示给模型。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 新增宿主 pi 只做传输层：skill/assets/hooks/pi.ts 模板，install.py --host pi 写入项目级 .pi/extensions/agent-governance.ts；input -> mode.py set --stdin-json，context -> 把判定说明临时挂到当次请求（不落会话记录，成本恒定、不累积），tool_call -> gate.py，退出码 2 -> {block:true, reason}，脚本/解释器缺失、超时 30 秒与异常一律 fail-closed；非 agent-governance 仓库静默放行。2) 规则层仅登记 adapter 名 pi（_common.host_adapter，只影响审计/doctor/feedback 归因，不影响判定）+ READ_TOOLS 补 tool_search（与既有 toolsearch 同义，同一真源不按宿主分叉）+ doctor.py 覆盖提醒 + selftest.py 扩展 88/107（用例数保持 107）+ .agov/hook/README.md；不为 pi 写专属判定分支。3) 会话级授权：pi 事件无 turn_id，session_id 原样入槽（同 Trae），下一条用户消息重判；扩展注入消息（source: extension）不重判。4) 工具名走现有分类：read/grep/find/ls 只读、write/edit 写（path）、bash/powershell shell（command）、tool_search 只读、codemode 与 mcp__* 在 plan 按未知拒绝。5) .pi/extensions 需 project trust，未信任则扩展不加载（无判定无审计），由 doctor 覆盖提醒与参考文档提示。"
+        },
+        {
+          "seq": 3,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "T3：临时副本应用 tools/pi-adaptation.patch 后 selftest.py 107/107、selftest_docs.py 42/42、check_consistency.py、build_whatis.py --check、tools/ci.py 全通过；ci.py 断言默认安装写入 pi 扩展、重复安装幂等、模板变更原位覆盖；实机 pi 探针（trust 后 plan 写被拒且 audit host=true、末词 do 后放行）由人工验收。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T19:31:25",
+          "op": "create"
+        }
+      ]
+    },
+    {
+      "id": "D-061",
+      "kind": "decision",
+      "title": "全宿主统一更新口径与本仓库自举接线",
+      "status": "生效",
+      "seq": 61,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": "skill/scripts/install.py;tools/release.py;AGENTS.md;skill/assets/hooks/pi.ts",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "接入 pi 时需要回答「默认是否包含新宿主」「是否单独装某宿主」。用户明确：任何更新都必须统一更新全部宿主，不再就独立性发问；同时 agent-governance 不仅是生产者也是使用者，源仓库自己也要配置宿主接线（自己迭代自己）。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 全宿主统一更新成为固定口径：install.py --host 默认与 tools/release.py --host all 都写全部宿主（trae,codex,workbuddy,pi），下游安装指令块同源；新增宿主直接进全宿主清单（_installation.HOST_NAMES、install.py DEFAULT_HOSTS、release.py ALL_HOSTS 与文档口径），不再询问是否独立接入。2) 本仓库自举：release.py 全宿主更新会对源仓库写入 .pi/extensions/agent-governance.ts（.pi/ 不在 .gitignore，随源码仓提交），与 .trae/hooks.json、.codex/hooks.json 同级视作接线文件。3) 校验守卫：tools/check_consistency.py 要求相关文档含「全宿主」与「.pi/extensions」口径，并补计数形态守卫（「（N/N）」与「文档回归 N」），同时修正 AGENTS.md 三处文档回归计数漂移（39、41/41 -> 42）。"
+        },
+        {
+          "seq": 3,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "T3：check_consistency.py 守卫在本轮先暴露 AGENTS.md 计数漂移再转 PASS；tools/ci.py 在临时空目标断言默认安装包含 pi 扩展；release.py --dry-run 计划含全宿主 trae,codex,workbuddy,pi 与本仓库 .pi/extensions 路径。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T19:31:28",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-26T19:31:40",
           "op": "status"
         }
       ]

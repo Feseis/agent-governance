@@ -2,14 +2,14 @@
 """人工终端一站式发布收尾：补丁应用/清理 → 校验 → 重建产物 → 更新全部宿主接线 → 提交并推送源仓库与产物仓库。
 
 用法（须由用户在人工终端执行；脚本会写仓库外产物与本机用户级配置，agent 不直接执行）：
-  py -3 tools/release.py                 # 默认 --host all 更新 Trae / Codex / WorkBuddy（全部已存在配置目录）
+  py -3 tools/release.py                 # 默认 --host all 更新 Trae / Codex / WorkBuddy / pi（全宿主统一更新）
   py -3 tools/release.py --dry-run       # 只检查与打印计划
 选项：
   --product DIR    产物目录（默认仓库同级 ../agent-governance-installer）
   --skip-checks    跳过 selftest / selftest_docs / ci
   --skip-package   跳过重建产物
   --skip-product-commit  跳过产物仓库自动提交
-  --host HOST      宿主接线范围：all（默认，= trae,codex,workbuddy）、none（跳过）、或逗号子集
+  --host HOST      宿主接线范围：all（默认，= trae,codex,workbuddy,pi）、none（跳过）、或逗号子集
   --no-commit      跳过默认的自动提交本轮改动（改为在结尾指令块打印手动 git 命令）
   --no-push        跳过提交后的自动推送（源仓库与有远端的产物仓库）
   --commit-message MSG  自定义自动提交说明（默认 chore(release): 校验并重建产物）
@@ -38,9 +38,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
 DEFAULT_PRODUCT = ROOT.parent / "agent-governance-installer"
-ALL_HOSTS = ("trae", "codex", "workbuddy")
+ALL_HOSTS = ("trae", "codex", "workbuddy", "pi")
 WORKBUDDY_DIRS = (".workbuddy-ai", ".workbuddy")
-HOST_FILES = {"trae": Path(".trae") / "hooks.json", "codex": Path(".codex") / "hooks.json"}
+HOST_FILES = {"trae": Path(".trae") / "hooks.json", "codex": Path(".codex") / "hooks.json",
+              "pi": Path(".pi") / "extensions" / "agent-governance.ts"}
+PI_HOST = "pi"
 INSTRUCTION_HEADING = "【需要你输入的指令】"
 DEFAULT_COMMIT_MESSAGE = "chore(release): 校验并重建产物"
 
@@ -107,7 +109,7 @@ def parse_hosts(text: str) -> list:
         if not name:
             continue
         if name not in ALL_HOSTS:
-            raise ReleaseError("--host 不支持：%s（可选：all、none 或 trae,codex,workbuddy）" % name)
+            raise ReleaseError("--host 不支持：%s（可选：all、none 或 trae,codex,workbuddy,pi）" % name)
         if name not in out:
             out.append(name)
     if not out:
@@ -128,9 +130,21 @@ def host_paths(host: str) -> list:
 
 
 def verify_hosts(hosts: list, product: Path) -> None:
-    """回读宿主配置，确认每个事件都写入了模板命令且 timeout 与模板一致。"""
+    """回读宿主配置：JSON 宿主核对模板命令与 timeout；pi 核对扩展文件与模板一致。"""
     problems, checked = [], []
     for host in hosts:
+        if host == PI_HOST:
+            tpl_path = product / "assets" / "hooks" / "pi.ts"
+            for path in host_paths(host):
+                if not tpl_path.is_file():
+                    problems.append("pi：产物缺少模板 %s" % tpl_path)
+                elif not path.is_file():
+                    problems.append("pi：扩展不存在 %s" % path)
+                elif path.read_bytes() != tpl_path.read_bytes():
+                    problems.append("pi：%s 未写入最新模板（重跑 install.py --host pi）" % path)
+                else:
+                    checked.append("pi：%s" % path)
+            continue
         tpl_path = product / "assets" / "hooks" / ("%s.json" % host)
         if not tpl_path.is_file():
             problems.append("%s：产物缺少模板 %s" % (host, tpl_path))
@@ -436,7 +450,7 @@ def main() -> int:
     parser.add_argument("--skip-product-commit", action="store_true",
                         help="跳过产物仓库自动提交")
     parser.add_argument("--host", default="all",
-                        help="宿主接线范围：all（默认，= trae,codex,workbuddy）、none 或逗号子集")
+                        help="宿主接线范围：all（默认，= trae,codex,workbuddy,pi）、none 或逗号子集")
     parser.add_argument("--no-commit", action="store_true",
                         help="跳过默认的自动提交本轮改动（改在结尾指令块打印手动 git 命令）")
     parser.add_argument("--no-push", action="store_true",

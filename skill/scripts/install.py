@@ -5,6 +5,7 @@
   python scripts/install.py --target <repo> [--dry-run]
   python scripts/install.py --target <repo> --force        # 覆盖已存在的 .agov/ 文件
   python scripts/install.py --target <repo> --host none    # 只拷代码，不写 hook 配置
+  python scripts/install.py --target <repo> --host pi     # 只写 .pi/extensions/agent-governance.ts
   python scripts/install.py --target <repo> --host codex   # 只写 .codex/hooks.json
   python scripts/install.py --target <repo> --only hook    # 只更新 .agov/hook，不动 hooks.json/.gitignore/AGENTS.md
   python scripts/install.py --target <repo> --only hook,docs  # 只更新指定组件（hook/docs/knowledge）
@@ -89,7 +90,8 @@ LEGACY_HOOK_COMMANDS = {
         for event, script in LEGACY_HOOK_SCRIPTS.items()
     },
 }
-DEFAULT_HOSTS = "trae,codex,workbuddy"
+DEFAULT_HOSTS = "trae,codex,workbuddy,pi"
+PI_HOST = "pi"
 
 
 def say(msg: str) -> None:
@@ -312,7 +314,23 @@ def merge_one_settings(path: Path, target: Path, host: str, ours: dict, dry: boo
     return str(path), True
 
 
+def merge_extension(target: Path, dry: bool, host: str = PI_HOST, publication=None) -> str:
+    """写非 JSON 的宿主扩展模板（pi）：内容一致不动，不同则原位覆盖为最新模板。"""
+    src = ASSETS / "hooks" / ("%s.ts" % host)
+    if not src.is_file():
+        return "缺少模板 assets/hooks/%s.ts（请用打包产物执行）" % host
+    dst = target / HOST_FILES[host]
+    data = src.read_bytes()
+    old = dst.read_bytes() if dst.is_file() else None
+    if old == data:
+        return "已存在，未改动"
+    put_file(target, dst, data, dry, publication)
+    return str(dst)
+
+
 def merge_hooks(target: Path, dry: bool, host: str = "trae", publication=None) -> str:
+    if host == PI_HOST:
+        return merge_extension(target, dry, host, publication)
     src = ASSETS / "hooks" / ("%s.json" % host)
     external = host not in HOST_FILES
     if not src.is_file():
@@ -500,7 +518,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "codex 写 .codex/hooks.json、workbuddy 写用户级 "
                         "settings.json（$WORKBUDDY_CONFIG_DIR 优先；否则写入已存在的 "
                         "~/.workbuddy-ai 与 ~/.workbuddy）、"
-                        "none 只拷代码；默认 %s" % DEFAULT_HOSTS)
+                        "pi 写 .pi/extensions/agent-governance.ts（需 project trust）、"
+                        "none 只拷代码；默认全宿主 %s" % DEFAULT_HOSTS)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--rollback", action="store_true", help="在人工终端恢复未完成安装的文件")
     p.add_argument("--force", action="store_true", help="覆盖已存在的 .agov/ 文件")
@@ -594,7 +613,7 @@ def main() -> int:
 
     hosts = parse_hosts(args.host)
     if hosts is None:
-        say("--host 不支持：%s（可选：trae,codex,workbuddy,none）" % args.host)
+        say("--host 不支持：%s（可选：trae,codex,workbuddy,pi,none）" % args.host)
         return 2
 
     src_agent = ASSETS / ".agov"
@@ -646,7 +665,7 @@ def main() -> int:
     else:
         say("\n[3/5] hook 配置")
         if not hosts:
-            say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json、codex.json 与 workbuddy.json")
+            say("  已跳过（--host none）；其他宿主请参考 assets/hooks/trae.json、codex.json、workbuddy.json 与 pi.ts")
         else:
             for host in hosts:
                 result = merge_hooks(target, args.dry_run, host, plan)
@@ -741,7 +760,7 @@ def main() -> int:
         return 0
 
     say("\n下一步：")
-    say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）；WorkBuddy 确认用户级 settings.json 的 hooks 已加载（CLI 用 /hooks 审核；配置改动后重启 WorkBuddy 或开新会话确认）")
+    say("  1. 在宿主里启用并信任 Hook：Trae「设置 > Hooks」；Codex 用 /hooks 浏览并信任（命令改动后需重新信任）；WorkBuddy 确认用户级 settings.json 的 hooks 已加载（CLI 用 /hooks 审核；配置改动后重启 WorkBuddy 或开新会话确认）；pi 需 project trust 才会加载 .pi/extensions/agent-governance.ts（未信任则不加载、无审计）")
     say("  2. 让下游 AI 阅读 .agov/UPSTREAM.md 与 .agov/AGENTS.md.template 对齐 AGENTS.md 工作流；"
         "新装再填 AGENTS.md 的 {{占位符}}（只写命令与非常规约定）")
     say("  3. 跑 python .agov/hook/selftest.py 与 doctor.py")

@@ -25,6 +25,7 @@
   assets/hooks/trae.json
   assets/hooks/codex.json
   assets/hooks/workbuddy.json
+  assets/hooks/pi.ts
   assets/AGENTS.md.template
   assets/UPSTREAM.md.template
   assets/gitignore.append
@@ -77,6 +78,7 @@ FILES = [
     (".trae/hooks.json", "assets/hooks/trae.json"),
     (".codex/hooks.json", "assets/hooks/codex.json"),
     ("skill/assets/hooks/workbuddy.json", "assets/hooks/workbuddy.json"),
+    ("skill/assets/hooks/pi.ts", "assets/hooks/pi.ts"),
 ]
 
 GITIGNORE = (".agov/state/\n.agov/.install-journal.json\n.agov/.install-lock.db*\n"

@@ -217,6 +217,24 @@ def smoke_install(pkg: Path, parent: Path) -> None:
     wb_original = {"theme": "keep-me", "sandbox": {"allowUnsandboxedCommands": False}}
     wb_path.write_text(json.dumps(wb_original, ensure_ascii=False), encoding="utf-8")
     run("安装到临时空目录", [pkg / "scripts" / "install.py", "--target", target, "--no-verify"])
+    # pi：项目级扩展文件（.pi/extensions/agent-governance.ts），默认宿主包含 pi 统一写入
+    pi_ext = target / ".pi" / "extensions" / "agent-governance.ts"
+    if not pi_ext.is_file():
+        raise CiError("默认安装未写入 pi 扩展 .pi/extensions/agent-governance.ts")
+    pi_text = pi_ext.read_text(encoding="utf-8", errors="replace")
+    for word in ('AGENT_GOVERNANCE_ADAPTER', 'ADAPTER = "pi"', "gate.py", "mode.py"):
+        if word not in pi_text:
+            raise CiError("pi 扩展模板缺少关键接线：%s" % word)
+    pi_bytes = pi_ext.read_bytes()
+    run("重复执行 pi 接线（幂等）",
+        [pkg / "scripts" / "install.py", "--target", target, "--host", "pi", "--no-verify"])
+    if pi_ext.read_bytes() != pi_bytes:
+        raise CiError("重复安装改动了 pi 扩展")
+    pi_ext.write_text(pi_text + "\n// user tweak\n", encoding="utf-8")
+    run("升级 pi 接线（模板变更原位覆盖）",
+        [pkg / "scripts" / "install.py", "--target", target, "--host", "pi", "--no-verify"])
+    if pi_ext.read_bytes() != pi_bytes:
+        raise CiError("pi 扩展未原位覆盖为最新模板")
     if (target / ".codebuddy").exists():
         raise CiError("WorkBuddy 配置不应写进目标仓库 .codebuddy/（CLI 只加载用户级 settings.json）")
     wb_initial = json.loads(wb_path.read_text(encoding="utf-8"))

@@ -49,6 +49,17 @@ PUSH_DIRECT_RE = re.compile(r"直接\s*(?:`?git\s+)?(?:push|推送)", re.I)
 PUSH_DIRECT_ERR = "缺少「commit 后直接 push」口径"
 PUSH_KEEP_RE = re.compile(r"force", re.I)
 PASS_COUNT_RE = re.compile(r"(?<!\d)(\d+)/\1\s*通过")
+# 过期计数不只出现在 “N/N 通过” 里：「（N/N）」与「文档回归 N」同样要盯。
+PAREN_COUNT_RE = re.compile(r"[（(](\d+)/\1[）)]")
+DOCS_REGRESSION_RE = re.compile(r"文档回归\s*(\d+)")
+HOST_DOC_FILES = (
+    "skill/references/02-宿主接入.md", "skill/references/05-宿主权限兜底.md",
+    "docs/使用说明书.md", "README.md", "skill/SKILL.md",
+)
+ALL_HOST_FILES = (
+    "AGENTS.md", "docs/使用说明书.md", "skill/SKILL.md", "README.md",
+    "skill/references/02-宿主接入.md",
+)
 STALE_PHRASES = (
     "三行回执", "回执固定三行", "回执三行", "不主动 `commit`", "不主动 commit",
     "没有匹配就跳过", "68/68 通过", "66/66 通过", "65/65 通过",
@@ -392,9 +403,28 @@ def check(root: Path) -> list:
         path = root / rel
         if not path.is_file():
             continue
-        for m in PASS_COUNT_RE.finditer(path.read_text(encoding="utf-8", errors="replace")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for m in PASS_COUNT_RE.finditer(text):
             if m.group(0).replace(" ", "")[:len(m.group(1)) * 2 + 1] not in allowed_pass:
                 errors.append("%s 出现过期通过计数：%s" % (rel, m.group(0)))
+        for m in PAREN_COUNT_RE.finditer(text):
+            if "%s/%s" % (m.group(1), m.group(1)) not in allowed_pass:
+                errors.append("%s 出现过期括号计数：%s" % (rel, m.group(0)))
+        for m in DOCS_REGRESSION_RE.finditer(text):
+            if m.group(1) != str(docs_n):
+                errors.append("%s 的文档回归计数过期：%s（实际 %d）" % (rel, m.group(0), docs_n))
+    for rel in HOST_DOC_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if ".pi/extensions" not in text:
+            errors.append("%s 缺少 pi 宿主接线口径（需含「.pi/extensions」）" % rel)
+    for rel in ALL_HOST_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        if "全宿主" not in text:
+            errors.append("%s 缺少全宿主统一更新口径（需含「全宿主」）" % rel)
 
     upstream_text = require_file(root / UPSTREAM_TEMPLATE)
     if upstream_text is not None:

@@ -512,7 +512,7 @@ footer{padding:46px 0 56px}
       </article>
       <article class="card reveal">
         <h3><span class="n">B</span>双事件都要接</h3>
-        <p>宿主必须同时接 <code>UserPromptSubmit</code> 与 <code>PreToolUse</code>。<b>只接工具事件</b>会让上一轮的 build 一直沿用——授权只对当前会话的当前轮有效。</p>
+        <p>宿主必须同时接用户消息事件与工具调用事件（Claude/Codex/Trae/WorkBuddy 为 <code>UserPromptSubmit</code> + <code>PreToolUse</code>；pi 为 <code>input</code> + <code>tool_call</code>）。<b>只接工具事件</b>会让上一轮的 build 一直沿用——授权只对当前会话的当前轮有效。</p>
       </article>
       <article class="card reveal">
         <h3><span class="n">C</span>fail-closed</h3>
@@ -561,7 +561,7 @@ footer{padding:46px 0 56px}
         </div>
         <div class="sstart reveal">
           <span class="sn">2</span>
-          <div><h3>宿主接两个事件</h3><p>Trae 在设置里启用并信任项目级 hooks；Codex 用 <code>/hooks</code> 审核并信任（命令串一改信任即失效，升级后要重新信任）；WorkBuddy 写用户级 <code>settings.json</code>，配置改动后重启或开新会话确认。</p></div>
+          <div><h3>宿主接线统一更新</h3><p>Trae 在设置里启用并信任项目级 hooks；Codex 用 <code>/hooks</code> 审核并信任（命令串一改信任即失效，升级后要重新信任）；WorkBuddy 写用户级 <code>settings.json</code>；pi 写项目级扩展 <code>.pi/extensions/agent-governance.ts</code>（需 project trust）。安装器默认一次写齐全宿主，任何更新都统一更新全部宿主。</p></div>
         </div>
         <div class="sstart reveal">
           <span class="sn">3</span>

@@ -43,7 +43,7 @@ agent-governance：给仓库提供「授权闸门 + 文档资产 + 短索引」�
 - 联网默认允许资料访问（HTTP 查询/API，plan/build 均可用），依赖安装/拉取仍需下载授权；`Agent` 等子代理默认放行并继承当前会话 plan/build 模式；受保护路径（`.agov/hook`、`.agov/state`）仍只读，升级由人工终端双击根目录 `release.cmd`（或运行 `tools/release.py`）应用补丁并同步。
 - 只用 Python 标准库 + SQLite，不引入第三方依赖；治理文件（`.agov/hook`、`.agov/state`）对 agent 只读，修改走人工维护流程——**源仓库自举与升级同样走人工终端**：改 `.agov/hook` 由人工终端把补丁放 `tools/*.patch` 后运行 `tools/release.py`（自动应用并清理，校验/重建产物/更新宿主/提交源仓库与产物仓库）或人工编辑，`install.py --only hook|knowledge` 与全量安装也由人工终端执行；agent 在 build 只做 `--only docs` 与文档数据。
 - 发布产物单向生成：先改源仓库，每次更新完成且 `tools/ci.py` 全过后自动运行 `tools/package.py --to ..\agent-governance-installer --commit` 重建产物、核对 `SNAPSHOT` 并提交/推送产物仓库（无需另轮确认），不反向同步；目标项目（包括实验项目 fall）与 agent-governance 彼此独立，用户把产物目录复制到目标仓库根目录并双击 `install.cmd` 安装/升级（产物根带 `README.md` 人读导航与 `AGENTS.md` AI 薄索引），见 `docs/使用说明书.md` §7.4。
-- 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 107；文档回归 39）。
+- 修改规则后必须同步更新 `selftest.py` 与文档中的用例数（当前 107；文档回归 42）；任何更新都统一更新全部宿主（含 pi），新增宿主直接进全宿主清单。
 - 每次改动规则层、模板或文档后，在 `skill/CHANGELOG.md` 顶部补一条（改了什么/升级动作/验证命令），随打包同步到产物与目标仓库 `.agov/CHANGELOG.md`；改能力/命令/模式注入/收尾协议时同步修订下游反馈提示词 `prompts/06-反馈.md`；对外标识页 `docs/what-is-agent-governance.html` 由 `tools/build_whatis.py` 自规则真源生成并随产物发布，改规则文案/正则/契约/接入命令后重建。
 
 ## 场景入口
@@ -72,7 +72,7 @@ def leak_words(text: str, words: tuple) -> list:
 
 ## 验证
 
-- 改规则层跑 `py -3 .agov/hook/selftest.py`（107/107）；改文档工具或规则跑 `py -3 .agov/docs/selftest_docs.py`（41/41）；改 `.agov/docs` 跑 `ai_doc.py check`（`--verify` 人工终端/CI），提交前同步 `dump` 与 `export`；改知识库跑 `check_knowledge.py --target . --strict`；失败不得声称完成。
+- 改规则层跑 `py -3 .agov/hook/selftest.py`（107/107）；改文档工具或规则跑 `py -3 .agov/docs/selftest_docs.py`（42/42）；改 `.agov/docs` 跑 `ai_doc.py check`（`--verify` 人工终端/CI），提交前同步 `dump` 与 `export`；改知识库跑 `check_knowledge.py --target . --strict`；失败不得声称完成。
 - 验证档：D 仅文档/知识库跑对应校验；T0 编译/构建+受影响测试；T1 最小脚本覆盖成功路径+2–3 边界（隔离实例 ≤1）；T2 轻量 UI 冒烟 ≤1 次（交付可见性：声明界面/编辑器可见时至少验入口可达与目标可见，API 200/后端校验≠可见）；T3 跨模块协议/核心状态机/高风险迁移。按风险分层、同档通过即停；失败先分产品缺陷/测试脚本/环境；不因代码看似质量高降档；交付说明须声明检查覆盖范围与未覆盖项；交付后默认视为验收通过。
 - 收尾沉淀：事实/决策/规范→`.agov/docs`；可复用经验→`.agov/knowledge/<库>/` 并同步 `00-索引.md`；遗留项/后续动作（含框架缺陷、blocked-check）发现即记：plan 记挂起账本 `pending.py add --kind proposed`（旧 todo 兼容），build 直接 `ai_doc.py new --kind todo --section 目标=... --section 验收=...`（或 `promote-pending` 转正），交付前 `resolve --ref` 必填；pending 只留本轮未闭环项；无则写「无」，plan 写「待写入 <目标>（需 do 授权）」。
 - 收尾回执四行（有内容才写，全无则省略；不写空泛「无需沉淀」）：docs、knowledge、todo、审查/场景 任一项有落盘、待写入或命中时，交付末尾写一行「回执：docs D-xxx（已落盘）｜knowledge 无｜todo 无｜审查/场景 无」（只列有内容的项，其余可省；plan 只读标待写入；未建章节或未分编号写主题，落盘后回填；涉及受保护路径时 todo 行列一条人工终端命令）；全「无」则省略回执。指令块仅按需：有需要用户复制到人工终端执行的命令（补丁/重装/提交受保护路径/下游升级）时，末尾给「【需要你输入的指令】」代码块；没有就整块省略，不写空占位。

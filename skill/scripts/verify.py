@@ -195,6 +195,20 @@ def path_issues(target: Path, text: str) -> list:
     return sorted(set(issues))
 
 
+def pi_issues(text: str) -> list:
+    """pi 扩展静态检查：不执行 TS，只核对接线必需片段（适配器、两个脚本、三个事件）。"""
+    issues = []
+    if "AGENT_GOVERNANCE_ADAPTER" not in text or '"pi"' not in text:
+        issues.append("未声明 pi 适配器（AGENT_GOVERNANCE_ADAPTER）")
+    for script in ("gate.py", "mode.py"):
+        if script not in text:
+            issues.append("未调用 .agov/hook/%s" % script)
+    for event in ('"tool_call"', '"input"', '"context"'):
+        if event not in text:
+            issues.append("未接管 pi 事件 %s" % event)
+    return issues
+
+
 def hook_issues(target: Path, hooks: dict) -> list:
     """只检查声明，不执行宿主命令。分别核对两个事件和平台覆盖命令。"""
     issues = []
@@ -318,9 +332,14 @@ def main() -> int:
               "实际：" + ", ".join(events or ["无"]))
         problems = hook_issues(target, config)
         check("%s 事件对应脚本及路径" % name, not problems, "；".join(problems))
+    pi_ext = target / ".pi" / "extensions" / "agent-governance.ts"
+    if pi_ext.exists():
+        found_hosts.append("pi")
+        problems = pi_issues(pi_ext.read_text(encoding="utf-8", errors="replace"))
+        check("pi 扩展接线", not problems, "；".join(problems))
     if not found_hosts:
         check("hook 配置（宿主）", True,
-              "未检测到 .trae/hooks.json 或 .codex/hooks.json，跳过；见 references/02-宿主接入.md")
+              "未检测到 .trae/hooks.json、.codex/hooks.json 或 .pi/extensions/agent-governance.ts，跳过；见 references/02-宿主接入.md")
 
     # 3 忽略规则
     gi = target / ".gitignore"
