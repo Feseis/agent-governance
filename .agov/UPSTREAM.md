@@ -12,8 +12,9 @@
 
 - 来源包：`../agent-governance-installer`（打包产物，安装时按目标仓库自动回填相对路径；移动安装包后重装刷新或手工替换）
 - 来源版本（产物 CHANGELOG 顶部日期）：2026-12-26
+- 本次更新：2026-12-26（旧安装无版本记录；读 `.agov/CHANGELOG.md` 顶部条目确认对齐项）
 - 规则自检基线：107/107
-- 产物指纹：assets/SNAPSHOT.txt sha256=8e6e777621e9
+- 产物指纹：assets/SNAPSHOT.txt sha256=2bc8feec0739
 - 说明：本页记录最近使用的来源包。组件来源、实际摘要与结果见 `.agov/INSTALLATION.json`，用产物中的 `scripts/verify.py --target . --inventory` 复核。宿主接线定义变更后由人工重新核对信任。
 
 ## 给下游 AI：AGENTS.md 工作流对齐
@@ -33,9 +34,10 @@
 
 ## 升级与反馈
 
-- 升级命令（`../agent-governance-installer` 为安装包目录，安装时已自动回填相对路径，移动后重装刷新或手工替换；勿写本机绝对路径；升级与源仓库自举涉及受保护路径须在人工终端执行）：
+- 升级命令（推荐单文件安装器：把 GitHub Release 附件 `agov.pyz` 放到任意位置，在仓库根执行 `py -3 agov.pyz`，已有 `.agov` 时自动升级；以下为来源包方式，`../agent-governance-installer` 为安装包目录，安装时已自动回填相对路径，移动后重装刷新或手工替换；勿写本机绝对路径；升级与源仓库自举涉及受保护路径须在人工终端执行）：
   - 全量安装/升级：`py -3 "../agent-governance-installer/scripts/install.py" --target <repo>`
   - 只升级组件：`py -3 "../agent-governance-installer/scripts/install.py" --target <repo> --only hook --force --host none`
+- 升级后必做：由下游 AI 读 `.agov/CHANGELOG.md` 顶部条目（本次更新）与 `.agov/UPSTREAM.md`「给下游 AI」，按「升级」动作对齐 `AGENTS.md` 与本仓库配置。
 - 验收：`py -3 .agov/hook/selftest.py`、`py -3 .agov/docs/selftest_docs.py`、`py -3 .agov/docs/ai_doc.py check`、`py -3 "../agent-governance-installer/scripts/verify.py" --target .`
 - 恢复未完成的安装：在人工终端按相同来源和参数重试，或执行 `py -3 "../agent-governance-installer/scripts/install.py" --target . --rollback`。
 - 反馈：下游不直接改上游；按上游包 `prompts/06-反馈.md` 收集证据并经用户转发给上游，或用 `py -3 .agov/hook/pending.py add --kind defect --text "..."` 登记框架缺陷。
