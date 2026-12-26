@@ -58,6 +58,20 @@ STALE_PHRASES = (
     "默认不推送：`git push`", "默认不推送并保留人工闸门", "默认不推送（plan 拒绝）",
     "push 归用户", "默认不推送；用户消息末词 do 授权后可普通",
     "无需人工终端指令", "固定给「【需要你输入的指令】」代码块",
+    "禁只写无需沉淀", "plan 基础每轮", "每次用户消息注入触发摘要",
+)
+CHECK_ALL_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "docs/使用说明书.md",
+    "skill/SKILL.md", "skill/references/03-文档资产.md", "skill/scripts/check_all.py",
+)
+READONLY_FILES = (
+    "skill/references/01-模型与边界.md",
+    "skill/references/04-排障与验收.md", "docs/使用说明书.md",
+)
+INJECTION_FILES = (
+    "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
+    "docs/使用说明书.md", "skill/references/01-模型与边界.md",
+    "skill/references/03-文档资产.md", "skill/SKILL.md",
 )
 AGENTS_BUDGET_FILES = (
     "AGENTS.md.template", "skill/assets/example-AGENTS.md", "AGENTS.md",
@@ -426,6 +440,30 @@ def check(root: Path) -> list:
         for word in TOOL_AIM_WORDS:
             if word not in text:
                 errors.append("%s 缺少工具设计宗旨口径（需含「%s」）" % (rel, word))
+
+    for rel in CHECK_ALL_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("checks.json", "--verify"):
+            if word not in text:
+                errors.append("%s 缺少统一校验入口口径（需含「%s」）" % (rel, word))
+
+    for rel in READONLY_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("py_analysis", "sqlite_ro.py"):
+            if word not in text:
+                errors.append("%s 缺少只读能力口径（需含「%s」）" % (rel, word))
+
+    for rel in INJECTION_FILES:
+        text = require_file(root / rel)
+        if text is None:
+            continue
+        for word in ("宿主默认模式", "轻量改动"):
+            if word not in text:
+                errors.append("%s 缺少注入/轻量档口径（需含「%s」）" % (rel, word))
 
     for prefix, label in (("- 自动本地提交：", "提交行"),
                           ("- 收尾回执四行", "回执行"),

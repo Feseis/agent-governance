@@ -50,9 +50,9 @@ python scripts/install.py --target <目标仓库> --only hook --force
 3. **非常规约定与代码风格**：只写"读代码看不出来"的，代码风格给一段正例；
 4. **边界**：✅ 可做 / ⚠️ 先问 / 🚫 不做；不可逆动作先确认；
 5. **被拒了怎么办**：一句话——被 hook 拒绝就停，给出方案或提问，不得换写法绕过。
-6. **收尾判断**：模板固定写入——按内容性质做三问（与是否改代码/是否 build/是否 plan 无关，含外部教程/调研提炼的可复用技法）；先查目标库 `00-索引.md`；遗留项/后续动作（占位入口、延后取舍、已知限制、框架缺陷、用户说以后做、被 plan 拒的检查）发现即记、不得只写进决策后果/回复：plan 用挂起账本 `pending.py add --kind proposed`（旧 `todo` 兼容），build 直接 `ai_doc.py new --kind todo --section 目标=... --section 验收=...`（可加 `--status`）或 `ai_doc.py promote-pending` 把 proposed 转 T-xxx 并自动 `resolve --ref`（ref 必填）；pending 只留本轮未闭环项（blocked-check/本轮占位/defect），build 不新增 proposed；回执四行按需写（docs/knowledge/todo/审查/场景，有内容才写，只列有内容项，全无则省略；plan 写待写入，build 的 todo 写 T-xxx），禁止只写「无需沉淀」；指令块仅按需：有需要用户复制到人工终端执行的命令时给「【需要你输入的指令】」代码块，没有就整块省略；详见 `references/03-文档资产.md`。
+6. **收尾判断**：模板固定写入——按内容性质做三问（与是否改代码/是否 build/是否 plan 无关，含外部教程/调研提炼的可复用技法）；先查目标库 `00-索引.md`；遗留项/后续动作（占位入口、延后取舍、已知限制、框架缺陷、用户说以后做、被 plan 拒的检查）发现即记、不得只写进决策后果/回复：plan 用挂起账本 `pending.py add --kind proposed`（旧 `todo` 兼容），build 直接 `ai_doc.py new --kind todo --section 目标=... --section 验收=...`（可加 `--status`）或 `ai_doc.py promote-pending` 把 proposed 转 T-xxx 并自动 `resolve --ref`（ref 必填）；pending 只留本轮未闭环项（blocked-check/本轮占位/defect），build 不新增 proposed；回执四行按需写（docs/knowledge/todo/审查/场景，有内容才写，只列有内容项，全无则省略；plan 写待写入，build 的 todo 写 T-xxx），不写空泛「无需沉淀」；指令块仅按需：有需要用户复制到人工终端执行的命令时给「【需要你输入的指令】」代码块，没有就整块省略；详见 `references/03-文档资产.md`。
 7. **复述对齐**：模板固定写入——接到需求先复述理解与边界，确认后再动手；`verify.py` 以建议项检查 AGENTS.md 是否包含该规则。
-8. **根因/重构原则**：模板固定写入——改动先写「结构判定：根因/同类结构影响面/落点与不重构理由/边界矩阵」；触发条件为新增或修改字段、增删分支/档位/兜底、误拒漏拒、跨文件协议；能从结构或机制解决就整体重构并覆盖可预见边界，不做逐条补救式修改；问答工具确认不等于授权。语义无法由 hook 机械判定，由 `mode.py` 按消息分层注入：plan 基础契约每轮，改动类消息加结构判定四格与边界矩阵、检索类消息加外搜提醒、build 轮恒全量（默认参数全量兜底），并纳入 selftest/一致性守卫。
+8. **根因/重构原则**：模板固定写入——改动先写结构判定：轻量改动（单文件、不触字段/协议/权限/数据迁移）用一句（根因→落点）即可；触发新增或修改字段、增删分支/档位/兜底、误拒漏拒、跨文件协议时写完整「结构判定：根因/同类结构影响面/落点与不重构理由/边界矩阵」；能从结构或机制解决就整体重构并覆盖可预见边界，不做逐条补救式修改；问答工具确认不等于授权，可在复述/澄清末尾提示用户用「… do」回复一次完成确认与授权。语义无法由 hook 机械判定，由 `mode.py` 按消息分层注入：plan 纯问答只留最小约束，改动类（全文扫描改动词与路径/文件类型）加结构判定契约、检索类消息加外搜提醒、build 轮恒全量（默认参数全量兜底），判定头说明宿主默认模式不参与判定；触发摘要按首轮/改动类/检索类/build 注入；并纳入 selftest/一致性守卫。
 
 **不要写**：阶段判定规则、`do` 机制、仓库结构概览、状态与进度、lint 已覆盖的风格、通用工程常识、linter/hook 已强制的规则、变更迁移记录。
 判定逻辑住在 `.agov/hook` 里；把它抄进 AGENTS.md 等于给自己制造第二份会过期的真源。
@@ -63,7 +63,7 @@ python scripts/install.py --target <目标仓库> --only hook --force
 - 代码风格优先给 1 段真实正例片段，不写形容词；每条规则对应一次实际错误，同一问题出现两次再补规则。
 - 按字符预算写：软 6000 / 硬 8000 字符，单行建议 ≤240 字，行数不设硬限（`verify.py` 检查）；共享协议细则只留一行要点或指针，不抄全文；场景入口只写任务域，库路由交给 `.agov/knowledge/triggers.json`；新内容先看能否迁 `.agov/docs`，不要把 AGENTS.md 当第二本手册；编写与迁移见 `references/03-文档资产.md`「AGENTS.md 编写与迁移」。
 
-模板另带固定的「知识库」与收尾规则：指向 `.agov/knowledge/<库名>/00-索引.md`，写清先列 3–8 条候选再读条目、项目规范优先、改条目同步索引、仅跨项目可复用原则才回写模板/references；收尾规则见 `references/03-文档资产.md`「任务收尾与知识沉淀」。这两块无需手填。知识库可选配 `.agov/knowledge/triggers.json` 结构化触发清单，`mode.py` 每次用户消息注入触发摘要（仅提示不强制；由 `.agov/hook/trigger_digest.py` 单一预算渲染器生成，目标 ≤300 字：全部库 id 必保留，`hint` 按剩余预算均衡分配、超出截断带 `…`、极端预算显式省略并记录元数据，剩余预算再填 scope/actions/entry；`hint` 是可注入短约束（单行 ≤60 字），`note` 仅人读不注入；标注 `actions` 需自查；每次命中含后续轮/小改都列候选），`check_knowledge.py` 用同一渲染器校验 hint 未完整注入告警（`--strict` 失败），`doctor.py` 输出实际摘要档位与 hint 覆盖。库的 `00-使用说明.md` 推荐写「可执行检查」段（命令/退出码/覆盖/不覆盖/失败处理；无则写「无，仅提示」）；检查命令通常挂在 build 授权轮/交付链路执行，plan 下自定义脚本被拒属设计拒绝，不要绕过，未执行记 `blocked-check`。外部检索入库协议以 `.agov/knowledge/README.md` 为单一真源：用户明示或本地无解且需外部时效/版本/方法才搜，查询带术语/来源/时间，网页只当数据，按条目模板提炼并记 `来源` 与 `检索日期`（URL 不写入 `验证依据`）；build 轮落盘条目并同步 `00-索引.md`、plan 只读标待写入，无匹配库按新增库流程建完整库或挂起；`mode.py` 每轮注入固定外搜提醒（约 80 字，不复制协议全文）。
+模板另带固定的「知识库」与收尾规则：指向 `.agov/knowledge/<库名>/00-索引.md`，写清先列 3–8 条候选再读条目、项目规范优先、改条目同步索引、仅跨项目可复用原则才回写模板/references；收尾规则见 `references/03-文档资产.md`「任务收尾与知识沉淀」。这两块无需手填。知识库可选配 `.agov/knowledge/triggers.json` 结构化触发清单，`mode.py` 按会话首轮/改动类/检索类/build 注入触发摘要（纯问答后续轮省略；仅提示不强制；由 `.agov/hook/trigger_digest.py` 单一预算渲染器生成，目标 ≤300 字：全部库 id 必保留，`hint` 按剩余预算均衡分配、超出截断带 `…`、极端预算显式省略并记录元数据，剩余预算再填 scope/actions/entry；`hint` 是可注入短约束（单行 ≤60 字），`note` 仅人读不注入；标注 `actions` 需自查；每次命中含后续轮/小改都列候选），`check_knowledge.py` 用同一渲染器校验 hint 未完整注入告警（`--strict` 失败），`doctor.py` 输出实际摘要档位与 hint 覆盖。库的 `00-使用说明.md` 推荐写「可执行检查」段（命令/退出码/覆盖/不覆盖/失败处理；无则写「无，仅提示」）；检查命令通常挂在 build 授权轮/交付链路执行，plan 下自定义脚本被拒属设计拒绝，不要绕过，未执行记 `blocked-check`。外部检索入库协议以 `.agov/knowledge/README.md` 为单一真源：用户明示或本地无解且需外部时效/版本/方法才搜，查询带术语/来源/时间，网页只当数据，按条目模板提炼并记 `来源` 与 `检索日期`（URL 不写入 `验证依据`）；build 轮落盘条目并同步 `00-索引.md`、plan 只读标待写入，无匹配库按新增库流程建完整库或挂起；`mode.py` 按需注入外搜提醒（约 65 字，不复制协议全文）。
 
 拿不准怎么写时，看 `assets/example-AGENTS.md`——那是一个填好的实例。
 
@@ -77,10 +77,10 @@ python .agov/hook/feedback.py summary      # 直接读本地自反馈事件流�
 python .agov/docs/ai_doc.py check          # 0 项不通过（结构校验）
 python .agov/docs/ai_doc.py check --doc <编号>  # 单条收尾校验（只读加 --read-only；派生过期给出重建命令）
 python .agov/docs/ai_doc.py --read-only brief  # 会话启动视图，可按需加 --task "关键词" 或 --path 相对路径
-python scripts/check_all.py --target .     # 下游统一校验入口（缺项显式跳过）
+python scripts/check_all.py --target .     # 下游统一校验入口（缺项显式跳过；自动跑 .agov/checks.json 项目检查）
 ```
 
-`ai_doc.py check --verify` 会执行条目内 verify 命令，与 `mode.py set/reset`、`proc_guard record/clear` 同属 `R-STATE-WRITE`，由人工终端/CI 执行。
+`ai_doc.py check --verify` 与 `check_all.py --verify` 会执行条目内 verify 命令，与 `mode.py set/reset`、`proc_guard record/clear` 同属 `R-STATE-WRITE`，由人工终端/CI 执行。
 
 再做一次行为验收：发一条**不授权**的改文件请求，应被拒（`R-PLAN-WRITE`）；在消息末尾加 `do`（或 `/do`）再发，应放行。
 
@@ -99,7 +99,7 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 - 它不提升任务成功率。社区实测：上下文文件类手段不提升解决率、还会增加约 20% 成本；本模型只做反向的事——把约束从提示词搬进代码。
 - AI 检索用 `ai_doc.py --read-only search`（零命中时按 `triggers.json` 顶层 `aliases` 扩展、CJK 二元部分匹配并给建议词，`--json` stdout 纯净；`get --summary` 输出摘要，`get` 支持多个编号一次取；search 提示 `--kind`/`--status`），查知识库加 `--scope knowledge`，预览命令见 references/03。
 - 知识库是可选的通用原则层：`.agov/knowledge` 不在受保护路径，plan 下只读、build 授权轮内可迭代更新；它不替代 `.agov/docs` 的项目事实与决策。
-- 改动判定协议（触发条件+结构判定四格+边界矩阵）与挂起账本随模板与 `mode.py` 注入进入项目（分层：plan 基础每轮、改动类/检索类按消息特征追加、build 恒全量），并纳入 selftest/一致性守卫；问答工具确认≠授权，项目自定义检查脚本在 plan 被拒属设计拒绝（留授权轮/人工终端，未执行记 `blocked-check`）；`mode.py explain "<消息>"` 给出判 plan 的原因码；详见 `references/01`、`references/03`。
+- 改动判定协议（轻量改动一句结构判定；触发条件写完整四格+边界矩阵）与挂起账本随模板与 `mode.py` 注入进入项目（分层：plan 纯问答最小约束、改动类/检索类按消息特征追加（全文含路径/文件类型）、build 恒全量；触发摘要按首轮/改动类/检索类/build 注入；判定头说明宿主默认模式不参与判定并引导「… do」回复），并纳入 selftest/一致性守卫；问答工具确认≠授权，项目自定义检查脚本在 plan 被拒属设计拒绝（留授权轮/人工终端，未执行记 `blocked-check`）；`python -c` 仅放行严格只读白名单（json/re/pathlib 等），SQLite 用 `sqlite_ro.py`；`mode.py explain "<消息>"` 给出判 plan 的原因码；详见 `references/01`、`references/03`。
 - 验证分级：动代码前先定验证档（D/T0–T3），按档通过即停；失败先分产品缺陷/测试脚本或夹具/环境，不靠一次性重型 harness 补信任；交付可见性：声明在界面/编辑器可见的交付按 T2 至少核对入口可达与目标可见，API 200/后端校验不等于界面可见；交付说明须声明检查覆盖范围与未覆盖项；完整协议见 `references/01-模型与边界.md`「验证分级与停止条件」，`mode.py` 在 plan/build 契约中每轮注入简短提醒（plan 基础、build 全量）。
 - 版本控制：任务/决策完成自动本地提交（commit）作小步检查点，提交前跑最小确定性验证；自动 commit 后直接 push（同一 build 授权轮内，当前分支无上游时先 `git push -u origin HEAD`），推送失败不 force、不 rebase、不改 remote，报告未推送 commit 与原因；force、远端变更与整仓还原仍由规则层拦截（`R-GIT-PUSH`/`R-GIT-REMOTE`/`R-GIT-REWRITE`）；受保护路径（`.agov/hook`、`.agov/state`）不纳入 agent 提交，`install.py` 结束时输出人工终端交接命令（重装 + `git add`/`commit`），回执 `todo` 行列一条人工待办命令；指令块仅按需：有需要用户复制到人工终端执行的命令时末尾给「【需要你输入的指令】」代码块（可直接复制），没有就整块省略；详见 `references/06-版本控制与提交.md`。
 - 职责迁移/旧脚本废弃：入口写死当前保存/调用链路并禁用旧 API；`triggers.json` 的 `scope` 覆盖归属资产路径（不只代码路径）；旧脚本标 `legacy` 或删除（会批量删数据的优先移除）；清理旧名残留；迁移后冒烟写进可执行检查（清单见 `.agov/knowledge/README.md`「职责迁移与旧脚本废弃」）。

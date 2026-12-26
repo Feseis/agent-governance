@@ -1673,6 +1673,60 @@ def _():
         base.update(kwargs)
         code, out = run(A.cmd_new, **base)
         eq(code, 2, label + " 应拒绝")
+
+    # --section-file 从 UTF-8 文件读长正文；缺失文件/与 --section 重名拒绝
+    body_file = TMP / "section-body.md"
+    body_file.write_text("从文件读入的验收正文\n第二行", encoding="utf-8")
+    code, out = run(A.cmd_new, kind="todo", title="文件正文", status=None,
+                    section=["目标=文件正文目标"], section_file=["验收=%s" % body_file],
+                    anchor=None, verify=None, no_dump=True)
+    eq(code, 0, out)
+    with contextlib.closing(A.connect()) as conn:
+        rows = conn.execute("SELECT heading,body FROM section WHERE doc_id='T-003' ORDER BY seq").fetchall()
+        eq([(r["heading"], r["body"]) for r in rows],
+           [("目标", "文件正文目标"), ("验收", "从文件读入的验收正文\n第二行")], "文件章节正文")
+    for kwargs, label in (
+            (dict(section_file=["验收=%s" % (TMP / "missing.md")]), "文件不存在"),
+            (dict(section=["目标=a"], section_file=["目标=%s" % body_file]), "跨来源重名")):
+        base = dict(kind="todo", title="x", status=None, section=None, section_file=None,
+                    anchor=None, verify=None, no_dump=True)
+        base.update(kwargs)
+        code, out = run(A.cmd_new, **base)
+        eq(code, 2, label + " 应拒绝")
+
+    # edit --from-file - 从 stdin 读正文
+    old_stdin = sys.stdin
+    try:
+        sys.stdin = io.StringIO("stdin 更新后的决策正文")
+        code, out = run(A.cmd_edit, id="T-001", section="目标", text=None, from_file="-",
+                        create=False, append=False, after=None, before=None, no_dump=True)
+    finally:
+        sys.stdin = old_stdin
+    eq(code, 0, out)
+    with contextlib.closing(A.connect()) as conn:
+        body = conn.execute("SELECT body FROM section WHERE doc_id='T-001' AND heading='目标'").fetchone()["body"]
+        eq(body, "stdin 更新后的决策正文", "stdin 正文")
+
+    # sync：一次刷新 dump + export + 已启用预览，并提示知识库校验
+    export_dir = TMP / "export"
+    preview_dir = TMP / ".agov" / "view"
+    export_dir.mkdir(parents=True, exist_ok=True)
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    (export_dir / "D-001.md").write_text("stale", encoding="utf-8")
+    (preview_dir / "index.html").write_text("stale", encoding="utf-8")
+    code, out = run(A.cmd_sync)
+    eq(code, 0, out)
+    if "check_knowledge" not in out or "已刷新" not in out:
+        raise AssertionError("sync 输出缺少刷新/知识库提示：%s" % out)
+    if "stale" in (export_dir / "D-001.md").read_text(encoding="utf-8"):
+        raise AssertionError("sync 未刷新 export")
+    if "stale" in (preview_dir / "index.html").read_text(encoding="utf-8"):
+        raise AssertionError("sync 未刷新预览")
+    shutil.rmtree(preview_dir)
+    code, out = run(A.cmd_sync)
+    eq(code, 0, out)
+    if "未启用" not in out:
+        raise AssertionError("无预览目录时 sync 应提示未启用：%s" % out)
     reset_export()
 
 

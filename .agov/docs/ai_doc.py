@@ -15,6 +15,9 @@ DB 是工作真源，dump 是 git 可见层，backup 是灾备快照。
   python .agov/docs/ai_doc.py --read-only brief  # 会话启动视图：待办/近期更新/入口
   python .agov/docs/ai_doc.py dump
   python .agov/docs/ai_doc.py export             # md 镜像 + docs.json + index.html 阅读层
+  python .agov/docs/ai_doc.py sync               # 一次刷新 dump + export + 已启用的 .agov/view
+  python .agov/docs/ai_doc.py new --kind decision --title "标题" --section-file 决策=body.md
+  python .agov/docs/ai_doc.py edit D-001 --section 决策 --from-file -   # 从 stdin 读正文
 """
 from __future__ import annotations
 
@@ -1121,6 +1124,33 @@ def parse_section_args(items) -> list:
     return out
 
 
+def parse_section_file_args(items) -> list:
+    """解析 --section-file 名称=路径（可重复）：读取 UTF-8 正文，非法输入抛 ValueError。"""
+    out, seen = [], set()
+    for raw in items or []:
+        text = str(raw or "")
+        if "=" not in text:
+            raise ValueError("--section-file 需为 名称=路径：%s" % text[:60])
+        name, path = text.split("=", 1)
+        name, path = name.strip(), path.strip()
+        if not name or not path:
+            raise ValueError("--section-file 名称与路径不能为空：%s" % text[:60])
+        if name in seen:
+            raise ValueError("--section-file 章节重复：%s" % name)
+        seen.add(name)
+        p = Path(path)
+        if not p.is_file():
+            raise ValueError("章节正文文件不存在：%s" % path)
+        try:
+            body = p.read_text(encoding="utf-8").strip()
+        except Exception as exc:
+            raise ValueError("读取章节正文文件失败：%s（%s）" % (path, exc))
+        if not body:
+            raise ValueError("章节正文不能为空：%s" % name)
+        out.append((name, body))
+    return out
+
+
 def check_status(kind: str, status: str) -> str:
     """校验状态值与类型匹配；返回错误文案，空串表示合法。"""
     if status not in STATUS:
@@ -1163,6 +1193,12 @@ def create_doc(conn, kind: str, title: str, status: str = None,
 def cmd_new(args) -> int:
     try:
         sections = parse_section_args(getattr(args, "section", None))
+        file_sections = parse_section_file_args(getattr(args, "section_file", None))
+        names = {name for name, _ in sections}
+        dup = [name for name, _ in file_sections if name in names]
+        if dup:
+            raise ValueError("--section 与 --section-file 章节重复：%s" % "、".join(dup))
+        sections = sections + file_sections
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -1417,6 +1453,11 @@ def _resolve_body(args, current: str) -> tuple:
     if text is not None:
         return str(text).strip(), None
     if from_file:
+        if from_file == "-":
+            try:
+                return sys.stdin.read().strip(), None
+            except Exception as exc:
+                return "", "读取 stdin 失败：%s" % exc
         p = Path(from_file)
         if not p.is_file():
             return "", "正文文件不存在：%s" % from_file
@@ -2327,6 +2368,33 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_sync(_args) -> int:
+    """一次刷新 dump + 正式 export + 已启用的本地预览，并提示知识库校验。"""
+    if not DB.exists():
+        return _no_db()
+    try:
+        with closing(open_publish_conn()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                dump_db(conn)
+                bundle = view_bundle(conn)
+                export_all(conn, None, bundle)
+                preview = ROOT / ".agov" / "view"
+                preview_state = "已刷新"
+                if preview.is_dir():
+                    write_preview(conn, preview, bundle)
+                else:
+                    preview_state = "未启用（跳过）"
+                print("已刷新：docs.dump.sql、.agov/docs/export、.agov/view（%s）" % preview_state)
+            finally:
+                conn.rollback()
+    except (OSError, ValueError, ImportError, sqlite3.Error) as exc:
+        print("同步失败：%s" % exc, file=sys.stderr)
+        return 2
+    print("提示：知识库改动仍需运行 check_knowledge --strict 并同步 00-索引.md；结构校验用 ai_doc.py check")
+    return 0
+
+
 def cmd_import_md(args) -> int:
     src = Path(args.dir)
     if not src.exists():
@@ -2404,6 +2472,8 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--status", default=None, help="初始状态（默认按类型；须与类型匹配）")
     n.add_argument("--section", action="append", default=None,
                    help="章节正文 名称=正文（可重复；未给的必填段写占位）")
+    n.add_argument("--section-file", action="append", default=None,
+                   help="章节正文 名称=路径（可重复；从 UTF-8 文件读正文）")
     n.add_argument("--anchor", default=None, help="关联的代码路径，多个用分号分隔")
     n.add_argument("--verify", default=None, help="校验这条结论是否仍成立的命令")
     n.add_argument("--no-dump", action="store_true")
@@ -2425,7 +2495,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("id")
     e.add_argument("--section", required=True)
     e.add_argument("--text", default=None, help="直接给出正文，不打开编辑器")
-    e.add_argument("--from-file", default=None, help="从文件读正文，不打开编辑器")
+    e.add_argument("--from-file", default=None, help="从文件读正文（- 读 stdin），不打开编辑器")
     e.add_argument("--create", action="store_true",
                    help="新建章节（章节不存在时必填；--after/--before 隐含新建）")
     e.add_argument("--append", action="store_true",
@@ -2519,6 +2589,9 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--out", default=None)
     ex.add_argument("--view", action="store_true", help="生成文档、知识库和 AI 查询预览（需 --out）")
     ex.set_defaults(func=cmd_export)
+
+    sy = add("sync", help="一次刷新 dump、export 与已启用的 .agov/view 预览")
+    sy.set_defaults(func=cmd_sync)
 
     im = add("import-md", help="把旧 markdown 批量导入")
     im.add_argument("--dir", required=True)

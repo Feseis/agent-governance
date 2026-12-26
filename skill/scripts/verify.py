@@ -186,8 +186,12 @@ def path_issues(target: Path, text: str) -> list:
                     continue
             except (OSError, RuntimeError, ValueError):
                 pass
-            issues.append("AGENTS.md:%d 脚本引用不可达：%s（上游脚本用 <agent-governance-installer> 占位并填相对路径）"
-                          % (n, raw))
+            if "agent-governance-installer/" in norm:
+                issues.append("AGENTS.md:%d 脚本引用不可达：%s（安装包目录未入库时可跳过，仅升级时临时复制产物）"
+                              % (n, raw))
+            else:
+                issues.append("AGENTS.md:%d 脚本引用不可达：%s（上游脚本用 <agent-governance-installer> 占位并填相对路径）"
+                              % (n, raw))
     return sorted(set(issues))
 
 

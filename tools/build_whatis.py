@@ -24,12 +24,12 @@ OUTPUT = ROOT / "docs" / "what-is-agent-governance.html"
 PLACEHOLDER = "/*__WHATIS_DATA__*/null"
 
 # 与 mode.py 逐字一致的外层文案（生成时校验 mode.py 源码确实包含这些片段）
-AUTH_HOST = "授权来源：本条用户消息判定（宿主事件）；问答确认≠授权，问答回复不授予写权限。"
+AUTH_HOST = "授权来源：本条用户消息判定（宿主事件）；问答回复不授予写权限。"
 AUTH_NO_SESSION = "授权来源：无会话/轮次身份，未绑定授权（按 plan 处理）。"
 AUTH_SAME_TURN = "授权来源：沿用同轮上一轮（%s）；本条回复不授予写权限。"
 SAME_TURN_REASON = ("判定原因：同轮问答/续跑回复不授予写权限（保持上一轮授权，只改变任务范围）。")
 SRC_TOKENS = (
-    "授权来源：本条用户消息判定（%s）；问答确认≠授权，问答回复不授予写权限。",
+    "授权来源：本条用户消息判定（%s）；问答回复不授予写权限。",
     "授权来源：无会话/轮次身份，未绑定授权（按 plan 处理）。",
     "授权来源：沿用同轮上一轮（%s）；本条回复不授予写权限。",
     SAME_TURN_REASON,
@@ -49,7 +49,9 @@ BRIEF_FIXTURE = (
 
 MESSAGE_SAMPLES = [
     {"id": "chat", "label": "纯问答", "msg": "帮我看一下这个函数是做什么的", "preset": True,
-     "note": "没有改动类词、没有检索类词：plan 且注入精简（省去结构判定契约与外搜提醒）。"},
+     "note": "没有改动类词、没有检索类词、没有路径：plan 且只留最小约束（省去结构判定契约与外搜提醒）。"},
+    {"id": "path-hit", "label": "路径/文件命中", "msg": "看看 .ai/tools/entity-editor.html 是什么", "preset": False,
+     "note": "命中路径/文件类型 → 改动类消息（全文扫描，不截前缀）：plan 也带结构判定契约。"},
     {"id": "change-plain", "label": "改动请求（无 do）", "msg": "帮我把登录模块重构一下", "preset": True,
      "note": "含「重构」→ 改动类消息：plan 但仍带结构判定契约。"},
     {"id": "change-do", "label": "末尾 do", "msg": "帮我把登录模块重构一下 do", "preset": True,
@@ -116,31 +118,36 @@ def build_data() -> dict:
         raise SystemExit("mode.py 文案已变更，先同步 build_whatis.py：%s" % "；".join(missing))
 
     # 从 render_context 的真实输出反推固定块，保证逐字一致
-    plan_head = mode.render_context("plan", change=False, web=False).splitlines()
+    plan_min = mode.render_context("plan", change=False, web=False).splitlines()
     build_full = mode.render_context("build", change=False, web=False).splitlines()
     plan_full = mode.render_context("plan", change=True, web=True).splitlines()
-    if len(plan_head) != 2 or len(build_full) != 4 or len(plan_full) != 4:
+    if len(plan_min) != 2 or len(build_full) != 4 or len(plan_full) != 4:
         raise SystemExit("render_context 分段结构已变（%d/%d/%d），先同步 build_whatis.py"
-                         % (len(plan_head), len(build_full), len(plan_full)))
-    head_plan, contract_plan = plan_head
+                         % (len(plan_min), len(build_full), len(plan_full)))
+    head_plan, minimal_plan = plan_min
     head_build, principle, contract_build, web_hint = build_full
-    if plan_full[1] != principle or plan_full[2] != contract_plan or plan_full[3] != web_hint:
+    if (plan_full[0] != head_plan or plan_full[1] != principle
+            or plan_full[3] != web_hint or build_full[1] != principle
+            or build_full[3] != web_hint):
         raise SystemExit("render_context 分段文案不一致，先同步 build_whatis.py")
+    contract_plan = plan_full[2]
 
     rules = {
         "marker": mode.MARKER_RE.pattern,
         "slash": mode.SLASH_MARKER_RE.pattern,
         "change": mode.CHANGE_RE.pattern,
         "web": mode.WEB_RE.pattern,
+        "path": mode.PATH_RE.pattern,
         "change_i": bool(mode.CHANGE_RE.flags & re.I),
         "web_i": bool(mode.WEB_RE.flags & re.I),
+        "path_i": bool(mode.PATH_RE.flags & re.I),
         "trailing": mode.TRAILING,
     }
     allowed_marker_flags = re.I | re.UNICODE
     if (mode.MARKER_RE.flags | mode.SLASH_MARKER_RE.flags) & ~allowed_marker_flags:
         raise SystemExit("MARKER 正则新增了页面不支持的 flags，先同步 build_whatis.py")
-    if (mode.CHANGE_RE.flags | mode.WEB_RE.flags) & ~allowed_marker_flags:
-        raise SystemExit("CHANGE/WEB 正则新增了页面不支持的 flags，先同步 build_whatis.py")
+    if (mode.CHANGE_RE.flags | mode.WEB_RE.flags | mode.PATH_RE.flags) & ~allowed_marker_flags:
+        raise SystemExit("CHANGE/WEB/PATH 正则新增了页面不支持的 flags，先同步 build_whatis.py")
 
     samples = []
     for item in MESSAGE_SAMPLES:
@@ -176,7 +183,8 @@ def build_data() -> dict:
         "text": {
             "head": {"plan": head_plan, "build": head_build},
             "auth": {"host": AUTH_HOST, "noSession": AUTH_NO_SESSION, "sameTurn": AUTH_SAME_TURN},
-            "contract": {"principle": principle, "plan": contract_plan, "build": contract_build},
+            "contract": {"principle": principle, "minimal": minimal_plan,
+                         "plan": contract_plan, "build": contract_build},
             "webHint": web_hint,
             "sameTurnReason": SAME_TURN_REASON,
             "ruleText": dict(mode.RULE_TEXT),

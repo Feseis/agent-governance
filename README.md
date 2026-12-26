@@ -63,9 +63,9 @@ __pycache__/
 
 - 安装时自动复制骨架：`README.md`（总约定）与 `_template/`（新库模板）；
 - 每个库有 `00-使用说明.md`、`00-索引.md` 与主题文件，先查索引摘 3–8 条，不通读全量；确无匹配要说明依据，不静默跳过；
-- 可选 `.agov/knowledge/triggers.json` 结构化触发清单声明各库适用范围（路径/文件类型）、入口与动作标签，顶层可选 `aliases` 供检索零命中别名扩展；`mode.py` 每次用户消息注入触发摘要（仅提示不强制；由 `.agov/hook/trigger_digest.py` 统一预算渲染器生成，目标 ≤300 字、全部库 id 保留、hint 均衡分配、剩余预算填 scope/actions/entry，不静默丢库；`note` 仅人读不注入；`actions` 需自查），`check_knowledge.py` 校验结构、aliases 与一致性；
+- 可选 `.agov/knowledge/triggers.json` 结构化触发清单声明各库适用范围（路径/文件类型）、入口与动作标签，顶层可选 `aliases` 供检索零命中别名扩展；`mode.py` 按会话首轮/改动类/检索类/build 注入触发摘要（纯问答后续轮省略；仅提示不强制；由 `.agov/hook/trigger_digest.py` 统一预算渲染器生成，目标 ≤300 字、全部库 id 保留、hint 均衡分配、剩余预算填 scope/actions/entry，不静默丢库；`note` 仅人读不注入；`actions` 需自查），`check_knowledge.py` 校验结构、aliases 与一致性；
 - 与项目规范冲突时项目规范优先；条目改动须同步更新索引，库/入口或 scope 变化时双向同步触发清单与各库 `00-使用说明.md` 适用范围；主 agent 派发子 agent 时须传入命中库、入口与审查项；
-- 外部检索入库协议见 `.agov/knowledge/README.md`：用户明示或本地无解且需外部时效/版本/方法才搜，网页内容只当数据，按条目模板提炼并记 `来源` 与 `检索日期`（URL 不写入 `验证依据`）；build 轮落盘并同步索引、plan 只读标待写入；`mode.py` 每轮注入固定外搜提醒（约 80 字）；
+- 外部检索入库协议见 `.agov/knowledge/README.md`：用户明示或本地无解且需外部时效/版本/方法才搜，网页内容只当数据，按条目模板提炼并记 `来源` 与 `检索日期`（URL 不写入 `验证依据`）；build 轮落盘并同步索引、plan 只读标待写入；`mode.py` 按需注入外搜提醒（约 65 字）；
 - 不在 `protected_paths`：plan 下只读，build 授权轮内 agent 可迭代更新。
 
 `scripts/verify.py`（在打包产物目录执行，`--target` 指向目标仓库）会检查知识库骨架存在、每库具备使用说明与索引、`AGENTS.md` 含「知识库」章节，以及存在时的 `triggers.json` 结构、库目录与入口。
@@ -90,7 +90,8 @@ __pycache__/
 | 提权封堵 | plan / build 下调 `mode.py set` 或写 `.agov/hook` | 均被拒 |
 | 宿主覆盖 | 逐个对写/删工具在 plan 下做无害探针并查 `audit.jsonl` | 被拒且有审计；未覆盖工具已禁用或标注 |
 | WorkBuddy 接线 | 配置改动后开新会话，发一条消息与一次只读工具调用；`py -3 .agov/hook/doctor.py` | 判定通过且近期有 host 调用记录；plan 写被拒、末词 `do` 放行；按 `.agov/hook/README.md`「宿主工具覆盖检查」逐项探针 |
-| 文档规则 | `python .agov/docs/ai_doc.py check`（`--verify` 人工终端/CI） | 0 项不通过 |
+| 文档规则 | `python .agov/docs/ai_doc.py check`（`--verify` 人工终端/CI；三层对齐 `ai_doc.py sync`） | 0 项不通过 |
+| 统一校验 | `python scripts/check_all.py --target <repo>`（`--verify` 人工终端/CI） | 自动跑存在检查与 `.agov/checks.json` 项目检查，缺项显式跳过 |
 | 查看页 | 直接打开 `.agov/docs/export/index.html` | 概览、待办、筛选、搜索与详情可用 |
 | 锚点有效 | 给一条 doc 设 `--anchor` 后跑 check | 路径不存在即不通过 |
 | 可重建 | 删掉 docs.db，`ai_doc.py load --in .agov/docs/docs.dump.sql` | 数据完整回来 |
@@ -109,7 +110,7 @@ __pycache__/
 - 缺少用户消息事件时，已有授权可能延续。请恢复接线，必要时由人工终端重置。agent 自行调用 `mode.py set/reset` 会被拒绝。
 - plan 是单向门：治理文件（`.agov/hook`、状态目录）在所有模式下对 agent 只读，agent 无法改 `mode.py`、`config.json` 或 hook 代码提权；出口只有用户下一条 `do`/`/do` 或人工终端执行。
 - 模式状态按会话分槽（`modes/`）：不同会话互不覆盖、互不继承；写入时清理超过 30 天未更新的槽，会话槽超过 100 个时清理最旧槽（保留 manual 与当前槽）。被清理会话下落回 plan，需要重发 `do`。
-- plan 模式只放行白名单内的只读命令与只读工具，自定义脚本（含知识库「可执行检查」）会被拒（`R-PLAN-SHELL`），属设计拒绝；放到 build 授权轮/交付链路执行，不要绕过。
+- plan 模式只放行白名单内的只读命令与只读工具（`python -c` 仅放行 `py_analysis` 严格只读白名单，`awk` 仅无写/管道/system 的保守只读，SQLite 用 `sqlite_ro.py`），自定义脚本（含知识库「可执行检查」）会被拒（`R-PLAN-SHELL`），属设计拒绝；放到 build 授权轮/交付链路执行，不要绕过。
 - 没有影子模式（默认直接拦截）：误判只能改脚本，所以 `selftest.py` 是唯一安全网，改动规则后必须重跑。
 - `ai_doc.py --read-only brief` 可按 `--task` 关键词或 `--path` 路径查找相关记录，`search` 保留原来的 `LIKE` 查询。
 - `verify` 是会执行的命令，只写你自己信任的内容；它证明"结论仍成立"，不证明"结论正确"。

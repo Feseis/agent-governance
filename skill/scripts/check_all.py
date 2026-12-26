@@ -3,11 +3,17 @@
 
 用法：
   python scripts/check_all.py --target <repo>
+  python scripts/check_all.py --target <repo> --verify   # 人工终端/CI：同时执行条目 verify
+
+项目自定义检查：目标仓库 `.agov/checks.json`（version 1）：
+  {"version": 1, "checks": [{"name": "node-tests", "command": "node --test ...", "timeout": 120}]}
+命令在目标仓库根目录执行并计入汇总；格式非法直接失败。
 退出码：0 全部通过（含显式跳过）/ 1 有失败 / 2 参数或目标目录错误
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -18,18 +24,73 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import _paths  # noqa: E402
 
 
+def _env():
+    return dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+
+
+def _tail(proc):
+    output = ((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")).strip()
+    lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
+    return (lines[-1] if lines else "完成"), lines
+
+
 def run_check(label, args, timeout=180):
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     try:
         proc = subprocess.run(
             [sys.executable] + [str(a) for a in args],
             capture_output=True, text=True, encoding="utf-8",
-            errors="replace", env=env, timeout=timeout)
+            errors="replace", env=_env(), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, "超时（%ds）" % timeout, []
     except OSError as exc:
         return False, "无法执行：%s" % exc, []
-    output = ((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")).strip()
-    lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
-    return proc.returncode == 0, (lines[-1] if lines else "完成"), lines
+    tail, lines = _tail(proc)
+    return proc.returncode == 0, tail, lines
+
+
+def run_shell_check(label, command, timeout, cwd):
+    try:
+        proc = subprocess.run(
+            command, shell=True, cwd=str(cwd), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", env=_env(), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, "超时（%ds）" % timeout, []
+    except OSError as exc:
+        return False, "无法执行：%s" % exc, []
+    tail, lines = _tail(proc)
+    return proc.returncode == 0, tail, lines
+
+
+def project_checks(target: Path):
+    """读取 .agov/checks.json；返回 (checks, error)。"""
+    path = target / ".agov" / "checks.json"
+    if not path.is_file():
+        return [], ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return [], "无法解析 .agov/checks.json：%s" % exc
+    if not isinstance(data, dict) or data.get("version") != 1:
+        return [], ".agov/checks.json 需为 version=1 的对象"
+    items = data.get("checks")
+    if not isinstance(items, list):
+        return [], ".agov/checks.json 缺少 checks 数组"
+    out = []
+    for i, item in enumerate(items, 1):
+        if not isinstance(item, dict):
+            return [], ".agov/checks.json 第 %d 项不是对象" % i
+        name = str(item.get("name") or "").strip()
+        command = str(item.get("command") or "").strip()
+        if not name or not command:
+            return [], ".agov/checks.json 第 %d 项缺少 name 或 command" % i
+        try:
+            timeout = int(item.get("timeout", 180))
+        except (TypeError, ValueError):
+            return [], ".agov/checks.json 第 %d 项 timeout 非法" % i
+        if timeout < 1 or timeout > 3600:
+            return [], ".agov/checks.json 第 %d 项 timeout 需在 1..3600" % i
+        out.append((name, command, timeout))
+    return out, ""
 
 
 def main() -> int:
@@ -38,6 +99,8 @@ def main() -> int:
     p.add_argument("--target", default=".", help="目标仓库根目录（默认当前目录）")
     p.add_argument("--skill-dir", default="",
                    help="技能包根目录（默认取 AGENT_GOVERNANCE_SKILL_DIR 或本脚本所在包）")
+    p.add_argument("--verify", action="store_true",
+                   help="同时执行 ai_doc 条目的 verify 命令（人工终端/CI 专用；agent 调用会被 hook 拒绝）")
     args = p.parse_args()
     HERE = _paths.scripts_dir(_paths.skill_root(getattr(args, "skill_dir", "")))
 
@@ -67,8 +130,9 @@ def main() -> int:
 
     ai_doc = target / ".agov" / "docs" / "ai_doc.py"
     docs_db = target / ".agov" / "docs" / "docs.db"
+    ai_doc_args = [ai_doc, "check"] + (["--verify"] if args.verify else [])
     if ai_doc.is_file() and docs_db.is_file():
-        checks.append(("ai_doc check", [ai_doc, "check"]))
+        checks.append(("ai_doc check", ai_doc_args, 300 if args.verify else 180))
     elif not ai_doc.is_file():
         checks.append(("ai_doc check", None, "未找到 .agov/docs/ai_doc.py"))
     else:
@@ -85,20 +149,30 @@ def main() -> int:
 
     verify = HERE / "verify.py"
     if verify.is_file():
-        checks.append(("verify", [verify, "--target", target]))
+        checks.append(("verify.py", [verify, "--target", target]))
     else:
-        checks.append(("verify", None, "未找到 scripts/verify.py"))
+        checks.append(("verify.py", None, "未找到 scripts/verify.py"))
 
-    print("[check_all] 目标：%s" % target)
+    extra, extra_error = project_checks(target)
+    for name, command, timeout in extra:
+        checks.append((name, ("shell", command, timeout)))
+
+    print("[check_all] 目标：%s%s" % (target, "（含 --verify）" if args.verify else ""))
     passed = failed = skipped = 0
-    width = max(len(name) for name, *_ in checks)
+    width = max([len(name) for name, *_ in checks] + [len("checks.json")])
+    if extra_error:
+        failed += 1
+        print("FAIL  %-*s  %s" % (width, "checks.json", extra_error))
     for item in checks:
         name, cmd = item[0], item[1]
         if cmd is None:
             skipped += 1
             print("SKIP  %-*s  %s" % (width, name, item[2]))
             continue
-        ok, tail, lines = run_check(name, cmd)
+        if isinstance(cmd, tuple) and cmd and cmd[0] == "shell":
+            ok, tail, lines = run_shell_check(name, cmd[1], cmd[2], target)
+        else:
+            ok, tail, lines = run_check(name, cmd, item[2] if len(item) > 2 else 180)
         if ok:
             passed += 1
             print("PASS  %-*s  %s" % (width, name, tail))
@@ -107,6 +181,11 @@ def main() -> int:
             print("FAIL  %-*s  %s" % (width, name, tail))
             for line in lines[-12:]:
                 print("      %s" % line)
+        if name == "ai_doc check":
+            for line in lines:
+                if "未执行" in line and "verify" in line:
+                    print("NOTE  %-*s  %s" % (width, "ai_doc verify", line))
+                    break
     print("\n汇总：通过 %d / 失败 %d / 跳过 %d" % (passed, failed, skipped))
     return 1 if failed else 0
 

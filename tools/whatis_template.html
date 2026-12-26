@@ -662,6 +662,7 @@ py -3 &lt;仓库路径&gt;/.agov/docs/ai_doc.py --read-only brief</pre>
   var RE_SLASH = new RegExp(D.rules.slash);
   var RE_CHANGE = new RegExp(D.rules.change, D.rules.change_i ? 'i' : '');
   var RE_WEB = new RegExp(D.rules.web, D.rules.web_i ? 'i' : '');
+  var RE_PATH = new RegExp(D.rules.path, D.rules.path_i ? 'i' : '');
   var TRAILING = D.rules.trailing || '';
 
   function trimEndPython(s) {
@@ -686,7 +687,7 @@ py -3 &lt;仓库路径&gt;/.agov/docs/ai_doc.py --read-only brief</pre>
     var raw = String(msg == null ? '' : msg);
     var t = stripLikePython(raw);
     var marked = !!(t && (RE_MARKER.test(t) || RE_SLASH.test(t)));
-    return { change: marked || RE_CHANGE.test(raw), web: RE_WEB.test(raw) };
+    return { change: marked || RE_CHANGE.test(raw) || RE_PATH.test(raw), web: RE_WEB.test(raw) };
   }
 
   /* ---------- self test ---------- */
@@ -868,14 +869,17 @@ py -3 &lt;仓库路径&gt;/.agov/docs/ai_doc.py --read-only brief</pre>
     state.full = build || prof.change || prof.web;
     blocks.push({ kind: 'head', label: '判定头', src: 'mode.render_context', text: D.text.head[cls.mode] });
     blocks.push({ kind: 'auth', label: '授权来源', src: 'mode.cmd_set · 宿主事件', text: D.text.auth.host });
-    if (prof.change || build) {
+    if (build) {
       blocks.push({ kind: 'contract', label: '结构判定契约', src: 'mode.CONTRACT_PRINCIPLE', text: D.text.contract.principle });
-    }
-    blocks.push({ kind: 'contract', label: build ? 'build 契约' : 'plan 契约',
-      src: build ? 'mode.CONTRACT_BUILD' : 'mode.CONTRACT_PLAN',
-      text: build ? D.text.contract.build : D.text.contract.plan });
-    if (prof.web || build) {
+      blocks.push({ kind: 'contract', label: 'build 契约', src: 'mode.CONTRACT_BUILD', text: D.text.contract.build });
       blocks.push({ kind: 'hint', label: '外搜提醒', src: 'mode.WEBSEARCH_HINT', text: D.text.webHint });
+    } else if (prof.change) {
+      blocks.push({ kind: 'contract', label: '结构判定契约', src: 'mode.CONTRACT_PRINCIPLE', text: D.text.contract.principle });
+      blocks.push({ kind: 'contract', label: 'plan 契约', src: 'mode.CONTRACT_PLAN', text: D.text.contract.plan });
+      if (prof.web) blocks.push({ kind: 'hint', label: '外搜提醒', src: 'mode.WEBSEARCH_HINT', text: D.text.webHint });
+    } else {
+      blocks.push({ kind: 'contract', label: 'plan 最小约束', src: 'mode.PLAN_MINIMAL', text: D.text.contract.minimal });
+      if (prof.web) blocks.push({ kind: 'hint', label: '外搜提醒', src: 'mode.WEBSEARCH_HINT', text: D.text.webHint });
     }
     if (withPending) blocks.push({ kind: 'pending', label: '挂起账本摘要（示例）', src: 'pending.summary()', text: D.fixtures.pending });
     if (firstTurn) blocks.push({ kind: 'brief', label: '首轮文档摘要（示例）', src: 'mode._brief_summary()', text: D.fixtures.brief });
