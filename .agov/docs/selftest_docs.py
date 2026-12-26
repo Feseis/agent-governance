@@ -1300,6 +1300,33 @@ def _():
         if proc.returncode == 0 or "aliases" not in (proc.stdout + proc.stderr):
             raise AssertionError("非法 aliases 应校验失败：%s" % (proc.stdout + proc.stderr))
 
+        # scope 旧路径零匹配应告警（--strict 下失败），命中真实文件不告警
+        lib = repo / ".agov" / "knowledge" / "art"
+        lib.mkdir(parents=True)
+        (lib / "00-索引.md").write_text("# 索引\n\n- 条目映射：章节\n", encoding="utf-8")
+        (lib / "01-规则.md").write_text("# 规则\n\n正文\n", encoding="utf-8")
+        (repo / "src" / "new").mkdir(parents=True)
+        (repo / "src" / "new" / "a.png").write_text("x", encoding="utf-8")
+        manifest = repo / ".agov" / "knowledge" / "triggers.json"
+        manifest.write_text(json.dumps({
+            "version": 1,
+            "libraries": [{"id": "art", "entry": [".agov/knowledge/art/00-索引.md"],
+                           "scope": ["src/new/**"], "exclude": ["src/old/**"],
+                           "actions": ["pixel-art"]}]
+        }, ensure_ascii=False), encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(script), "--target", str(repo)],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace")
+        eq(proc.returncode, 0, proc.stdout + proc.stderr)
+        if "src/old/**" not in proc.stdout or "未匹配仓库内任何文件" not in proc.stdout:
+            raise AssertionError("旧路径零匹配应告警：%s" % proc.stdout)
+        if "src/new/**" in proc.stdout and "未匹配仓库内任何文件" in proc.stdout.split("src/new/**")[1][:20]:
+            raise AssertionError("命中真实文件的 scope 不应告警：%s" % proc.stdout)
+        proc = subprocess.run([sys.executable, str(script), "--target", str(repo), "--strict"],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace")
+        eq(proc.returncode, 1, "--strict 下零匹配告警应失败：%s" % proc.stdout)
+
 
 @case("32 统一路径路由覆盖迁移正例、排除负例和旧动作")
 def _():
@@ -1771,6 +1798,78 @@ def _():
     eq(code, 2, "非 proposed 指定应拒绝")
     with contextlib.closing(A.connect()) as conn:
         eq(conn.execute("SELECT COUNT(*) c FROM doc WHERE kind='todo'").fetchone()["c"], 2, "未新增重复条目")
+    reset_export()
+
+
+@case("42 remap-anchor 批量迁移锚点：预览/前缀替换/幂等/导出同步/非法参数")
+def _():
+    reset_export()
+    seed()
+    with contextlib.closing(A.connect()) as conn:
+        conn.execute("UPDATE doc SET anchor=? WHERE id='D-001'",
+                     ("src/old/a.py;src/old/dir",))
+        conn.execute("INSERT INTO doc(id,kind,title,status,seq,created,updated,anchor) "
+                     "VALUES(?,?,?,?,?,?,?,?)",
+                     ("D-002", "decision", "二", "生效", 2, "2026-01-01", "2026-01-01",
+                      "src/other.py;src/old2/x.py"))
+        conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                     ("D-002", 1, "背景", "背景", "旧入口 src/old/a.py 待更新"))
+        conn.execute("INSERT INTO section(doc_id,seq,kind,heading,body) VALUES(?,?,?,?,?)",
+                     ("D-002", 2, "决策", "决策", "正文"))
+        A.add_rev(conn, "D-002", "create", {})
+        conn.commit()
+        A.dump_db(conn)
+    for rel in ("src/new/a.py", "src/new/dir", "src/other.py", "src/old2/x.py"):
+        path = TMP / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x", encoding="utf-8")
+    eq(run(A.cmd_export, view=False, out=None)[0], 0)
+
+    for bad in (["bad"], ["=x"], ["src/old="], ["a=b", "a=c"]):
+        eq(run(A.cmd_remap_anchor, map=bad, map_file=None, dry_run=True,
+               no_dump=True, read_only=False)[0], 2, "非法映射 %r" % bad)
+    eq(run(A.cmd_remap_anchor, map=[], map_file=None, dry_run=True,
+           no_dump=True, read_only=False)[0], 2, "缺少映射")
+    eq(run(A.cmd_remap_anchor, map=["src/old=src/new"], map_file=None, dry_run=False,
+           no_dump=True, read_only=True)[0], 2, "只读不带 dry-run 应拒")
+    eq(run(A.cmd_remap_anchor, map=["src/old=src/new"], map_file=None, dry_run=True,
+           no_dump=True, read_only=True)[0], 0, "只读预览")
+
+    code, out = run(A.cmd_remap_anchor, map=["src/old=src/new"], map_file=None,
+                    dry_run=True, no_dump=True, read_only=False)
+    eq(code, 0, out)
+    if "将改 D-001" not in out or "src/new/a.py" not in out:
+        raise AssertionError("预览输出异常：%s" % out)
+    if "正文仍提及旧路径" not in out or "D-002" not in out:
+        raise AssertionError("正文提及旧路径应列出 D-002：%s" % out)
+    with contextlib.closing(A.connect(read_only=True)) as conn:
+        eq(conn.execute("SELECT anchor FROM doc WHERE id='D-001'").fetchone()["anchor"],
+           "src/old/a.py;src/old/dir", "dry-run 不应写库")
+
+    code, out = run(A.cmd_remap_anchor, map=["src/old=src/new"], map_file=None,
+                    dry_run=False, no_dump=False, read_only=False)
+    eq(code, 0, out)
+    if "已迁移 1 篇" not in out:
+        raise AssertionError("迁移摘要异常：%s" % out)
+    with contextlib.closing(A.connect(read_only=True)) as conn:
+        eq(conn.execute("SELECT anchor FROM doc WHERE id='D-001'").fetchone()["anchor"],
+           "src/new/a.py;src/new/dir", "前缀替换")
+        eq(conn.execute("SELECT anchor FROM doc WHERE id='D-002'").fetchone()["anchor"],
+           "src/other.py;src/old2/x.py", "旧前缀同名目录不应误改")
+        payload = conn.execute(
+            "SELECT payload FROM rev WHERE doc_id='D-001' ORDER BY rev DESC").fetchone()["payload"]
+        if "src/new/a.py" not in payload:
+            raise AssertionError("锚点修订记录异常：%s" % payload)
+    code, out = run(A.cmd_check, read_only=True)
+    eq(code, 0, out)
+
+    map_file = TMP / "anchor-map.txt"
+    map_file.write_text("# 注释\nsrc/old=src/new\n", encoding="utf-8")
+    code, out = run(A.cmd_remap_anchor, map=[], map_file=str(map_file),
+                    dry_run=False, no_dump=True, read_only=False)
+    eq(code, 0, out)
+    if "没有锚点命中" not in out:
+        raise AssertionError("二次执行应幂等：%s" % out)
     reset_export()
 
 

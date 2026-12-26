@@ -16,6 +16,7 @@ DB 是工作真源，dump 是 git 可见层，backup 是灾备快照。
   python .agov/docs/ai_doc.py dump
   python .agov/docs/ai_doc.py export             # md 镜像 + docs.json + index.html 阅读层
   python .agov/docs/ai_doc.py sync               # 一次刷新 dump + export + 已启用的 .agov/view
+  python .agov/docs/ai_doc.py remap-anchor --map 旧路径=新路径 [--dry-run]
   python .agov/docs/ai_doc.py new --kind decision --title "标题" --section-file 决策=body.md
   python .agov/docs/ai_doc.py edit D-001 --section 决策 --from-file -   # 从 stdin 读正文
 """
@@ -102,7 +103,7 @@ CREATE TABLE IF NOT EXISTS check_result (
 """
 
 TABLES = ["doc", "section", "link", "rev"]   # check_result 是运行telemetry，不进 dump
-RO_CMDS = {"search", "get", "list", "graph", "check", "brief"}   # --read-only 允许的子命令
+RO_CMDS = {"search", "get", "list", "graph", "check", "brief", "remap-anchor"}   # --read-only 允许的子命令
 EXPORT_INDEX = "00-索引.md"
 VIEW_JSON = "docs.json"
 VIEW_HTML = "index.html"
@@ -2395,6 +2396,122 @@ def cmd_sync(_args) -> int:
     return 0
 
 
+def parse_anchor_maps(items) -> list:
+    """解析 --map 旧路径=新路径（可重复）；非法输入抛 ValueError。"""
+    out, seen = [], set()
+    for raw in items or []:
+        text = str(raw or "")
+        if "=" not in text:
+            raise ValueError("--map 需为 旧路径=新路径：%s" % text[:80])
+        old, new = text.split("=", 1)
+        old = old.strip().replace("\\", "/").rstrip("/")
+        new = new.strip().replace("\\", "/").rstrip("/")
+        if not old or not new:
+            raise ValueError("--map 新旧路径不能为空：%s" % text[:80])
+        if old in seen:
+            raise ValueError("--map 旧路径重复：%s" % old)
+        seen.add(old)
+        out.append((old, new))
+    return out
+
+
+def remap_anchor_value(value: str, maps: list) -> str:
+    """按锚点分隔口径替换整段或路径前缀，保序去重；返回新锚点串。"""
+    parts = anchors({"anchor": value})
+    out = []
+    for part in parts:
+        norm = part.replace("\\", "/")
+        changed = norm
+        for old, new in maps:
+            if norm == old:
+                changed = new
+                break
+            if norm.startswith(old + "/"):
+                changed = new + norm[len(old):]
+                break
+        if changed not in out:
+            out.append(changed)
+    return ";".join(out)
+
+
+def cmd_remap_anchor(args) -> int:
+    """批量迁移文档锚点路径：--map 可重复；--dry-run 只预览不写库。"""
+    dry = bool(getattr(args, "dry_run", False))
+    if getattr(args, "read_only", False) and not dry:
+        print("--read-only remap-anchor 需同时带 --dry-run（只预览不写库）", file=sys.stderr)
+        return 2
+    try:
+        maps = parse_anchor_maps(args.map)
+        if args.map_file:
+            path = Path(args.map_file)
+            if not path.is_file():
+                raise ValueError("映射文件不存在：%s" % args.map_file)
+            lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()]
+            lines = [ln for ln in lines if ln and not ln.startswith("#")]
+            maps = parse_anchor_maps([str(x) for x in (args.map or [])] + lines)
+    except (OSError, ValueError) as exc:
+        print("映射参数非法：%s" % exc, file=sys.stderr)
+        return 2
+    if not maps:
+        print("至少提供一个 --map 旧路径=新路径 或 --map-file", file=sys.stderr)
+        return 2
+    if not DB.exists():
+        return _no_db()
+
+    def scan(conn):
+        changes, missing, mentions = [], [], set()
+        olds = [old for old, _new in maps]
+        for doc in rows(conn, "SELECT id,anchor FROM doc WHERE anchor IS NOT NULL AND anchor<>'' ORDER BY id"):
+            new_value = remap_anchor_value(doc["anchor"], maps)
+            if new_value != doc["anchor"]:
+                changes.append((doc["id"], doc["anchor"], new_value))
+            for p in anchors({"anchor": new_value}):
+                if not (ROOT / p).exists():
+                    missing.append((doc["id"], p))
+        for sec in rows(conn, "SELECT doc_id,body FROM section"):
+            body = (sec["body"] or "").replace("\\", "/")
+            if any(old in body for old in olds):
+                mentions.add(sec["doc_id"])
+        return changes, missing, sorted(mentions)
+
+    if dry:
+        with closing(connect(read_only=True)) as conn:
+            changes, missing, mentions = scan(conn)
+        for doc_id, before, after in changes:
+            print("将改 %s：%s -> %s" % (doc_id, before, after))
+        for doc_id, path in missing:
+            print("警告：替换后锚点仍不存在：%s %s" % (doc_id, path), file=sys.stderr)
+        if mentions:
+            print("正文仍提及旧路径的条目（需人工 edit，不自动改正文）：%s" % "、".join(mentions))
+        print("预览：%d 篇文档锚点将变更（--dry-run 未写库）" % len(changes))
+        return 0
+
+    with closing(connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        changes, missing, mentions = scan(conn)
+        for doc_id, before, after in changes:
+            conn.execute("UPDATE doc SET anchor=?, updated=? WHERE id=?",
+                         (after, today(), doc_id))
+            add_rev(conn, doc_id, "anchor", {"from": before, "to": after})
+            print("已改 %s：%s -> %s" % (doc_id, before, after))
+        if changes:
+            sync_mentions(conn)
+        conn.commit()
+        if changes and not getattr(args, "no_dump", False):
+            sync_derivatives(conn, include_dump=True)
+        elif changes:
+            skipped_sync_hint()
+    for doc_id, path in missing:
+        print("警告：替换后锚点仍不存在：%s %s" % (doc_id, path), file=sys.stderr)
+    if mentions:
+        print("正文仍提及旧路径的条目（需人工 edit，不自动改正文）：%s" % "、".join(mentions))
+    if changes:
+        print("已迁移 %d 篇文档的锚点（映射 %d 条）" % (len(changes), len(maps)))
+    else:
+        print("没有锚点命中映射（未修改）")
+    return 0
+
+
 def cmd_import_md(args) -> int:
     src = Path(args.dir)
     if not src.exists():
@@ -2592,6 +2709,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     sy = add("sync", help="一次刷新 dump、export 与已启用的 .agov/view 预览")
     sy.set_defaults(func=cmd_sync)
+
+    ra = add("remap-anchor", help="批量迁移文档锚点路径（--map 旧=新 可重复）")
+    ra.add_argument("--map", action="append", default=[], metavar="旧=新",
+                    help="整段或路径前缀替换，可重复")
+    ra.add_argument("--map-file", default=None, help="映射文件：每行一个 旧=新（# 开头为注释）")
+    ra.add_argument("--dry-run", action="store_true", help="只预览命中，不写库")
+    ra.add_argument("--no-dump", action="store_true")
+    ra.set_defaults(func=cmd_remap_anchor)
 
     im = add("import-md", help="把旧 markdown 批量导入")
     im.add_argument("--dir", required=True)

@@ -77,10 +77,10 @@ python .agov/hook/feedback.py summary      # 直接读本地自反馈事件流�
 python .agov/docs/ai_doc.py check          # 0 项不通过（结构校验）
 python .agov/docs/ai_doc.py check --doc <编号>  # 单条收尾校验（只读加 --read-only；派生过期给出重建命令）
 python .agov/docs/ai_doc.py --read-only brief  # 会话启动视图，可按需加 --task "关键词" 或 --path 相对路径
-python scripts/check_all.py --target .     # 下游统一校验入口（缺项显式跳过；自动跑 .agov/checks.json 项目检查）
+python scripts/check_all.py --target .     # 下游统一校验入口（缺项显式跳过；自动跑 .agov/checks.json 项目检查；tier=manual 默认跳过，--include-manual 才跑）
 ```
 
-`ai_doc.py check --verify` 与 `check_all.py --verify` 会执行条目内 verify 命令，与 `mode.py set/reset`、`proc_guard record/clear` 同属 `R-STATE-WRITE`，由人工终端/CI 执行；`check_all` 输出把 `verify.py（安装/形态）` 与 `ai_doc 条目 verify` 分开计数并给口径行。
+`ai_doc.py check --verify` 与 `check_all.py --verify` 会执行条目内 verify 命令，与 `mode.py set/reset`、`proc_guard record/clear` 同属 `R-STATE-WRITE`，由人工终端/CI 执行；`check_all` 输出把 `verify.py（安装/形态）` 与 `ai_doc 条目 verify` 分开计数并给口径行。`checks.json` 每项可选 `tier: auto|manual`：E2E/浏览器冒烟等人工/专项检查标 `manual`，默认 `SKIP` 不计失败，`--include-manual` 才执行。
 
 再做一次行为验收：发一条**不授权**的改文件请求，应被拒（`R-PLAN-WRITE`）；在消息末尾加 `do`（或 `/do`）再发，应放行。
 
@@ -101,8 +101,8 @@ python scripts/check_all.py --target .     # 下游统一校验入口（缺项�
 - 知识库是可选的通用原则层：`.agov/knowledge` 不在受保护路径，plan 下只读、build 授权轮内可迭代更新；它不替代 `.agov/docs` 的项目事实与决策。
 - 改动判定协议（轻量改动一句结构判定；触发条件写完整四格+边界矩阵）与挂起账本随模板与 `mode.py` 注入进入项目（分层：plan 纯问答最小约束、改动类/检索类按消息特征追加（全文含路径/文件类型）、build 恒全量；触发摘要按首轮/改动类/检索类/build 注入；判定头说明宿主默认模式不参与判定并引导「… do」回复），并纳入 selftest/一致性守卫；问答工具确认≠授权，项目自定义检查脚本在 plan 被拒属设计拒绝（留授权轮/人工终端，未执行记 `blocked-check`）；`python -c` 仅放行严格只读白名单（json/re/pathlib 等），SQLite 用 `sqlite_ro.py`；`mode.py explain "<消息>"` 给出判 plan 的原因码；详见 `references/01`、`references/03`。
 - 验证分级：动代码前先定验证档（D/T0–T3），按档通过即停；失败先分产品缺陷/测试脚本或夹具/环境，不靠一次性重型 harness 补信任；交付可见性：声明在界面/编辑器可见的交付按 T2 至少核对入口可达与目标可见，API 200/后端校验不等于界面可见；交付说明须声明检查覆盖范围与未覆盖项；完整协议见 `references/01-模型与边界.md`「验证分级与停止条件」，`mode.py` 在 plan/build 契约中每轮注入简短提醒（plan 基础、build 全量）。
-- 版本控制：任务/决策完成自动本地提交（commit）作小步检查点，提交前跑最小确定性验证；自动 commit 后直接 push（同一 build 授权轮内，当前分支无上游时先 `git push -u origin HEAD`），推送失败不 force、不 rebase、不改 remote，报告未推送 commit 与原因；force、远端变更与整仓还原仍由规则层拦截（`R-GIT-PUSH`/`R-GIT-REMOTE`/`R-GIT-REWRITE`）；受保护路径（`.agov/hook`、`.agov/state`）不纳入 agent 提交，`install.py` 结束时输出人工终端交接命令（重装 + `git add`/`commit`），回执 `todo` 行列一条人工待办命令；指令块仅按需：有需要用户复制到人工终端执行的命令时末尾给「【需要你输入的指令】」代码块（可直接复制），没有就整块省略；详见 `references/06-版本控制与提交.md`。
-- 职责迁移/旧脚本废弃：入口写死当前保存/调用链路并禁用旧 API；`triggers.json` 的 `scope` 覆盖归属资产路径（不只代码路径）；旧脚本标 `legacy` 或删除（会批量删数据的优先移除）；清理旧名残留；迁移后冒烟写进可执行检查（清单见 `.agov/knowledge/README.md`「职责迁移与旧脚本废弃」）。
+- 版本控制：任务/决策完成自动本地提交（commit）作小步检查点，提交前跑最小确定性验证；自动 commit 后直接 push（同一 build 授权轮内，当前分支无上游时先 `git push -u origin HEAD`），推送失败不 force、不 rebase、不改 remote，报告未推送 commit 与原因；force、远端变更与整仓还原仍由规则层拦截（`R-GIT-PUSH`/`R-GIT-REMOTE`/`R-GIT-REWRITE`）；受保护路径（`.agov/hook`、`.agov/state`）与上游同步文件不纳入 agent 提交（门禁拦截显式 `git add` 与受保护 dirty 时的全量暂存 `R-GIT-PROTECTED`），`install.py` 结束时输出人工终端交接命令（重装 + `git add`/`commit`），回执 `todo` 行列一条人工待办命令；运行中的服务/编辑器会写本地库与 `-wal`/`-shm`，提交前停止或排除；指令块仅按需：有需要用户复制到人工终端执行的命令时末尾给「【需要你输入的指令】」代码块（可直接复制），没有就整块省略；详见 `references/06-版本控制与提交.md`。
+- 职责迁移/旧脚本废弃：入口写死当前保存/调用链路并禁用旧 API；`triggers.json` 的 `scope` 覆盖归属资产路径（不只代码路径）；旧脚本标 `legacy` 或删除（会批量删数据的优先移除）；清理旧名残留；迁移后冒烟写进可执行检查（清单见 `.agov/knowledge/README.md`「职责迁移与旧脚本废弃」）；文件迁移后用 `ai_doc.py remap-anchor --map 旧=新` 批量迁移锚点（`--dry-run` 预览），`check_knowledge` 对 scope 零匹配告警；`check_all` 的 `checks.json` 支持 `tier: manual` 标人工/专项检查。
 
 ## 6 打包约定（单向）
 

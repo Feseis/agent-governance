@@ -16,6 +16,7 @@
 | `README.md` / `AGENTS.md` | 本导航（人读 / AI 薄索引） | 否 |
 | `SKILL.md` | 治理模型说明与使用入口 | 否 |
 | `使用说明书.md` | 完整使用说明、细控命令与排障 | 否 |
+| `feedback-prompt.md` | 下游反馈提示词（按 M-001 做只读回溯，向上游回传 A–G 反馈） | 否 |
 | `references/` | 共享协议细则（安装、宿主接入、文档资产、排障验收等） | 否（目标仓库通过 `.agov/UPSTREAM.md` 引用） |
 | `scripts/` | 安装、校验与知识库检查脚本 | 否 |
 | `assets/.agov/` | 要装进目标仓库的 `.agov/` 内容（hook、docs 工具、knowledge 骨架） | 是 → `.agov/` |

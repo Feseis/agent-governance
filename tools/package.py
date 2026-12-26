@@ -14,6 +14,7 @@
   SKILL.md
   CHANGELOG.md               （来自 skill/CHANGELOG.md）
   使用说明书.md
+  feedback-prompt.md         （来自 prompts/06-反馈.md，下游反馈提示词）
   what-is-agent-governance.html     （来自 docs/what-is-agent-governance.html，对外标识页）
   install.cmd                （双击安装入口）
   references/*.md
@@ -68,6 +69,7 @@ FILES = [
     ("skill/assets/installer-AGENTS.md", "AGENTS.md"),
     ("skill/assets/install.cmd", "install.cmd"),
     ("docs/使用说明书.md", "使用说明书.md"),
+    ("prompts/06-反馈.md", "feedback-prompt.md"),
     ("docs/what-is-agent-governance.html", "what-is-agent-governance.html"),
     ("skill/assets/example-AGENTS.md", "assets/example-AGENTS.md"),
     ("skill/assets/UPSTREAM.md.template", "assets/UPSTREAM.md.template"),

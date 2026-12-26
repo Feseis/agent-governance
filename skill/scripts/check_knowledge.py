@@ -27,6 +27,7 @@
      scope/exclude 非法 glob、scope 与 actions 同时为空、actions 标签非法、
      hint 非字符串/为空/含换行/超过 60 字、顶层 aliases 非对象/键或别名非法；
   10. 告警：scope 过宽（`**`/`**/*`/`*`）、scope 重复、exclude 过宽、
+      scope/exclude 未匹配仓库内任何文件（疑似旧路径）、
       正式库未在清单声明、AGENTS.md 引用不存在的库。
 解析不到目标的引用跳过并提示，不判失败，避免误报。
 硬契约单一真源：知识库条目只引用 .agov/docs 的 D/T 编号，不复制项目数值或协议字段。
@@ -36,6 +37,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 import sys
 from datetime import date
@@ -46,7 +48,7 @@ _routes_dir = _root / "assets" / ".agov" / "docs"
 if not _routes_dir.is_dir():
     _routes_dir = _root.parent / ".agov" / "docs"
 sys.path.insert(0, str(_routes_dir))
-from retrieval import route_matches, route_path_error
+from retrieval import route_matches, route_path_error, route_pattern_matcher
 
 MD_REF_RE = re.compile(r"`([^`\n]+?\.md)`")
 SECTION_RE = re.compile(r"§\s*(\d+(?:\.\d+)*)")
@@ -67,6 +69,31 @@ MAX_RANGE_SPAN = 1000
 
 def read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
+
+
+ROUTE_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".gradle", ".idea",
+                   ".venv", "venv", "target"}
+ROUTE_SKIP_PREFIXES = (".agov/state", ".agov/view", ".agov/docs/backup",
+                       ".agov/docs/export")
+
+
+def repo_files(target: Path) -> list:
+    """仓库内文件相对路径（posix），跳过依赖/缓存/生成物目录；用于 scope 零匹配校验。"""
+    out = []
+    for root, dirs, files in os.walk(str(target)):
+        rel_root = os.path.relpath(root, str(target)).replace(os.sep, "/")
+        rel_root = "" if rel_root == "." else rel_root
+        pruned = []
+        for name in dirs:
+            rel = (rel_root + "/" + name).lstrip("/")
+            if name in ROUTE_SKIP_DIRS or any(
+                    rel == p or rel.startswith(p + "/") for p in ROUTE_SKIP_PREFIXES):
+                continue
+            pruned.append(name)
+        dirs[:] = pruned
+        for name in files:
+            out.append((rel_root + "/" + name).lstrip("/"))
+    return out
 
 
 def headings(path: Path) -> list:
@@ -278,6 +305,7 @@ def check_triggers(target: Path) -> tuple:
     formal = {d.name for d in kdir.iterdir()
               if d.is_dir() and not d.name.startswith("_")}
     seen = set()
+    files = repo_files(target)
     for i, item in enumerate(libs, 1):
         tag = "libraries[%d]" % i
         if not isinstance(item, dict):
@@ -332,6 +360,16 @@ def check_triggers(target: Path) -> tuple:
         for pat in scopes:
             if isinstance(pat, str) and pat.strip() in ("**", "**/*", "*"):
                 warns.append("%s scope 过宽（%s），会匹配过多文件" % (tag, pat))
+        for key, values in (("scope", scopes), ("exclude", excludes)):
+            for pat in values:
+                if not isinstance(pat, str) or not pat.strip():
+                    continue
+                if route_path_error(pat, pattern=True):
+                    continue
+                matcher = route_pattern_matcher(pat)
+                if not any(matcher(rel) for rel in files):
+                    warns.append("%s %s 未匹配仓库内任何文件（疑似旧路径）：%s"
+                                 % (tag, key, pat))
         str_scopes = [str(p) for p in scopes]
         dup = sorted({p for p in str_scopes if str_scopes.count(p) > 1})
         if dup:

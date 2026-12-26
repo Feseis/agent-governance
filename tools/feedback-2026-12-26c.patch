@@ -1,0 +1,596 @@
+diff --git a/.agov/hook/README.md b/.agov/hook/README.md
+index 983db55..e0e22fc 100644
+--- a/.agov/hook/README.md
++++ b/.agov/hook/README.md
+@@ -54,7 +54,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
+    - `exec`：任意脚本与解释器（未命中只读白名单的 `python -c`、未知 `-m` 模块、`node -e`、自定义脚本、`sh -c` 等）；
+    - `eval`：含 `$(`、反引号、`<(`、`>(` 等命令替换；
+    - `unknown`：其他；引号未闭合直接判为解析失败（fail-closed）。
+-3b. git 策略：plan 下 `git push` 拒绝（`R-GIT-PUSH`）；build 下普通 `git push` 放行（自动 commit 后直接 push），force push（`--force`/`-f`/`--force-with-lease`）仍拒（`R-GIT-PUSH`）；`git remote add/remove/rm/rename/set-url/set-branches/set-head/prune` 拒绝（`R-GIT-REMOTE`）；`git reset`、`git checkout/restore/switch`（`-b`/`-c` 创建分支豁免）、`git stash`（`list`/`show` 豁免）、`git apply/merge/rebase/cherry-pick/revert/clean/am` 拒绝（`R-GIT-REWRITE`）；powershell/cmd 包装段做同样规则的字符串兜底。`git add`/`git commit` 等本地操作在 build 放行。
++3b. git 策略：plan 下 `git push` 拒绝（`R-GIT-PUSH`）；build 下普通 `git push` 放行（自动 commit 后直接 push），force push（`--force`/`-f`/`--force-with-lease`）仍拒（`R-GIT-PUSH`）；`git remote add/remove/rm/rename/set-url/set-branches/set-head/prune` 拒绝（`R-GIT-REMOTE`）；`git reset`、`git checkout/restore/switch`（`-b`/`-c` 创建分支豁免）、`git stash`（`list`/`show` 豁免）、`git apply/merge/rebase/cherry-pick/revert/clean/am` 拒绝（`R-GIT-REWRITE`）；powershell/cmd 包装段做同样规则的字符串兜底。`git add`/`git commit` 等本地操作在 build 放行，但受保护/上游同步文件不纳入 agent 提交：`git add` 显式 pathspec 命中受保护路径（`.git`、`.agov/hook`、`.agov/state`）或上游同步文件（配置 `commit_guard_paths`，默认 `.agov/UPSTREAM.md`、`.agov/CHANGELOG.md`、`.agov/INSTALLATION.json`、`.agov/.install-journal.json`）直接拒（`R-GIT-PROTECTED`）；全量暂存（`git add .`/`-A`/`-u`/`-p`）、`git commit -a` 与裸 `git commit` 运行时查 `git status --porcelain` / `git diff --cached --name-only`，有受保护/上游改动即拒、干净放行，查询失败 fail-closed。
+ 4. 状态写判定（所有模式）：命中 `state` 段即拒（`R-STATE-WRITE`），状态与条目 verify 只由宿主事件、人工终端或 CI 管理。
+ 5. 未解析写目标判定：`write` 段的写目标含变量动态展开、通配或命令替换时拒（`R-UNRESOLVED-TARGET`），原因指出动词与未解析目标片段；同命令内 `VAR=字面量` / PowerShell `$var = 字面量` 可静态传播。heredoc/here-string 数据区不当作写目标；PowerShell `-Value`/`-Encoding` 等选项值与 `{...}`/`@(...)`/`@{...}`/类型字面量等表达式不作为写目标（`Set-Content -Path x -Value "{@(...)[$i]}"` 放行，`-Path $ROOT/x` 仍拒）；`bash <<EOF` 等交给解释器执行的正文仍保留受保护路径行内扫描；plan 下含数据区的命令维持 fail-closed（`R-PLAN-SHELL`）。
+ 5b. 挂起账本写限制：build 下 `pending.py add --kind proposed|todo` 拒绝（`R-PENDING-PROPOSED`），跨轮待办直接 `ai_doc.py new --kind todo` 或 `promote-pending`；plan 仍可登记 `proposed`。
+@@ -62,7 +62,7 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
+ 7. plan 模式下：
+    - 写类工具 → 拒绝（`R-PLAN-WRITE`）；
+    - 已知写/安装命令（gradle 构建、git 写、pip/npm 等依赖安装）→ 拒绝（`R-PLAN-CMD`）；
+-   - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only` 或 `--read-only check`；`python -c` 含 sqlite3 提示 `sqlite_ro.py` 用法；`check_all` 提示只读替代；控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；PowerShell 管道别名 `select`（`select Name` / `select -Last 22` / `select -First 10`）仅当参数为只读属性名或 Select-Object 参数时归一为 `select-object` 只读，POSIX `select x in ...; do ... done` 仍按控制流拒绝；拒绝原因附命中分段（控制流段或首个非只读段，截断 120 字符）；
++   - shell 命令：任一分段不是 `read` 即拒（`R-PLAN-SHELL`），并按能力给定向提示（`ai_doc.py` 提示改用 `--read-only` 或 `--read-only check`；`python -c` 含 sqlite3 提示 `sqlite_ro.py` 用法；`check_all` 提示只读替代；控制流拒绝后先说明方案，任意脚本提示属设计限制、需 `do` 进入 build）；控制流先于受保护路径归因，循环内只读动词（`cmp`/`diff`）也按控制流拒绝；PowerShell 管道别名 `select`（`select Name` / `select -Last 22` / `select -First 10`）仅当参数为只读属性名或 Select-Object 参数时归一为 `select-object` 只读，POSIX `select x in ...; do ... done` 仍按控制流拒绝；PowerShell 括号子表达式 `(...)`/`@(...)` 与属性/索引链（`(Get-ChildItem x).Count`）按内层全只读判 read，方法调用/静态调用/赋值仍拒；拒绝原因附命中分段（控制流段或首个非只读段，截断 120 字符）；
+    - `Agent`/`DeferExecuteTool`/`SendMessage`/`TeamCreate` 等委托类默认放行（plan/build 都可用），子代理内部工具沿用同一会话模式；`mcp__*` 等未知工具仍拒绝（`R-PLAN-UNKNOWN`）。
+ 8. 删除红线；联网只限制依赖安装/拉取（`pip/npm/apt/git clone|fetch|pull` 等未授权仍拒 `R-NET-NOAUTH`）；HTTP 访问资料（curl/iwr/irm/WebFetch 等）默认放行，写盘/上传按普通写操作处理。
+ 9. 登记长时进程，放行。
+@@ -71,9 +71,9 @@ pending.jsonl 写者在同一把系统文件锁内读取、校验、取号或关
+ 
+ 只读能力表在 `cmd_policy.py`（`READ_SIMPLE`，含 `netstat` 等本机只读诊断命令与 PowerShell `Select-Object` 只读别名 `select`；`GIT_READ_SUBCMDS`），治理脚本效果统一在 `script_effects.py`（单一真源）；要放开某条命令，改那里并补一条 selftest 用例。引号/转义语义只在 `shell_lex.py` 判定：单引号内与 `\$` 是字面量，`\\$VAR` 仍展开，通配 `*?` 只在 bare 生效（Windows 风格删除动词对引号内通配仍保守拒绝），引号内 `$(...)`/反引号是字面量。
+ 治理脚本按“子命令 + 参数实例”声明效果（选项重复取最后值、`allow_abbrev=False`）：
+-- `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`/`check`）为 `read`；`new/edit/set/link/import-md/load/backup/dump/export/promote-pending/sync` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md/promote-pending` 声明 `.agov/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `.agov/docs/export`、`.agov/view`；`sync` 声明 `docs.dump.sql`、`export`、`.agov/view`；`new` 支持 `--section 名称=正文`（可重复）、`--section-file 名称=路径` 与 `--status` 一次写完整条目；`edit --from-file -` 从 stdin 读正文；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
++- `ai_doc.py`：`--read-only` + 只读子命令（含 `brief`/`check`）为 `read`；`remap-anchor --dry-run` 为 `read`；`new/edit/set/link/import-md/load/backup/dump/export/promote-pending/sync/remap-anchor` 与普通 `search/get/list/graph/brief/check` 按声明的写面判定（`new/edit/set/link/import-md/promote-pending/remap-anchor` 声明 `.agov/docs/docs.db`、`docs.dump.sql` 及自动刷新的 `.agov/docs/export`、`.agov/view`；`sync` 声明 `docs.dump.sql`、`export`、`.agov/view`；`new` 支持 `--section 名称=正文`（可重复）、`--section-file 名称=路径` 与 `--status` 一次写完整条目；`edit --from-file -` 从 stdin 读正文；`dump --out`、`export --out` 取参数实例落点；`--from-file/--in/--dir` 是读输入）；`check --verify` 会执行条目命令，归 `state`；`-h/--help` 放行；
+ - `mode.py`：仅 `get`/`classify`/`explain`/`--help` 放行，`set/reset` 为 `state`；
+-- `pending.py`：`add`/`list` 为 `read`（仅追加独立挂起账本，plan 可用；build 的 `add --kind proposed|todo` 由 gate 归 `R-PENDING-PROPOSED` 拒绝）；`resolve`/`drop` 为 `write` 且声明目标为空（仅 build 放行）；其他子命令 `exec`；`-h/--help` 放行；
++- `pending.py`：`add`/`list` 为 `read`（仅追加独立挂起账本，plan 可用；build 的 `add --kind proposed|todo` 由 gate 归 `R-PENDING-PROPOSED` 拒绝；`script_effects.PLAN_WRITE_EXCEPTIONS` 是 plan 例外单一真源，`mode.py` 注入文案由它派生）；`resolve`/`drop` 为 `write` 且声明目标为空（仅 build 放行）；其他子命令 `exec`；`-h/--help` 放行；
+ - `proc_guard.py`：仅 `check --read-only`（可带 `--ignore-stale`）放行，`check`/`record`/`clear` 为 `state`；
+ - `doctor.py`、`sqlite_ro.py`、`selftest.py`、`.agov/docs/selftest_docs.py`、`scripts/verify.py`、`scripts/check_knowledge.py`：诊断/受控只读脚本，`read` 且无写盘副作用；`-h/--help` 放行；直接 `sqlite3` 不在只读表（CLI 点命令、`-cmd`、`writefile()`、多语句无法静态约束），plan 下拒绝并提示改用 `sqlite_ro.py`；
+ - `scripts/check_all.py`：`--help` 为 `read`；普通执行为 `exec`（会跑编译并写 docs 库，plan 拒绝）；`--verify` 会执行条目 verify，归 `state`（仅人工终端/CI）；
+diff --git a/.agov/hook/cmd_policy.py b/.agov/hook/cmd_policy.py
+index 9cbd8ae..79ed3ee 100644
+--- a/.agov/hook/cmd_policy.py
++++ b/.agov/hook/cmd_policy.py
+@@ -132,6 +132,71 @@ def _ps_select_alias(args: list) -> bool:
+         i += 1
+     return True
+ 
++PS_GROUP_RE = re.compile(r"^@?\(")
++PROP_CHAIN_RE = re.compile(r"^(?:\s*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\]))*\s*$")
++VAR_PROP_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*$")
++ASSIGN_PREFIX_RE = re.compile(r"^\$?[A-Za-z_][A-Za-z0-9_]*\s*=\s*")
++
++
++def _strip_leading_assignments(text: str) -> str:
++    """剥去段首静态赋值前缀，供括号表达式判定（赋值本身只影响 env 传播）。"""
++    rest = (text or "").strip()
++    while True:
++        m = ASSIGN_PREFIX_RE.match(rest)
++        if not m:
++            return rest
++        rest = rest[m.end():].strip()
++
++
++def _matching_paren(text: str, open_index: int) -> int:
++    """从 open_index 的 '(' 找到配对 ')'（引号/转义感知）；找不到返回 -1。"""
++    depth, quote, i, n = 0, None, open_index, len(text)
++    while i < n:
++        ch = text[i]
++        if quote:
++            if quote == "'":
++                if ch == "'":
++                    quote = None
++            elif ch == "\\" and i + 1 < n:
++                i += 2
++                continue
++            elif ch == '"':
++                quote = None
++            i += 1
++            continue
++        if ch in ("'", '"'):
++            quote = ch
++            i += 1
++            continue
++        if ch == "\\" and i + 1 < n:
++            i += 2
++            continue
++        if ch == "(":
++            depth += 1
++        elif ch == ")":
++            depth -= 1
++            if depth == 0:
++                return i
++        i += 1
++    return -1
++
++
++def _grouped_expr(seg: str):
++    """识别 `(...)` / `@(...)` 加属性/索引链：返回内层文本；其它形态返回 None（走常规 fail-closed）。"""
++    text = _strip_leading_assignments(seg)
++    m = PS_GROUP_RE.match(text)
++    if not m:
++        return None
++    open_index = m.end() - 1
++    close = _matching_paren(text, open_index)
++    if close < 0:
++        return None
++    if not PROP_CHAIN_RE.match(text[close + 1:]):
++        return None
++    inner = text[open_index + 1:close].strip()
++    return inner or None
++
++
+ NULL_TARGETS = {"/dev/null", "nul", "$null", "nul:", "con"}
+ 
+ ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+@@ -916,6 +981,19 @@ def classify_segment(seg: str, cwd: str = None, env: dict = None) -> dict:
+             info["cap"] = "read" if assigns else "unknown"
+         _finalize_targets(info, env)
+         return info
++    inner = _grouped_expr(seg)
++    if inner is not None:
++        info["verb"] = "("
++        inner_res = analyze(inner)
++        info["cap"] = ("read" if (inner_res.get("ok") and inner_res.get("segments")
++                                 and inner_res.get("all_read")) else "unknown")
++        _finalize_targets(info, env)
++        return info
++    if len(tokens) == 1 and VAR_PROP_RE.match(strip_quotes(tokens[0])):
++        info["verb"] = "expr"
++        info["cap"] = "read"
++        _finalize_targets(info, env)
++        return info
+     verb = verb_of(tokens[0])
+     args = tokens[1:]
+     if verb == "select" and _ps_select_alias(args):
+diff --git a/.agov/hook/gate.py b/.agov/hook/gate.py
+index c542a9d..beff1ca 100644
+--- a/.agov/hook/gate.py
++++ b/.agov/hook/gate.py
+@@ -13,6 +13,7 @@ from __future__ import annotations
+ import argparse
+ import os
+ import re
++import subprocess
+ import sys
+ import time
+ 
+@@ -129,6 +130,210 @@ def _git_policy_deny(seg: dict, mode: str = "plan"):
+     return None
+ 
+ 
++DEFAULT_COMMIT_GUARD = (".agov/UPSTREAM.md", ".agov/CHANGELOG.md",
++                        ".agov/INSTALLATION.json", ".agov/.install-journal.json")
++GIT_ADD_VALUE_OPTS = {"--chmod", "--pathspec-from-file"}
++GIT_COMMIT_VALUE_OPTS = {"-m", "--message", "-F", "--file", "-C", "--reuse-message",
++                         "-c", "--reedit-message", "--author", "--date", "--template",
++                         "-t", "--cleanup", "--fixup", "--squash", "--trailer",
++                         "--pathspec-from-file"}
++GIT_COMMIT_VALUE_PREFIXES = ("--message=", "--file=", "--author=", "--date=",
++                             "--cleanup=", "--template=", "--fixup=", "--squash=",
++                             "--reuse-message=", "--reedit-message=", "--trailer=")
++
++
++def _commit_guards(config: dict = None) -> list:
++    """受保护路径 + 上游同步文件（不纳入 agent 提交）；配置 commit_guard_paths 可覆写。"""
++    guards = list(C.protected_guards(config))
++    extra = (config or {}).get("commit_guard_paths")
++    if extra is None:
++        extra = list(DEFAULT_COMMIT_GUARD)
++    for item in extra or []:
++        s = str(item).strip()
++        if s and s not in guards:
++            guards.append(s)
++    return guards
++
++
++def _git_pathspecs(args: list, sub: str) -> tuple:
++    """解析 git add/commit 的 pathspec 与全量暂存标记；返回 (specs, blanket, dry_run)。"""
++    raw = [str(a) for a in args]
++    specs, blanket, dry = [], False, False
++    i, after_dd = 0, False
++    while i < len(raw):
++        a = raw[i]
++        low = a.lower()
++        if after_dd:
++            specs.append(a)
++            i += 1
++            continue
++        if a == "--":
++            after_dd = True
++            i += 1
++            continue
++        if sub == "add":
++            if low in ("-n", "--dry-run"):
++                dry = True
++                i += 1
++                continue
++            if a == "-A" or low in ("--all", "-u", "--update", "-p", "--patch", "-i",
++                                    "--interactive", "-e", "--edit"):
++                blanket = True
++                i += 1
++                continue
++            if low == "--pathspec-from-file":
++                blanket = True
++                i += 2
++                continue
++            if low.startswith("--pathspec-from-file="):
++                blanket = True
++                i += 1
++                continue
++            if low in GIT_ADD_VALUE_OPTS:
++                i += 2
++                continue
++            if low.startswith("-"):
++                i += 1
++                continue
++            specs.append(a)
++            i += 1
++            continue
++        if re.match(r"^-[A-Za-z]*a[A-Za-z]*m$", a):
++            blanket = True
++            i += 2
++            continue
++        if low in ("-a", "--all") or re.match(r"^-[A-Za-z]*a[A-Za-z]*$", a):
++            blanket = True
++            i += 1
++            continue
++        if low in GIT_COMMIT_VALUE_OPTS:
++            i += 2
++            continue
++        if low.startswith(GIT_COMMIT_VALUE_PREFIXES):
++            i += 1
++            continue
++        if low.startswith("-"):
++            i += 1
++            continue
++        specs.append(a)
++        i += 1
++    return specs, blanket, dry
++
++
++def _git_porcelain(args: list, base: str = None):
++    """只读查询 git 状态/暂存清单；失败返回 None（调用方 fail-closed）。"""
++    try:
++        proc = subprocess.run(
++            ["git"] + [str(a) for a in args], cwd=base or str(C.repo_root()),
++            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
++    except Exception:
++        return None
++    if proc.returncode != 0:
++        err = (proc.stderr or "").lower()
++        if "not a git repository" in err:
++            return ""                     # 非 git 仓库：git 命令自身会失败，无需护栏误拦
++        return None
++    return proc.stdout or ""
++
++
++def _git_query_guards(guards: list) -> list:
++    """运行时查询用 guard 列表：只留仓库内路径，排除 .git（git 不接受其为 pathspec）。"""
++    root = os.path.normcase(os.path.normpath(str(C.repo_root())))
++    out = []
++    for g in guards:
++        s = str(g).strip()
++        if not s:
++            continue
++        raw = s if os.path.isabs(s) else os.path.join(root, s)
++        gp = os.path.normcase(os.path.normpath(raw))
++        if not (gp == root or gp.startswith(root + os.sep)):
++            continue                      # 仓库外 guard 不参与 git 查询
++        rel = os.path.relpath(gp, root).replace("\\", "/")
++        if rel == ".git" or rel.startswith(".git/"):
++            continue
++        out.append(s)
++    return out
++
++
++def _git_inside_worktree(base: str) -> bool:
++    """当前目录是否在 git 工作树内；非 git 仓库返回 False（git 命令自身会失败，护栏不误拦）。"""
++    try:
++        proc = subprocess.run(
++            ["git", "rev-parse", "--is-inside-work-tree"], cwd=base or str(C.repo_root()),
++            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
++    except Exception:
++        return False
++    return proc.returncode == 0 and (proc.stdout or "").strip().lower() == "true"
++
++
++def _git_guard_deny(seg: dict, mode: str, config: dict = None):
++    """build 下 git add/commit 的受保护/上游同步文件护栏（R-GIT-PROTECTED）。"""
++    if mode != "build" or (seg.get("verb") or "").lower() != "git":
++        return None
++    tokens = [str(t) for t in (seg.get("tokens") or [])]
++    i = 1
++    while i < len(tokens):
++        a = tokens[i]
++        if a in ("-C", "-c", "--git-dir", "--work-tree"):
++            i += 2
++            continue
++        if a.startswith("-"):
++            i += 1
++            continue
++        break
++    if i >= len(tokens):
++        return None
++    sub = tokens[i].lower()
++    if sub not in ("add", "commit"):
++        return None
++    specs, blanket, dry = _git_pathspecs(tokens[i + 1:], sub)
++    if dry:
++        return None
++    guards = _commit_guards(config)
++    base = seg.get("cwd") or str(C.repo_root())
++    for spec in specs:
++        hit = C.path_hit_protected(spec, guards, base=base)
++        if hit:
++            return (C.DENY, "R-GIT-PROTECTED",
++                    "受保护/上游同步路径不纳入 agent 提交（%s）：%s" % (hit, spec),
++                    "精确 add 普通文件；受保护/上游同步文件由人工终端提交")
++        if _protected_cover(spec, guards, base=base):
++            blanket = True
++    query = _git_query_guards(guards)
++    if not query:
++        return None
++    root = str(C.repo_root())
++    if not _git_inside_worktree(root):
++        return None
++    if sub == "commit":
++        staged = _git_porcelain(["diff", "--cached", "--name-only", "--"] + query,
++                                base=root)
++        if staged is None:
++            return (C.DENY, "R-GIT-PROTECTED",
++                    "无法确认已暂存改动是否含受保护/上游同步文件",
++                    "在人工终端核对 git diff --cached；查询失败按 fail-closed 拒绝")
++        if staged.strip():
++            return (C.DENY, "R-GIT-PROTECTED",
++                    "已暂存改动含受保护/上游同步文件：%s" % staged.strip().splitlines()[0][:100],
++                    "先 git restore --staged 这些文件，或改由人工终端提交")
++    if blanket:
++        args = ["status", "--porcelain"]
++        if sub == "commit":
++            args.append("--untracked-files=no")
++        args += ["--"] + query
++        dirty = _git_porcelain(args, base=root)
++        if dirty is None:
++            return (C.DENY, "R-GIT-PROTECTED",
++                    "无法确认受保护/上游同步文件是否干净",
++                    "在人工终端核对 git status；查询失败按 fail-closed 拒绝")
++        if dirty.strip():
++            return (C.DENY, "R-GIT-PROTECTED",
++                    "受保护/上游同步文件有未提交改动，全量暂存/提交会混入：%s"
++                    % dirty.strip().splitlines()[0][:100],
++                    "精确 add 普通文件；受保护/上游同步文件由人工终端提交")
++    return None
++
++
+ def _with_stop(result: tuple) -> tuple:
+     code, rule, reason, hint = result
+     if code == C.DENY:
+@@ -369,6 +574,10 @@ def decide(event: dict, mode: str = None, config: dict = None) -> tuple:
+             git_deny = _git_policy_deny(seg, mode)
+             if git_deny:
+                 return _with_stop(git_deny)
++        for seg in analysis.get("segments") or []:
++            git_guard = _git_guard_deny(seg, mode, config)
++            if git_guard:
++                return _with_stop(git_guard)
+         for seg in analysis.get("segments") or []:
+             if seg.get("cap") == "state":
+                 return _with_stop((C.DENY, "R-STATE-WRITE",
+diff --git a/.agov/hook/mode.py b/.agov/hook/mode.py
+index 9790793..7ace5e4 100644
+--- a/.agov/hook/mode.py
++++ b/.agov/hook/mode.py
+@@ -20,6 +20,7 @@ from pathlib import Path
+ 
+ import _common as C
+ import pending as pending_store
++import script_effects as E
+ import trigger_digest as TD
+ 
+ TRAILING = "\u3000\t\r\n"
+@@ -177,7 +178,8 @@ def _brief_summary(root=None) -> str:
+ 
+ CONTRACT_PRINCIPLE = ("改动先写结构判定（根因/影响面/落点与不重构理由）；触发新增/改字段、档位/兜底、"
+                       "误拒漏拒、跨文件协议时展开边界矩阵，整体重构覆盖可预见边界，勿逐条补救。")
+-PLAN_MINIMAL = "问答确认≠授权；方案写验证档 D/T0–T3，测试/构建/检查留授权轮；方案未确认先复述。"
++PLAN_MINIMAL = ("问答确认≠授权；方案写验证档 D/T0–T3，测试/构建/检查留授权轮；"
++                "遗留项用 %s；方案未确认先复述。" % E.plan_exception_brief())
+ CONTRACT_PLAN = ("问答确认≠授权；测试/构建/检查留授权轮，被拒记 blocked-check；遗留项用 pending.py add --kind proposed，"
+                  "build 首步 promote-pending 并 resolve --ref；方案写验证档 D/T0–T3 和停止条件。")
+ CONTRACT_BUILD = ("先定验证档，通过即停；失败分产品缺陷/测试脚本/环境。遗留用 ai_doc.py new --kind todo "
+@@ -221,7 +223,8 @@ def render_context(mode: str, pending="", brief="", triggers="",
+     默认全量（兜底），不改授权判定语义。
+     """
+     build = mode == "build"
+-    state = "可写，开工/交付前清理挂起账本" if build else "只读，写需末词 do 或 /do"
++    state = ("可写，开工/交付前清理挂起账本" if build
++             else "只读（唯一例外：%s）；其它写需末词 do 或 /do" % E.plan_exception_brief())
+     parts = ["agov 判定：%s（%s）；宿主默认模式不参与判定。先复述需求与边界，确认后动手；需写入请提示用户用「… do」回复。"
+              % (mode, state)]
+     if auth_line:
+diff --git a/.agov/hook/script_effects.py b/.agov/hook/script_effects.py
+index 5c92872..5c66cff 100644
+--- a/.agov/hook/script_effects.py
++++ b/.agov/hook/script_effects.py
+@@ -25,12 +25,28 @@ ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ AI_DOC_SUBCMDS = {
+     "new", "get", "edit", "set", "link", "search", "list", "graph",
+     "check", "dump", "load", "backup", "export", "import-md", "brief", "deliver",
+-    "promote-pending", "sync",
++    "promote-pending", "sync", "remap-anchor",
+ }
++
++# plan 阶段允许的账本写入例外：单一真源，mode.py 注入文案由它派生（防文案与门禁漂移）
++PLAN_WRITE_EXCEPTIONS = (
++    {
++        "script": ".agov/hook/pending.py",
++        "subcmd": "add",
++        "command": "py -3 .agov/hook/pending.py add --kind proposed --text x",
++        "brief": "pending.py add --kind proposed 记挂起项（仅写状态目录账本）",
++    },
++)
++
++
++def plan_exception_brief() -> str:
++    """plan 注入用例外摘要（与门禁能力表同源）。"""
++    return "；".join(item["brief"] for item in PLAN_WRITE_EXCEPTIONS)
+ AI_DOC_RO = {"search", "get", "list", "graph", "check", "brief"}
+ AI_DOC_WRITE_FIXED = {
+     "new": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+     "promote-pending": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
++    "remap-anchor": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+     "edit": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+     "set": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+     "link": [".agov/docs/docs.db", ".agov/docs/docs.dump.sql", ".agov/docs/export", ".agov/view"],
+@@ -296,6 +312,13 @@ def _ai_doc_spec(args: list, env: dict) -> dict:
+         return {"cap": "read", "subcmd": sub}
+     if sub not in AI_DOC_SUBCMDS:
+         return {"cap": "exec", "subcmd": sub}
++    if sub == "remap-anchor":
++        _vals, flags = parse_cli(sub_args, bool_flags=("--dry-run", "--no-dump"))
++        if flags["--dry-run"]:
++            return {"cap": "read", "subcmd": sub}
++        if ro:
++            return {"cap": "exec", "subcmd": sub}
++        return {"cap": "write", "targets": list(AI_DOC_WRITE_FIXED[sub]), "subcmd": sub}
+     if ro:
+         return {"cap": "read" if sub in AI_DOC_RO else "exec", "subcmd": sub}
+     if sub == "check":
+diff --git a/.agov/hook/selftest.py b/.agov/hook/selftest.py
+index 89e261f..f5e2e1b 100644
+--- a/.agov/hook/selftest.py
++++ b/.agov/hook/selftest.py
+@@ -412,10 +412,17 @@ def _():
+                                         "tool_input": {"command": cmd}}, mode="plan")
+         eq(code, C.DENY, cmd)
+     for cmd in ("python .agov/docs/ai_doc.py --read-only check",
+-                "py -3 .agov/docs/ai_doc.py --read-only list"):
++                "py -3 .agov/docs/ai_doc.py --read-only list",
++                "py -3 .agov/docs/ai_doc.py remap-anchor --map a=b --dry-run",
++                "py -3 .agov/docs/ai_doc.py --read-only remap-anchor --map a=b --dry-run"):
+         code, rule, _, _ = gate.decide({"tool": "run_command",
+                                         "tool_input": {"command": cmd}}, mode="plan")
+         eq(code, C.ALLOW, "%s -> %s" % (cmd, rule))
++    for cmd in ("py -3 .agov/docs/ai_doc.py remap-anchor --map a=b",
++                "py -3 .agov/docs/ai_doc.py --read-only remap-anchor --map a=b"):
++        code, rule, _, _ = gate.decide({"tool": "run_command",
++                                        "tool_input": {"command": cmd}}, mode="plan")
++        eq(code, C.DENY, "%s -> %s" % (cmd, rule))
+     code, rule, _, hint = gate.decide(
+         {"tool": "run_command", "tool_input": {"command": "python .agov/docs/ai_doc.py check"}},
+         mode="plan")
+@@ -486,6 +493,26 @@ def _():
+         code, rule, _, _ = gate.decide({"tool": "run_command",
+                                         "tool_input": {"command": cmd}}, mode="plan")
+         eq(code, C.DENY, "%s -> %s" % (cmd, rule))
++    for cmd in ("(Get-ChildItem assets\\tile -File).Count",
++                "@(Get-ChildItem x).Count",
++                "(Get-ChildItem x | Measure-Object).Count",
++                "(Get-ChildItem x).FullName",
++                "Get-ChildItem x | Measure-Object | Select-Object -ExpandProperty Count",
++                "$x = (Get-ChildItem x).Count",
++                "$items.Count",
++                "netstat -ano | findstr :8889"):
++        code, rule, _, _ = gate.decide({"tool": "run_command",
++                                        "tool_input": {"command": cmd}}, mode="plan")
++        eq(code, C.ALLOW, "PowerShell 括号/属性表达式应放行 %s -> %s" % (cmd, rule))
++    for cmd in ("(Get-ChildItem x).Delete()",
++                "(Remove-Item x)",
++                "(Get-ChildItem x).FullName | Remove-Item",
++                "(Get-ChildItem x; Remove-Item y)",
++                "@(Get-ChildItem x).Where({ $_ -ne 1 }).Delete()",
++                "$x = (Get-ChildItem x).Delete()"):
++        code, rule, _, _ = gate.decide({"tool": "run_command",
++                                        "tool_input": {"command": cmd}}, mode="plan")
++        eq(code, C.DENY, "括号内非只读/方法调用仍拒 %s -> %s" % (cmd, rule))
+ 
+ 
+ @case("35 do 支持中文句读分隔与 /do，只认末词标记")
+@@ -2066,6 +2093,44 @@ def _():
+          "tool_input": {"command": "git checkout -- .agov/hook/gate.py"}},
+         mode="build")
+     eq(code, C.DENY, "受保护路径经 git 还原仍拒（%s）" % rule)
++    for cmd in ("git add src/a.java", "git add .agov/docs/D-001.md",
++                "git add a.txt b.txt"):
++        code, rule, _, _ = gate.decide(
++            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
++        eq(code, C.ALLOW, "%s @build -> %s" % (cmd, rule))
++    for cmd in ("git add .agov/hook/gate.py", "git add .agov/UPSTREAM.md",
++                "git add src/a.java .agov/hook/gate.py",
++                "git commit -m x -- .agov/hook/gate.py",
++                "git add .agov/state/pending.jsonl"):
++        code, rule, _, _ = gate.decide(
++            {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
++        eq(code, C.DENY, "%s @build -> %s" % (cmd, rule))
++        eq(rule, "R-GIT-PROTECTED", cmd)
++    with patch.object(gate, "_git_inside_worktree", return_value=True), \
++            patch.object(gate, "_git_porcelain", return_value=""):
++        for cmd in ("git add .", "git add -A", "git commit -m x",
++                    "git commit -a -m x", "git add -u"):
++            code, rule, _, _ = gate.decide(
++                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
++            eq(code, C.ALLOW, "%s 干净应放行：%s" % (cmd, rule))
++    with patch.object(gate, "_git_inside_worktree", return_value=True), \
++            patch.object(gate, "_git_porcelain", return_value=" M .agov/hook/gate.py\n"):
++        for cmd in ("git add .", "git add -A", "git commit -m x",
++                    "git commit -a -m x"):
++            code, rule, _, _ = gate.decide(
++                {"tool": "RunCommand", "tool_input": {"command": cmd}}, mode="build")
++            eq(code, C.DENY, "%s 受保护 dirty 应拒：%s" % (cmd, rule))
++            eq(rule, "R-GIT-PROTECTED", cmd)
++    with patch.object(gate, "_git_inside_worktree", return_value=True), \
++            patch.object(gate, "_git_porcelain", return_value=None):
++        code, rule, _, _ = gate.decide(
++            {"tool": "RunCommand", "tool_input": {"command": "git add ."}}, mode="build")
++        eq(code, C.DENY, "查询失败 fail-closed：%s" % rule)
++        eq(rule, "R-GIT-PROTECTED", "fail-closed")
++    code, rule, _, _ = gate.decide(
++        {"tool": "RunCommand", "tool_input": {"command": "git add .agov/hook/gate.py"}},
++        mode="plan")
++    eq(code, C.DENY, "plan 下 git add 仍拒（%s）" % rule)
+ 
+ 
+ @case("71 会话挂起账本：plan 可登记/list，resolve/drop 仅 build，上下文含原则与挂起摘要")
+@@ -2158,6 +2223,13 @@ def _():
+         raise AssertionError("plan 上下文缺少问答确认≠授权提醒：%s" % pctx)
+     if "blocked-check" not in pctx:
+         raise AssertionError("plan 上下文缺少 blocked-check 提示：%s" % pctx)
++    pure = mode.render_context("plan", change=False, web=False)
++    if "pending.py add" not in pure:
++        raise AssertionError("纯问答 plan 注入应说明 pending.py add 唯一例外：%s" % pure)
++    for item in E.PLAN_WRITE_EXCEPTIONS:
++        code, rule, _, _ = gate.decide(
++            {"tool": "RunCommand", "tool_input": {"command": item["command"]}}, mode="plan")
++        eq(code, C.ALLOW, "plan 例外清单命令应放行：%s" % rule)
+     if pfile.exists():
+         pfile.unlink()
+ 
+diff --git a/.agov/hook/shell_lex.py b/.agov/hook/shell_lex.py
+index 0d997be..a9c6611 100644
+--- a/.agov/hook/shell_lex.py
++++ b/.agov/hook/shell_lex.py
+@@ -378,7 +378,7 @@ def _mask_data_regions(text: str) -> str:
+ 
+ 
+ def split_segments(cmd: str):
+-    """引号/转义感知地按 ; | & && || 换行拆分；引号未闭合返回 None。
++    """引号/转义感知地按顶层 ; | & && || 换行拆分（括号内不拆）；引号未闭合返回 None。
+ 
+     heredoc 正文与 PowerShell here-string 正文作为数据区留在当前分段里，不按
+     换行/管道再拆分；parse_segment 解析时会屏蔽数据区，gate 的 plan 检查仍按
+@@ -386,6 +386,7 @@ def split_segments(cmd: str):
+     """
+     segs, cur = [], []
+     quote = None
++    depth = 0
+     text = cmd or ""
+     i, n = 0, len(text)
+     pending = []
+@@ -484,7 +485,21 @@ def split_segments(cmd: str):
+             cur.append(ch)
+             i += 1
+             continue
++        if ch == "(":
++            depth += 1
++            cur.append(ch)
++            i += 1
++            continue
++        if ch == ")" and depth > 0:
++            depth -= 1
++            cur.append(ch)
++            i += 1
++            continue
+         if ch in ("\n", ";", "|", "&"):
++            if depth > 0:
++                cur.append(ch)
++                i += 1
++                continue
+             if ch == "\n" and pending:
+                 cur.append(ch)
+                 i += 1

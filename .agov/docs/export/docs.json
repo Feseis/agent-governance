@@ -93,25 +93,25 @@
     }
   },
   "stats": {
-    "total": 98,
-    "active": 96,
-    "effective": 59,
-    "pending": 12,
-    "todos": 12,
+    "total": 100,
+    "active": 98,
+    "effective": 60,
+    "pending": 13,
+    "todos": 13,
     "completed": 16,
     "held": 9,
     "held_all": 9,
     "historical": 2,
     "archived": 2,
     "by_kind": {
-      "decision": 58,
+      "decision": 59,
       "manual": 1,
       "spec": 1,
-      "todo": 38
+      "todo": 39
     },
     "by_status": {
-      "生效": 59,
-      "待办": 12,
+      "生效": 60,
+      "待办": 13,
       "已完成": 16,
       "搁置": 9,
       "已废弃": 2
@@ -119,7 +119,7 @@
     "by_kind_status": {
       "decision": {
         "已废弃": 1,
-        "生效": 57
+        "生效": 58
       },
       "manual": {
         "生效": 1
@@ -130,7 +130,7 @@
       "todo": {
         "已完成": 16,
         "已废弃": 1,
-        "待办": 12,
+        "待办": 13,
         "搁置": 9
       }
     }
@@ -5415,6 +5415,76 @@
       ]
     },
     {
+      "id": "D-059",
+      "kind": "decision",
+      "title": "fall 2026-12-26 二次反馈迭代：PowerShell 括号只读、plan 例外单一真源、锚点批量迁移、git 暂存护栏与 checks tier",
+      "status": "生效",
+      "seq": 59,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": ".agov/hook/shell_lex.py;.agov/hook/cmd_policy.py;.agov/hook/mode.py;.agov/hook/script_effects.py;.agov/hook/gate.py;.agov/docs/ai_doc.py;skill/scripts/check_knowledge.py;skill/scripts/check_all.py;tools/package.py",
+      "verify": "py -3 tools/check_consistency.py",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "背景",
+          "heading": "背景",
+          "body": "fall 2026-12-26 多 Agent 大重构后的二次反馈（来源版本 2026-12-26，规则自检 107/107，产物指纹 953670a25828）：① plan 下 PowerShell 括号/属性表达式 `(Get-ChildItem x).Count` 被 R-PLAN-SHELL 误拒（按首词识别动词、分段不认括号深度）；② 注入头「只读，写需末词 do」与门禁实际允许 plan `pending.py add` 不一致，纯问答 plan 也未提该例外，挂起项只写「待写入」未落账本；③ 文件删除/迁移后 47 条 R11 锚点只能逐条 set，知识库 triggers.json 旧 scope 零匹配不告警；④ 宿主并发子 Agent 上限 5 未记录；⑤ E2E 已坏但列在 AGENTS 命令表，checks.json 无人工/专项语义；⑥ build 下 `git add .agov` 不拦、受保护/上游同步文件易混入提交，运行中编辑器写本地库需提交前提醒；⑦ ParseFailed/recycle-bin 回显为宿主终端层噪声；附：下游找不到 prompts/06-反馈.md（未随产物分发）。上游逐条以源码核对并模拟 AI↔agov 交互后按根因整体修正。"
+        },
+        {
+          "seq": 2,
+          "kind": "决策",
+          "heading": "决策",
+          "body": "1) 规则层补丁 tools/feedback-2026-12-26c.patch（受保护路径，人工终端 release.py 应用）：shell_lex 记录括号深度，顶层才拆 `; | &` 换行；cmd_policy 对 `(...)`/`@(...)` 加属性/索引链递归判定（内层全只读且后缀仅 `.Prop`/`[i]` 判 read；方法调用 `).Foo(`、`::`、赋值、内层非只读仍拒），单 token 变量属性表达式 `$x.Count` 判 read；script_effects 导出 PLAN_WRITE_EXCEPTIONS 作为 plan 例外单一真源，mode.py 注入头与 PLAN_MINIMAL 由它派生；gate 新增 R-GIT-PROTECTED：build 下 `git add` 显式 pathspec 命中受保护路径或上游同步文件（配置 commit_guard_paths，默认 UPSTREAM/CHANGELOG/INSTALLATION/.install-journal）直接拒，全量暂存/`commit -a`/裸 `git commit` 运行时查 git status/diff --cached，受保护 dirty 或已暂存即拒、干净放行、查询失败 fail-closed；selftest 扩展 34/70/71（用例数保持 107），hook README 同步。\n2) 文档与知识库工具：ai_doc.py 新增 remap-anchor（--map 可重复/--map-file/--dry-run/--no-dump，整段或前缀替换、保序去重、幂等、单事务写 anchor+rev 并同步 dump/export，列出正文仍提及旧路径的条目）；script_effects 登记 remap-anchor 写面（--dry-run 为 read）；retrieval 增 route_pattern_matcher；check_knowledge 对 scope/exclude 零匹配仓库文件告警（--strict 下失败）；selftest_docs 扩展 31 并新增 42（41→42）。\n3) 校验入口与分发：check_all 的 checks.json 每项可选 tier=auto|manual，manual 默认 SKIP、--include-manual 才执行，非法 tier 报错；package.py 把 prompts/06-反馈.md 以 feedback-prompt.md 分发到产物根，installer README/使用说明书/SKILL/references/模板同步。\n4) 文档口径：references/01/03/04/06、使用说明书、SKILL、example-AGENTS、AGENTS.md.template、根 AGENTS、prompts/06 同步 PowerShell 括号只读、plan 例外单一真源、remap-anchor、scope 零匹配、checks tier、R-GIT-PROTECTED、运行中本地库提醒、宿主并发上限（Trae 实测 5）与 ParseFailed 属宿主噪声的区分；根因/影响面/落点与边界矩阵见方案讨论，不重写解析器、不放开任意脚本/`python -c`、不放宽受保护路径只读。"
+        },
+        {
+          "seq": 3,
+          "kind": "边界",
+          "heading": "边界",
+          "body": "- 括号判定只认 `(...)`/`@(...)` 加纯属性/索引链；方法调用、静态调用、赋值、内层非只读/控制流一律 fail-closed。\n- git 护栏仅 build 生效；plan 下 git add/commit 仍按 R-PLAN-SHELL 拒；`git add -n/--dry-run` 不拦截；仓库外 guard 不参与 git 查询；`commit_guard_paths` 可配置覆写。\n- 二进制运行库（如 Flyway baseline）属下游业务与进程问题，框架只在文档提醒停服务/排除 -wal/-shm，不提供通用拦截。\n- 宿主并发上限与 ParseFailed/recycle-bin 噪声不改框架代码，只补文档区分方法；E2E 修复与否由下游项目决定（tier=manual 或修断言）。\n- remap-anchor 不自动改正文提及，只列出待人工 edit 的条目；替换后仍不存在的锚点打印警告交 R11。"
+        },
+        {
+          "seq": 4,
+          "kind": "验证",
+          "heading": "验证",
+          "body": "验证档 T1：规则层补丁在应用后的临时副本验证 selftest.py 107/107（扩展 34/70/71）、selftest_docs.py 42/42（新增 42、扩展 31）、check_consistency.py、build_whatis.py --check（重建页面）、ai_doc.py check --verify、tools/ci.py 全通过；真实仓库由人工终端运行 py -3 tools/release.py 应用补丁并重建产物/更新宿主/提交推送。验证覆盖：PowerShell 括号/属性/方法调用反例、plan 例外一致性与纯问答注入、git 显式/全量/已暂存/失败四类、remap-anchor 预览/前缀/幂等/导出同步、scope 零匹配、checks tier manual 与 --include-manual；未覆盖：下游 fall 升级后的真实回归（记 T-039）。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [
+        {
+          "id": "T-039",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验证",
+              "seq": 4,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "mentioned_by": [],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T18:04:30",
+          "op": "create"
+        },
+        {
+          "rev": 2,
+          "ts": "2026-12-26T18:14:22",
+          "op": "status"
+        }
+      ]
+    },
+    {
       "id": "M-001",
       "kind": "manual",
       "title": "第三方使用反馈闭环",
@@ -9666,6 +9736,59 @@
           "rev": 3,
           "ts": "2026-12-26T15:13:00",
           "op": "update"
+        }
+      ]
+    },
+    {
+      "id": "T-039",
+      "kind": "todo",
+      "title": "下游 fall 升级后回归 2026-12-26 二次反馈项（括号只读/remap-anchor/checks tier/git 护栏）",
+      "status": "待办",
+      "seq": 39,
+      "created": "2026-12-26",
+      "updated": "2026-12-26",
+      "supersedes": null,
+      "deleted_at": null,
+      "anchor": ".agov/hook/cmd_policy.py;.agov/hook/gate.py;.agov/docs/ai_doc.py",
+      "verify": "",
+      "sections": [
+        {
+          "seq": 1,
+          "kind": "目标",
+          "heading": "目标",
+          "body": "下游 fall 升级到含 tools/feedback-2026-12-26c.patch 的产物后，回归二次反馈项：① plan 下 `(Get-ChildItem x).Count`/`@(...)` 等只读表达式放行，方法调用仍拒；② plan 纯问答注入说明 pending.py add 唯一例外并能落账本；③ 用 ai_doc.py remap-anchor --dry-run/正式迁移回归旧锚点，check_knowledge --strict 对旧 scope 零匹配告警；④ E2E 等人工/专项检查标 checks.json tier=manual 后 check_all 默认 SKIP；⑤ build 下 git add 受保护/上游同步文件被 R-GIT-PROTECTED 拦截、全量暂存仅在干净时放行；⑥ 如仍有 ParseFailed/recycle-bin 噪声，附宿主版本与原始输出确认归属。"
+        },
+        {
+          "seq": 2,
+          "kind": "验收",
+          "heading": "验收",
+          "body": "fall 仓库按新版产物 install.cmd 升级并重启宿主后，逐项给出通过/不通过与命令输出摘要；框架侧缺陷按 pending.py add --kind defect 回传 P-xxx；剩余下游项（E2E 断言、业务库停服提交）有结论或明确记录。"
+        }
+      ],
+      "outgoing": [],
+      "incoming": [],
+      "mentions": [],
+      "mentioned_by": [
+        {
+          "id": "D-059",
+          "origin": "mention",
+          "evidence": [
+            {
+              "section": "验证",
+              "seq": 4,
+              "line": 1
+            }
+          ]
+        }
+      ],
+      "superseded_by": [],
+      "replacement_heads": [],
+      "supersedes_chain": [],
+      "revs": [
+        {
+          "rev": 1,
+          "ts": "2026-12-26T18:04:32",
+          "op": "create"
         }
       ]
     }

@@ -6,8 +6,14 @@
   python scripts/check_all.py --target <repo> --verify   # 人工终端/CI：同时执行条目 verify
 
 项目自定义检查：目标仓库 `.agov/checks.json`（version 1）：
-  {"version": 1, "checks": [{"name": "node-tests", "command": "node --test ...", "timeout": 120}]}
+  {"version": 1, "checks": [
+    {"name": "node-tests", "command": "node --test ...", "timeout": 120},
+    {"name": "e2e", "command": "node --test .ai/tools/e2e/*.test.js", "timeout": 300,
+     "tier": "manual"}
+  ]}
 命令在目标仓库根目录执行并计入汇总；格式非法直接失败。
+tier 可选 auto（默认）或 manual：manual 为人工/专项验收（如 E2E/浏览器冒烟），
+默认输出 SKIP 不计失败，加 --include-manual 才执行。
 退出码：0 全部通过（含显式跳过）/ 1 有失败 / 2 参数或目标目录错误
 """
 from __future__ import annotations
@@ -89,7 +95,10 @@ def project_checks(target: Path):
             return [], ".agov/checks.json 第 %d 项 timeout 非法" % i
         if timeout < 1 or timeout > 3600:
             return [], ".agov/checks.json 第 %d 项 timeout 需在 1..3600" % i
-        out.append((name, command, timeout))
+        tier = str(item.get("tier") or "auto").strip().lower()
+        if tier not in ("auto", "manual"):
+            return [], ".agov/checks.json 第 %d 项 tier 非法（可选 auto/manual）" % i
+        out.append((name, command, timeout, tier))
     return out, ""
 
 
@@ -101,6 +110,8 @@ def main() -> int:
                    help="技能包根目录（默认取 AGENT_GOVERNANCE_SKILL_DIR 或本脚本所在包）")
     p.add_argument("--verify", action="store_true",
                    help="同时执行 ai_doc 条目的 verify 命令（人工终端/CI 专用；agent 调用会被 hook 拒绝）")
+    p.add_argument("--include-manual", action="store_true",
+                   help="同时执行 checks.json 中 tier=manual 的人工/专项检查")
     args = p.parse_args()
     HERE = _paths.scripts_dir(_paths.skill_root(getattr(args, "skill_dir", "")))
 
@@ -154,8 +165,11 @@ def main() -> int:
         checks.append(("verify.py（安装/形态）", None, "未找到 scripts/verify.py"))
 
     extra, extra_error = project_checks(target)
-    for name, command, timeout in extra:
-        checks.append((name, ("shell", command, timeout)))
+    for name, command, timeout, tier in extra:
+        if tier == "manual" and not args.include_manual:
+            checks.append((name, None, "人工/专项（tier=manual；--include-manual 运行）"))
+        else:
+            checks.append((name, ("shell", command, timeout)))
 
     print("[check_all] 目标：%s%s" % (target, "（含 --verify）" if args.verify else ""))
     passed = failed = skipped = 0

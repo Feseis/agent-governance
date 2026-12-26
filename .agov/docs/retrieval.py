@@ -318,6 +318,16 @@ def _glob_match(pattern: str, path: str) -> bool:
     return bool(_glob_regex(pattern).match(route_path(path)))
 
 
+def route_pattern_matcher(pattern: str):
+    """预编译单条 scope/exclude 模式，返回 path -> bool（供 check_knowledge 零匹配校验）。"""
+    regex = _glob_regex(pattern)
+
+    def match(path: str) -> bool:
+        return bool(regex.match(route_path(path)))
+
+    return match
+
+
 def route_matches(data, task=None, path=None) -> dict:
     """统一查询与校验的匹配顺序，向调用方返回命中和排除依据。"""
     result = {"libraries": [], "excluded": []}
